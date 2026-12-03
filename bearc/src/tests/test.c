@@ -449,6 +449,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR_FROM_ARGS(args_b74, 4);
     ASSERT_EQ_ERR("hir/b75", 25);
     ASSERT_EQ_ERR("hir/b76", 6);
+    ASSERT_EQ_ERR("hir/b77", 6);
 
     return TEST_RESULT;
 }

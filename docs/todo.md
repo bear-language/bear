@@ -110,7 +110,6 @@
 
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
-    - [ ] make `Opt` (and `Err`) intrinsic
     - [ ] impl `try foo` syntax sugar for `Opt` and `Err`
 
 - [ ] `@volatile_load(src)` / `@volatile_store(dst, src)`

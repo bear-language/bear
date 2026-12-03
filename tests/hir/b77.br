@@ -1,0 +1,17 @@
+// tests/hir/b77.br
+
+fn main() {
+
+    compt var talk = |Res<i32, str> r| => compt match r {
+        Ok(var a) => @note(a as str),
+        Err(var a) => @note(a),
+    };
+
+    compt Res<i32, str> a = Ok(42);
+    var _ = talk(a);
+    
+    compt Res<i32, str> b = Err("123");
+    var _ = talk(b);
+
+    compt Res<i32, str> _ = Ok("123"); // oops
+}

@@ -2,6 +2,8 @@
 
 // testing moves and copies
 
+mod hir_b36;
+
 struct Res has Destruct {
     i32 handle;
     mt mut destruct() { 

@@ -2,6 +2,8 @@
 
 // testing moves out of match and is decompositions
 
+mod hir_b37;
+
 struct Res has Destruct {
     i32 handle;
     fn destruct(&mut Self _) { return; }

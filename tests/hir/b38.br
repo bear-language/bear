@@ -2,6 +2,8 @@
 
 // testing banned explicit destruct calls and drop
 
+mod hir_b38;
+
 struct Res has Destruct {
     i32 handle;
     mt mut destruct() { 
