@@ -103,6 +103,7 @@ bool CodeGen::emit() {
         return true;
     }
 
+    // TODO: decied to emit object or linked executable here based on output path
     if (emit_object(object_path())) {
         return true;
     }
