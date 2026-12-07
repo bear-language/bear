@@ -26,7 +26,7 @@ static int compile_file_impl(const bearc_args_t* args, bool ret_err_cnt = false)
     const auto err_cnt = ctx.error_count();
 
     if (!err_cnt && !args->flags[CLI_FLAG_CHECK] && !args->flags[CLI_FLAG_PARSE_ONLY]) {
-        codegen::CodeGen cg{ctx};
+        codegen::CodeGen cg{ctx, *args};
 
         return diag_cnt + static_cast<int>(cg.emit());
     }

@@ -31,6 +31,7 @@ extern bearc_args_t args;
 
 br_test_result_t test_parser(void);
 br_test_result_t test_hir(void);
+br_test_result_t test_cg(void);
 br_test_result_t test_total_init(void);
 br_test_result_t test_context_db(void);
 

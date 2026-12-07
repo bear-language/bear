@@ -200,6 +200,11 @@ llvm_map_components_to_libnames(LLVM_LIBS
     Support
     Option
     IRReader
+    Target
+    MC
+    CodeGen
+    TargetParser
+    native
 )
 
 target_link_libraries(${EXECUTABLE} PRIVATE ${LLVM_LIBS})

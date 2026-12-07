@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     *((br_test_result_t*)vector_emplace_back(&results)) = test_parser();
     *((br_test_result_t*)vector_emplace_back(&results)) = test_hir();
     *((br_test_result_t*)vector_emplace_back(&results)) = test_context_db();
+    *((br_test_result_t*)vector_emplace_back(&results)) = test_cg();
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
     printf("%s -----------------------------%s\n", ansi_bold_reset(), ansi_reset());
@@ -454,6 +455,12 @@ br_test_result_t test_hir(void) {
     return TEST_RESULT;
 }
 
+br_test_result_t test_cg(void) {
+    TEST_INIT("cg");
+    ASSERT_EQ_ERR("cg/00", 0);
+
+    return TEST_RESULT;
+}
 br_test_result_t test_total_init(void) {
     br_test_result_t res = {.cnt_success = 0, .cnt_total = 0, .name = "total"};
     return res;

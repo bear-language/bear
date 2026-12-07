@@ -105,7 +105,7 @@ static void do_output_file(int argc, char** argv, bearc_args_t* args, int* count
         return;
     }
     if (*count + 1 < argc && !is_flag(argv[*count + 1])) {
-        args->output_file_name = argv[*count];
+        args->output_file_name = argv[*count + 1];
         (*count)++;
     } else {
         args->flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_OUTPUT] = true;
