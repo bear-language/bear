@@ -69,10 +69,6 @@
     - [ ] resolve empty args vs. `[&]str args` or something similar
     - [ ] juicy? or maybe just a bit juicy
 
-- [ ] function purity recording, see TODO in `may_have_side_effects`
-    - [ ] automatic detection 
-    - [ ] enforce user defined `pure` functions (new keyword)
-
 - [ ] handle debug-build dependent panicking on array/slice out-of-boundss 
 
 - [ ] optimization flags `-O0`, ..., `-O3` (in cli)
@@ -101,6 +97,10 @@
         - [ ] `-s` to strip
         - [ ] consider: `-fuse-ld=lld`, `-flto`
     - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
+
+- [ ] function purity recording, see TODO in `may_have_side_effects`
+    - [ ] automatic detection 
+    - [ ] enforce user defined `pure` functions (new keyword)
 
 #### top-level resol / compt improvements / features:
 
