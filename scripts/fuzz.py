@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # runs bearc on every prefix and every single-char deletion of each test file, reporting crashes and
-# timeouts. failing inputs are saved to build-fuzz/crashes/. by default only a random ~1/SAMPLE_RATE subset
+# timeouts. failing inputs are saved to build-test/crashes/. by default only a random ~1/SAMPLE_RATE subset
 # of cases is run; pass --full to run every case, or --seed N to reproduce a previous run.
 
 import argparse
@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILD_DIR = ROOT / "build-fuzz"
+BUILD_DIR = ROOT / "build-test"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 OUT_DIR = BUILD_DIR / "crashes"
 TEST_DIRS = [ROOT / "tests" / "parser", ROOT / "tests" / "hir", ROOT / "tests" / "junk"]
@@ -34,13 +34,13 @@ def build():
             "-B",
             BUILD_DIR,
             f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}",
-            "-DTEST=OFF",
+            "-DTEST=ON",
         ],
         check=True,
         stdout=subprocess.DEVNULL,
     )
     subprocess.run(
-        ["cmake", "--build", BUILD_DIR, f"-j{WORKERS}"],
+        ["cmake", "--build", BUILD_DIR, "--target", "bearc", f"-j{WORKERS}"],
         check=True,
         stdout=subprocess.DEVNULL,
     )
@@ -59,7 +59,7 @@ def run(src, label, data):
         f.flush()
         try:
             rc = subprocess.run(
-                [BEARC, "--silent", f.name],
+                [BEARC, "--silent", f.name, "-o", os.devnull],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=TIMEOUT_S,

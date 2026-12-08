@@ -457,7 +457,14 @@ br_test_result_t test_hir(void) {
 
 br_test_result_t test_cg(void) {
     TEST_INIT("cg");
+    char* cg_args[] = {"bearc", "--check"};
+    TEST_SET_ARGS(cg_args);
     ASSERT_EQ_ERR("cg/00", 0);
+    ASSERT_EQ_ERR("cg/01", 0);
+    ASSERT_EQ_ERR("cg/02", 0);
+    ASSERT_EQ_ERR("cg/03", 0);
+    ASSERT_EQ_ERR("cg/04", 0);
+    ASSERT_EQ_ERR("cg/05", 0);
 
     return TEST_RESULT;
 }

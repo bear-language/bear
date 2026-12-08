@@ -75,6 +75,8 @@
 
 - [ ] handle debug-build dependent panicking on array/slice out-of-boundss 
 
+- [ ] optimization flags `-O0`, ..., `-O3` (in cli)
+
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
     - [ ] scrap the `import C "foo.h";` construct or have it automatically translate-c (halfway between old/new Zig)

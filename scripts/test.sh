@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # usage: ./run-tests.sh [Debug|Release|RelWithDebInfo]
-config="${1:-Debug}"
+config="${1:-RelWithDebInfo}"
 
 case "$config" in
     Debug|Release|RelWithDebInfo) ;;
@@ -15,5 +15,5 @@ esac
 cmake -S . -B build-test -DCMAKE_BUILD_TYPE="$config" -DTEST=ON
 cmake --build build-test -j"$(nproc)"
 echo "Running tests..."
-./build-test/bearc/bearc
+./build-test/bearc/bearc-test
 

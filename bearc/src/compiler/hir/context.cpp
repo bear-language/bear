@@ -1160,8 +1160,8 @@ void Context::try_print_info() {
     // std::cout << tables.files.size() << '\n';
     if (this->diagnostic_count() != 0) {
         if (!has_flag(CLI_FLAG_SILENT)) {
-            printf("compilation terminated: %s'%s'\n%s", ansi_bold_reset(),
-                   symbol_id_to_cstr(files.at(FileId{1}).path), ansi_reset());
+            printf("compilation %s: %s'%s'\n%s", error_count() > 0 ? "terminated" : "continued",
+                   ansi_bold_reset(), symbol_id_to_cstr(files.at(FileId{1}).path), ansi_reset());
         }
     }
     // release printer's internal state

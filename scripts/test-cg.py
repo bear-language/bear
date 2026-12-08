@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+
+import os
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TEST_ROOT = ROOT / "tests"
+BUILD_DIR = ROOT / "build-test"
+BEARC = BUILD_DIR / "bearc" / "bearc"
+CC = os.environ.get("CC", "cc")
+
+TIMEOUT_S = 10
+WORKERS = os.cpu_count() or 1
+BUILD_TYPE = "RelWithDebInfo"
+
+TESTS = [
+    (["cg/00.br"], 0),
+    (["cg/01.br"], 42),
+    (["cg/02.br"], 7),
+    (["cg/03.br"], 255),
+    (["cg/04.br"], 0),
+    (["cg/05.br"], 9),
+]
+
+
+def build():
+    for cmd in (
+        ["cmake", "-S", ROOT, "-B", BUILD_DIR, f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}", "-DTEST=ON"],
+        ["cmake", "--build", BUILD_DIR, "--target", "bearc", f"-j{WORKERS}"],
+    ):
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(res.stdout + res.stderr, file=sys.stderr)
+            sys.exit(1)
+
+
+def step(cmd, **kwargs):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, **kwargs)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def run(index, args, expected, tmp):
+    name = " ".join(args)
+    obj = Path(tmp) / f"{index}.o"
+    exe = Path(tmp) / f"{index}"
+
+    res = step([BEARC, *args, "-o", obj], cwd=TEST_ROOT)
+    if res is None:
+        return f"{name}: bearc timed out"
+    if res.returncode != 0:
+        return f"{name}: bearc exited with {res.returncode}\n{res.stderr}"
+
+    res = step([CC, obj, "-o", exe])
+    if res is None:
+        return f"{name}: link timed out"
+    if res.returncode != 0:
+        return f"{name}: link failed\n{res.stderr}"
+
+    res = step([exe])
+    if res is None:
+        return f"{name}: executable timed out"
+    if res.returncode < 0:
+        return f"{name}: something funky happended with signal {-res.returncode}"
+    if res.returncode != expected:
+        return f"{name}: expected exit code {expected}, got {res.returncode}"
+    return None
+
+
+def main():
+    build()
+
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
+        jobs = [
+            pool.submit(run, i, args, expected, tmp) for i, (args, expected) in enumerate(TESTS)
+        ]
+        failures = [msg for job in jobs if (msg := job.result())]
+
+    for msg in failures:
+        print(f" [!] TEST FAILED: {msg}", flush=True)
+
+    total = len(TESTS)
+    print(f"(cg tests) {total - len(failures)}/{total} passed")
+    sys.exit(len(failures))
+
+
+if __name__ == "__main__":
+    main()

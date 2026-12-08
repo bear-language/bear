@@ -1,0 +1,5 @@
+// tests/cg/04.br
+
+fn main() {
+    var _ = 1;
+}

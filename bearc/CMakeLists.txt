@@ -4,6 +4,8 @@ cmake_minimum_required(VERSION 3.20)
 project(bearc VERSION 0.0.1)
 
 set(EXECUTABLE bearc)
+set(TEST_EXECUTABLE bearc-test)
+set(BEARC_CORE bearc_core)
 set(BEARC_LIB libbearc)
 set(CMAKE_SHARED_LIBRARY_PREFIX "")
 
@@ -91,15 +93,10 @@ set(SRC
     src/compiler/hir/layout.cpp
     src/compiler/hir/deduction.cpp
     src/compiler/codegen/llvm/codegen.cpp
-)
-
-set(NO_TEST_SRC
-    ${SRC}
-    src/main.c
+    src/compiler/codegen/llvm/value.cpp
 )
 
 set(TEST_SRC
-    ${SRC}
     src/tests/test.c
     src/tests/test.cpp
 )
@@ -153,21 +150,28 @@ if(BUILD_LIB)
     target_include_directories(${BEARC_LIB} PUBLIC include)
     target_include_directories(${BEARC_LIB} PUBLIC include/bearc)
 endif()
-option(TEST "build tests instead of main" OFF)
+add_library(${BEARC_CORE} OBJECT ${SRC})
+target_include_directories(${BEARC_CORE} PUBLIC src)
+target_include_directories(${BEARC_CORE} PUBLIC include)
+target_include_directories(${BEARC_CORE} PUBLIC include/bearc)
+
+message(STATUS "[INFO] bearc executable build enabled.")
+add_executable(${EXECUTABLE} src/main.c)
+target_link_libraries(${EXECUTABLE} PRIVATE ${BEARC_CORE})
+
+option(TEST "also build the test runner (bearc-test)" OFF)
 if(TEST)
     message(STATUS "[INFO] test build enabled.")
-    add_executable(${EXECUTABLE} ${TEST_SRC})
-else()
-    message(STATUS "[INFO] bearc executable build enabled.")
-    add_executable(${EXECUTABLE} ${NO_TEST_SRC})
+    add_executable(${TEST_EXECUTABLE} ${TEST_SRC})
+    target_link_libraries(${TEST_EXECUTABLE} PRIVATE ${BEARC_CORE})
 endif()
 
-target_include_directories(${EXECUTABLE} PRIVATE src)
-target_include_directories(${EXECUTABLE} PUBLIC include)
-target_include_directories(${EXECUTABLE} PUBLIC include/bearc)
-
 if(BEARC_ENABLE_IPO)
+    set_property(TARGET ${BEARC_CORE} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     set_property(TARGET ${EXECUTABLE} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    if(TEST)
+        set_property(TARGET ${TEST_EXECUTABLE} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
     if(BUILD_LIB)
         set_property(TARGET ${BEARC_LIB} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     endif()
@@ -207,5 +211,5 @@ llvm_map_components_to_libnames(LLVM_LIBS
     native
 )
 
-target_link_libraries(${EXECUTABLE} PRIVATE ${LLVM_LIBS})
+target_link_libraries(${BEARC_CORE} PUBLIC ${LLVM_LIBS})
 

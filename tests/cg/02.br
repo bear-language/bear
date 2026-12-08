@@ -1,0 +1,5 @@
+// tests/cg/02.br
+
+fn main() -> i32 {
+    return 7;
+}

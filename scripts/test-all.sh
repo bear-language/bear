@@ -2,5 +2,8 @@
 
 ./scripts/test.sh
 TEST_RES=$?
+python3 scripts/test-cg.py
+CG_RES=$?
 python3 scripts/fuzz.py
 echo "(unit test) results: $TEST_RES failure(s) (scroll up for details)"
+echo "(cg test) results: $CG_RES failure(s) (scroll up for details)"

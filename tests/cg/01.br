@@ -1,0 +1,3 @@
+// tests/cg/01.br
+
+fn main() -> i32 => 42

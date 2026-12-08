@@ -1,0 +1,6 @@
+// tests/cg/05.br
+
+fn main() -> i32 {
+    var _ = 3;
+    return 9;
+}

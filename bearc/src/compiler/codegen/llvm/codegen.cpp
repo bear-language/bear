@@ -7,7 +7,10 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "compiler/codegen/llvm/codegen.hpp"
+#include "compiler/codegen/llvm/value.hpp"
 #include "compiler/hir/context.hpp"
+#include "compiler/hir/def.hpp"
+#include "compiler/hir/exec.hpp"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
@@ -31,6 +34,41 @@ CodeGen::CodeGen(hir::Context& ctx, const bearc_args_t& args)
     : ctx{ctx}, args{args}, mod{std::make_unique<llvm::Module>("bear", llvm_ctx)},
       builder{llvm_ctx} {}
 
+llvm::Value* CodeGen::main_return_value() {
+    const auto maybe_main = ctx.find_main_function();
+    if (maybe_main.empty()) {
+        return builder.getInt32(0);
+    }
+
+    const auto& main_def = ctx.def(maybe_main.as_id()).as<hir::DefFunction>();
+    if (main_def.body.empty()) {
+        return builder.getInt32(0);
+    }
+
+    const hir::Exec& body = ctx.exec(main_def.body.as_id());
+    if (!body.holds<hir::ExecBlock>()) {
+        return builder.getInt32(0);
+    }
+
+    for (const auto eidx : ctx.block(body.as<hir::ExecBlock>().block_id).execs) {
+        const hir::Exec& exec = ctx.exec(eidx);
+        if (!exec.holds<hir::ExecReturn>()) {
+            continue;
+        }
+        const auto ret_val = exec.as<hir::ExecReturn>().return_value;
+        if (ret_val.empty()) {
+            break;
+        }
+        const hir::Exec& ret_exec = ctx.exec(ret_val.as_id());
+        if (ret_exec.holds<hir::ExecComptConstant>()) {
+            return lower_compt_constant(*this, ret_exec.as<hir::ExecComptConstant>());
+        }
+        break;
+    }
+
+    return builder.getInt32(0);
+}
+
 void CodeGen::build_main() {
     auto* i32 = builder.getInt32Ty();
     auto* main_ty = llvm::FunctionType::get(i32, false);
@@ -39,7 +77,7 @@ void CodeGen::build_main() {
 
     auto* entry = llvm::BasicBlock::Create(llvm_ctx, "entry", main_fn);
     builder.SetInsertPoint(entry);
-    builder.CreateRet(builder.getInt32(0));
+    builder.CreateRet(main_return_value());
 }
 
 std::string CodeGen::object_path() const {
@@ -109,6 +147,25 @@ bool CodeGen::emit() {
     }
 
     return ctx.error_count() != 0;
+}
+
+llvm::GlobalVariable* CodeGen::str_global_for(hir::SymbolId sid) {
+    auto [it, inserted] = str_globals.try_emplace(sid.raw(), nullptr);
+    if (!inserted) {
+        return it->second;
+    }
+
+    const std::string_view str = ctx.symbol(sid);
+    llvm::Constant* init = llvm::ConstantDataArray::getString(
+        llvm_ctx, llvm::StringRef{str.data(), str.size()}, true);
+
+    auto* global = new llvm::GlobalVariable(*mod, init->getType(), true,
+                                            llvm::GlobalValue::PrivateLinkage, init, ".str");
+    global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+    global->setAlignment(llvm::Align{1});
+
+    it->second = global;
+    return global;
 }
 
 } // namespace codegen
