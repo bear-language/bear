@@ -81,12 +81,33 @@
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
     - [ ] scrap the `import C "foo.h";` construct or have it automatically translate-c (halfway between old/new Zig)
 
+- [ ] linker driver invocation improvements
+    - [ ] inputs: extra bear objects, user `.o`/`.a` files
+    - [ ] ffi: `-L`<dir>, `-l`<name>, `--link-arg` pass-through (libs go after the objects that use them)
+    - [ ] runtime: `libbear_rt.a` or whatever, find via `getMainExecutable()` (not `$PATH`)
+    - [ ] mingw
+        - [x] `-static -static-libgcc`
+        - [x] `.exe` naming from the triple
+        - [ ] response files (`@args.txt`) once args could pass the ~32K char limit
+        - [ ] `-mwindows` for gui programs
+    - [ ] shared libs: `-shared`
+        - [ ] linux: `-Wl,-soname`, and `-Wl,-rpath,$ORIGIN` for exes that load it
+        - [ ] mingw: `-Wl,--out-implib`
+    - [ ] cross-compiling
+        - [ ] clang: `--target=<triple>` matching the module + `--sysroot`
+        - [ ] gcc: different driver thru `$CC`
+    - [ ] release
+        - [ ] `-Wl,--gc-sections` w/ function/data sections
+        - [ ] `-s` to strip
+        - [ ] consider: `-fuse-ld=lld`, `-flto`
+    - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
+
+#### top-level resol / compt improvements / features:
+
 - [ ] make a way to reserve the root FileId so intrinsics can be registered first (better diagnostic order for redefinitions)
 
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
-
-#### top-level resol / compt improvements / features:
 
 - [ ] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
     - [ ] will require new `satisfy Foo for Bar {}` syntax

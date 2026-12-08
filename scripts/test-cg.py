@@ -24,6 +24,7 @@ TESTS = [
     (["cg/03.br"], 255),
     (["cg/04.br"], 0),
     (["cg/05.br"], 9),
+    (["cg/01.br", "--emit-obj"], 42),
 ]
 
 
@@ -50,17 +51,20 @@ def run(index, args, expected, tmp):
     obj = Path(tmp) / f"{index}.o"
     exe = Path(tmp) / f"{index}"
 
-    res = step([BEARC, *args, "-o", obj], cwd=TEST_ROOT)
+    emit_obj = "--emit-obj" in args
+
+    res = step([BEARC, *args, "-o", obj if emit_obj else exe], cwd=TEST_ROOT)
     if res is None:
         return f"{name}: bearc timed out"
     if res.returncode != 0:
         return f"{name}: bearc exited with {res.returncode}\n{res.stderr}"
 
-    res = step([CC, obj, "-o", exe])
-    if res is None:
-        return f"{name}: link timed out"
-    if res.returncode != 0:
-        return f"{name}: link failed\n{res.stderr}"
+    if emit_obj:
+        res = step([CC, obj, "-o", exe])
+        if res is None:
+            return f"{name}: link timed out"
+        if res.returncode != 0:
+            return f"{name}: link failed\n{res.stderr}"
 
     res = step([exe])
     if res is None:

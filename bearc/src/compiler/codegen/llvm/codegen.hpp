@@ -11,8 +11,10 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/raw_ostream.h"
 #include <memory>
 #include <string>
+#include <string_view>
 
 #ifndef BEARC_COMPILER_BACKENDS_LLVM_HPP
 #define BEARC_COMPILER_BACKENDS_LLVM_HPP
@@ -32,8 +34,12 @@ class CodeGen {
     void build_main();
     // TODO: this is a placeholder
     llvm::Value* main_return_value();
-    std::string object_path() const;
-    bool emit_object(const std::string& path);
+    std::string output_path(std::string_view default_prefix, std::string_view default_ext) const;
+    bool emit_object_to(llvm::raw_pwrite_stream& out);
+    bool emit_object(llvm::StringRef path);
+    bool emit_archive(llvm::StringRef path);
+    bool emit_executable();
+    bool link(llvm::StringRef obj_path, llvm::StringRef out_path) const;
 
   public:
     CodeGen(hir::Context& ctx, const bearc_args_t& args);

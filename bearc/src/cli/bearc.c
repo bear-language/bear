@@ -154,7 +154,8 @@ void cli_help(void) {
           "        --all-src-locs, -a   show all source code locations, even in chained "
           "diagnostics\n"
           "        --lib                build as library\n"
-          "        --exe                build as executable: default, requires main()\n"
+          "        --exe                build as executable: default, requiring main()\n"
+          "        --emit-obj           emit an object file only without linking\n"
           "        --dump-hir           print out high-level intermediate representation\n\n";
     const char* flags_w_args_title = "flags with arguments:\n";
     const char* flags_w_args

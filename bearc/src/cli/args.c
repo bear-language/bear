@@ -42,7 +42,8 @@ cli_flag_long_mapping_t cli_flag_long_map[] = {{"help", CLI_FLAG_HELP},
                                                {"check", CLI_FLAG_CHECK},
                                                {"dump-hir", CLI_FLAG_DUMP_HIR},
                                                {"lib", CLI_FLAG_LIB},
-                                               {"exe", CLI_FLAG_EXE}};
+                                               {"exe", CLI_FLAG_EXE},
+                                               {"emit-obj", CLI_FLAG_EMIT_OBJ}};
 static bool is_valid_cli_flag_short(const char* arg) {
     return strlen(arg) == 2 && arg[0] == '-' && short_flag_map[(unsigned char)arg[1]];
 }

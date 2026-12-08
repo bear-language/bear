@@ -59,7 +59,7 @@ def run(src, label, data):
         f.flush()
         try:
             rc = subprocess.run(
-                [BEARC, "--silent", f.name, "-o", os.devnull],
+                [BEARC, "--silent", f.name, "--emit-obj", "-o", os.devnull],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=TIMEOUT_S,
