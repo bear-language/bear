@@ -1,0 +1,38 @@
+// tests/cg/12.br
+
+fn main() -> i32 {
+    mut i32 r = 0;
+    f64 a = 7.5;
+    f64 b = 2.0;
+    if a % b == 1.5 {
+        r |= 1;
+    }
+    if -a % b == -1.5 {
+        r |= 2;
+    }
+    if a % -b == 1.5 {
+        r |= 4;
+    }
+    f64 zero = 0.0;
+    f64 m = a % zero;
+    if m != m {
+        r |= 8;
+    }
+    mut f32 f = 10.25;
+    f %= 3.0;
+    if f == 1.25 {
+        r |= 16;
+    }
+    compt f64 k = 7.5 % 2.0;
+    if compt k == 1.5 {
+        r |= 32;
+    }
+    compt f32 kn = -5.5 % 2.0;
+    if compt kn == -1.5 {
+        r |= 64;
+    }
+    if (a % 1.0) == 0.5 {
+        r |= 128;
+    }
+    return r;
+}

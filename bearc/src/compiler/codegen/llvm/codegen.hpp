@@ -36,10 +36,19 @@ struct LoopTargets {
 
 struct FnState {
     llvm::Function* fn{};
-    hir::OptId<hir::TypeId> return_tid{};
-    bool is_entry_main{};
+    llvm::BasicBlock* trap_bb{};
     LocalSlotMap local_slots;
     llvm::SmallVector<LoopTargets> loops;
+    bool is_entry_main{};
+
+    void reset(llvm::Function* new_fn, bool new_is_entry_main, unsigned slot_cnt) {
+        fn = new_fn;
+        trap_bb = nullptr;
+        is_entry_main = new_is_entry_main;
+        local_slots.clear();
+        local_slots.reserve(slot_cnt);
+        loops.clear();
+    }
 };
 
 class CodeGen {
@@ -53,6 +62,7 @@ class CodeGen {
     FnState fn_state;
     bool lowering_failed{};
 
+    void report_unsupported_at(hir::Span span, std::string_view what);
     bool init_target();
     void lower_functions();
     std::string output_path(std::string_view default_prefix, std::string_view default_ext) const;
@@ -101,7 +111,7 @@ class CodeGen {
 
     void report_unsupported(hir::ExecId eid, std::string_view what);
 
-    void report_unsupported_fn(hir::DefId did, std::string_view what);
+    void report_unsupported_def(hir::DefId did, std::string_view what);
 
     [[nodiscard]] bool failed() const { return lowering_failed; }
 

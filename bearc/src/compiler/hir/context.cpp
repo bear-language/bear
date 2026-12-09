@@ -160,7 +160,8 @@ Context::Context(const bearc_args_t& args, instances instances,
       register_spans{do_register_spans}, compact_diagnostics(args.flags[CLI_FLAG_COMPACT_DIAGS]),
       terse{args.flags[CLI_FLAG_TERSE]}, strict_syntax{args.flags[CLI_FLAG_STRICT_SYNTAX]},
       all_src_locs{args.flags[CLI_FLAG_ALL_SRC_LOCS]},
-      warn_cyclic_imports{args.flags[CLI_FLAG_WARN_CYCLIC_IMPORT]} {
+      warn_cyclic_imports{args.flags[CLI_FLAG_WARN_CYCLIC_IMPORT]},
+      is_debug_build_{args.flags[CLI_FLAG_DEBUG]} {
 
     one_instance_status = false; // we exist now
 
@@ -1097,7 +1098,6 @@ void Context::try_print_info() {
                   << ansi_reset();
     }
     // 3. print diagnostics last (so always seen first in terminal)
-    std::array<int, 4> duplicate_cnts{};
     if (!has_flag(CLI_FLAG_SILENT)) {
         DataArena printed_arena{DEFAULT_ARENA_CAP};
         DiagnosticHashSet printed{*this, printed_arena};
@@ -1119,7 +1119,7 @@ void Context::try_print_info() {
                 for (OptId<DiagnosticId> curr = head; curr.has_value();
                      curr = diagnostic(curr.as_id()).next) {
                     diagnostics_used.at(curr.as_id()) = true;
-                    ++duplicate_cnts[static_cast<size_t>(diagnostic(curr.as_id()).type)];
+                    ++duplicate_diag_cnts[static_cast<size_t>(diagnostic(curr.as_id()).type)];
                 }
             }
         }
@@ -1131,41 +1131,44 @@ void Context::try_print_info() {
             force_print_diagnostic(d);
         }
     }
+    // release printer's internal state
+    pretty_printer_reset();
+}
+
+void Context::print_diagnostics_summary() {
     if (!has_flag(CLI_FLAG_SILENT)) {
-        auto errors = error_count() - duplicate_cnts[static_cast<size_t>(diag_type::error)];
+        auto errors = error_count() - duplicate_diag_cnts[static_cast<size_t>(diag_type::error)];
         if (errors == 1) {
             puts("1 error generated.");
         } else if (errors != 0) {
             printf("%d errors generated.\n", errors);
         }
-        auto warnings = warning_count() - duplicate_cnts[static_cast<size_t>(diag_type::warning)];
+        auto warnings
+            = warning_count() - duplicate_diag_cnts[static_cast<size_t>(diag_type::warning)];
         if (warnings == 1) {
             puts("1 warning generated.");
         } else if (warnings != 0) {
             printf("%d warnings generated.\n", warnings);
         }
-        auto notes = note_count() - duplicate_cnts[static_cast<size_t>(diag_type::note)];
+        auto notes = note_count() - duplicate_diag_cnts[static_cast<size_t>(diag_type::note)];
         if (notes == 1) {
             puts("1 note generated.");
         } else if (notes != 0) {
             printf("%d notes generated.\n", notes);
         }
-        auto helps = help_count() - duplicate_cnts[static_cast<size_t>(diag_type::help)];
+        auto helps = help_count() - duplicate_diag_cnts[static_cast<size_t>(diag_type::help)];
         if (helps == 1) {
             puts("1 tip generated.");
         } else if (helps != 0) {
             printf("%d tips generated.\n", helps);
         }
     }
-    // std::cout << tables.files.size() << '\n';
     if (this->diagnostic_count() != 0) {
         if (!has_flag(CLI_FLAG_SILENT)) {
             printf("compilation %s: %s'%s'\n%s", error_count() > 0 ? "terminated" : "continued",
                    ansi_bold_reset(), symbol_id_to_cstr(files.at(FileId{1}).path), ansi_reset());
         }
     }
-    // release printer's internal state
-    pretty_printer_reset();
 }
 
 const char* Context::file_name(FileId id) const { return symbol_id_to_cstr(files.at(id).path); }
@@ -1520,6 +1523,15 @@ DiagnosticId Context::emplace_diagnostic_with_message_value(Span span, diag_code
     }
     handle_bump_diag_counts(code, type);
     return id;
+}
+
+void Context::print_diagnostics_from(DiagnosticId start) {
+    if (has_flag(CLI_FLAG_SILENT)) {
+        return;
+    }
+    for (DiagnosticId d = start; d != diagnostics.end_id(); ++d) {
+        print_diagnostic(d);
+    }
 }
 
 void Context::print_diagnostic(DiagnosticId diag_id, bool print_file, bool force_print) {

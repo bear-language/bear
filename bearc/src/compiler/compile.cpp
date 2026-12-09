@@ -27,10 +27,12 @@ static int compile_file_impl(const bearc_args_t* args, bool ret_err_cnt = false)
 
     if (!err_cnt && !args->flags[CLI_FLAG_CHECK] && !args->flags[CLI_FLAG_PARSE_ONLY]) {
         codegen::CodeGen cg{ctx, *args};
-
-        return diag_cnt + static_cast<int>(cg.emit());
+        const bool codegen_failed = cg.emit();
+        ctx.print_diagnostics_summary();
+        return diag_cnt + static_cast<int>(codegen_failed);
     }
 
+    ctx.print_diagnostics_summary();
     return ret_err_cnt ? err_cnt : diag_cnt;
 }
 

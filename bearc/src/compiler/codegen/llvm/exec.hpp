@@ -1,0 +1,20 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+#ifndef BEARC_COMPILER_CODEGEN_LLVM_EXEC_HPP
+#define BEARC_COMPILER_CODEGEN_LLVM_EXEC_HPP
+
+#include "compiler/codegen/llvm/codegen.hpp"
+
+namespace codegen {
+
+void lower_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
+
+} // namespace codegen
+
+#endif

@@ -1,0 +1,40 @@
+// tests/cg/06.br
+
+fn main() -> i32 {
+    mut i32 r = 0;
+    mut i32 a = 2147483647;
+    a += 1;
+    if a == -2147483647 - 1 {
+        r |= 1;
+    }
+    mut i8 b = 127;
+    b++;
+    if b == -128 {
+        r |= 2;
+    }
+    mut u8 c = 0;
+    c--;
+    if c == 255 {
+        r |= 4;
+    }
+    var x = 7;
+    var y = -2;
+    if x / y == -3 {
+        r |= 8;
+    }
+    if x % y == 1 {
+        r |= 16;
+    }
+    if -x % y == -1 {
+        r |= 32;
+    }
+    var m = -2147483647 - 1;
+    var neg_one = -1;
+    if m / neg_one == m {
+        r |= 64;
+    }
+    if m % neg_one == 0 {
+        r |= 128;
+    }
+    return r;
+}

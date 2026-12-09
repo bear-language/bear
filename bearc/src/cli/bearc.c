@@ -157,6 +157,7 @@ void cli_help(void) {
           "        --exe                build as executable: default, requiring main()\n"
           "        --emit-obj           emit an object file only, without linking\n"
           "        --emit-llvm          emit textual LLVM IR only\n"
+          "        --debug, -g          build for debuggin\n"
           "        --dump-hir           print out high-level intermediate representation\n\n";
     const char* flags_w_args_title = "flags with arguments:\n";
     const char* flags_w_args

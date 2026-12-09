@@ -106,6 +106,7 @@ class Context {
     /// indicates whether compact diagnostics are enabled.
     /// - when this is active, diagnostic look "clang-style" instead of the normal "rust-style"
     bool compact_diagnostics_enabled() const noexcept;
+    [[nodiscard]] bool is_debug_build() const noexcept { return is_debug_build_; }
     /// checks if this context has any given cli flag enabled
     bool has_flag(cli_flag_e flag) const noexcept;
 
@@ -491,6 +492,10 @@ class Context {
     /// can be nullptr if there is no previous diagnostic
     [[nodiscard]] Diagnostic* prev_diagnostic();
 
+    [[nodiscard]] DiagnosticId diagnostics_end_id() const { return diagnostics.end_id(); }
+
+    void print_diagnostics_from(DiagnosticId start);
+
     // try to chain custom diagnostics in a pretty way (link them only with each other)
     void print_diagnostic(DiagnosticId diag, bool print_file = true, bool force_print = false);
     void force_print_diagnostic(DiagnosticId diag, bool print_file = true) {
@@ -608,6 +613,8 @@ class Context {
                          const token_t* import_path_tkn);
     /// prints info based on cli-flags
     void try_print_info();
+
+    void print_diagnostics_summary();
 
     // converters
     [[nodiscard]] SymbolId symbol_id(IdIdx<SymbolId> sididx) const;
@@ -1280,6 +1287,7 @@ class Context {
 
     // error tracking ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     NodeVector<Diagnostic> diagnostics;
+    std::array<int, 4> duplicate_diag_cnts{};
     StableIdVecMap<DiagnosticId, uint8_t> diagnostics_used;
     HirSize warning_cnt{};
     HirSize note_cnt{};
@@ -1308,6 +1316,7 @@ class Context {
     bool strict_syntax{false};
     bool all_src_locs{false};
     bool warn_cyclic_imports{false};
+    bool is_debug_build_{false};
     bool warn_unused{true}; // TODO: update this once all run-time expr/stmts analysis is done
 
     // ^^^^^^^^^^^^^^^^^^^^^^^^^

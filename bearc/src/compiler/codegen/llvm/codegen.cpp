@@ -47,6 +47,7 @@ namespace codegen {
 CodeGen::CodeGen(hir::Context& ctx, const bearc_args_t& args)
     : ctx{ctx}, args{args}, mod{std::make_unique<llvm::Module>("bear", llvm_ctx)},
       builder{llvm_ctx} {
+    llvm_ctx.setDiscardValueNames(!args.flags[CLI_FLAG_EMIT_LLVM]);
     mod->setTargetTriple(llvm::Triple{llvm::sys::getDefaultTargetTriple()});
 }
 
@@ -71,8 +72,9 @@ bool CodeGen::init_target() {
 }
 
 void CodeGen::lower_functions() {
+    const auto maybe_main = building_lib() ? hir::OptId<hir::DefId>{} : ctx.find_main_function();
     for (const hir::DefId did : ctx.function_defs()) {
-        lower_function(*this, did);
+        lower_function(*this, did, maybe_main.has_value() && maybe_main.as_id() == did);
         if (lowering_failed) {
             return;
         }
@@ -80,19 +82,18 @@ void CodeGen::lower_functions() {
 }
 
 void CodeGen::report_unsupported(hir::ExecId eid, std::string_view what) {
-    lowering_failed = true;
-    llvm::errs() << "error: codegen does not support " << what << " yet";
-    const hir::Span span = ctx.exec(eid).span;
-    if (span.file_id.raw() != hir::HIR_ID_NONE) {
-        llvm::errs() << ": `" << span.as_sv(ctx) << '`';
-    }
-    llvm::errs() << "\n";
+    report_unsupported_at(ctx.exec(eid).span, what);
 }
 
-void CodeGen::report_unsupported_fn(hir::DefId did, std::string_view what) {
+void CodeGen::report_unsupported_def(hir::DefId did, std::string_view what) {
+    report_unsupported_at(ctx.def(did).span, what);
+}
+
+void CodeGen::report_unsupported_at(hir::Span span, std::string_view what) {
     lowering_failed = true;
-    llvm::errs() << "error: codegen does not support " << what << " yet, in function `"
-                 << ctx.symbol(ctx.def(did).name) << "`\n";
+    ctx.emplace_diagnostic_with_message_value(
+        span, hir::diag_code::codegen_does_not_yet_support, hir::diag_type::error,
+        hir::DiagnosticSymbolAfterMessageNoQuotes{.sid = ctx.symbol_id(what)});
 }
 
 llvm::FunctionCallee CodeGen::memcmp_fn() {
@@ -102,14 +103,24 @@ llvm::FunctionCallee CodeGen::memcmp_fn() {
 }
 
 void CodeGen::emit_trap_if(llvm::Value* cond) {
-    auto* trap_bb = llvm::BasicBlock::Create(llvm_ctx, "trap", fn_state.fn);
+    if (const auto* constant = llvm::dyn_cast<llvm::ConstantInt>(cond);
+        constant && constant->isZero()) {
+        return;
+    }
+    llvm::BasicBlock* trap_bb = ctx.is_debug_build() ? nullptr : fn_state.trap_bb;
+    if (!trap_bb) {
+        trap_bb = llvm::BasicBlock::Create(llvm_ctx, "trap", fn_state.fn);
+        llvm::IRBuilder<> trap_builder{trap_bb};
+        trap_builder.CreateIntrinsic(llvm::Intrinsic::trap, llvm::ArrayRef<llvm::Type*>{},
+                                     llvm::ArrayRef<llvm::Value*>{});
+        trap_builder.CreateUnreachable();
+        if (!ctx.is_debug_build()) {
+            fn_state.trap_bb = trap_bb;
+        }
+    }
     auto* cont_bb = llvm::BasicBlock::Create(llvm_ctx, "cont", fn_state.fn);
     builder.CreateCondBr(cond, trap_bb, cont_bb,
                          llvm::MDBuilder{llvm_ctx}.createUnlikelyBranchWeights());
-    builder.SetInsertPoint(trap_bb);
-    builder.CreateIntrinsic(llvm::Intrinsic::trap, llvm::ArrayRef<llvm::Type*>{},
-                            llvm::ArrayRef<llvm::Value*>{});
-    builder.CreateUnreachable();
     builder.SetInsertPoint(cont_bb);
 }
 
@@ -276,7 +287,9 @@ bool CodeGen::emit() {
         return true;
     }
 
+    const hir::DiagnosticId hir_diags_end = ctx.diagnostics_end_id();
     lower_functions();
+    ctx.print_diagnostics_from(hir_diags_end);
     if (lowering_failed) {
         return true;
     }

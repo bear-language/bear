@@ -1,0 +1,35 @@
+// tests/cg/09.br
+
+fn main() -> i32 {
+    mut i32 r = 0;
+    f64 zero = 0.0;
+    f64 nan = zero / zero;
+    if nan != nan {
+        r |= 1;
+    }
+    if !(nan == nan) {
+        r |= 2;
+    }
+    if !(nan < 1.0) {
+        r |= 4;
+    }
+    f64 a = 7.5;
+    f64 b = 2.0;
+    if a * b == 15.0 {
+        r |= 8;
+    }
+    if a / b == 3.75 {
+        r |= 16;
+    }
+    f32 f = 1.5;
+    if -f == -1.5 {
+        r |= 32;
+    }
+    if (a as f32) == 7.5 {
+        r |= 64;
+    }
+    if f + f > 2.9 {
+        r |= 128;
+    }
+    return r;
+}

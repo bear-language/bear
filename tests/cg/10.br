@@ -1,0 +1,57 @@
+// tests/cg/10.br
+
+fn main() -> i32 {
+    mut i32 r = 0;
+    mut i32 hits = 0;
+    var f = false;
+    bool _x = f && hits++ > 0;
+    if hits == 0 {
+        r |= 1;
+    }
+    bool _y = !f || hits++ > 0;
+    if hits == 0 {
+        r |= 2;
+    }
+    bool _z = !f && hits++ == 0;
+    if hits == 1 {
+        r |= 4;
+    }
+    str s = "bear";
+    str t = "bear";
+    str u = "bean";
+    if s == t {
+        r |= 8;
+    }
+    if s != u {
+        r |= 16;
+    }
+    char c = 'b';
+    char d = 'z';
+    if c < d {
+        r |= 32;
+    }
+    mut i32 sum = 0;
+    for (mut i32 i = 0; i < 10; i++) {
+        if i == 7 {
+            break;
+        }
+        if i % 2 == 0 {
+            continue;
+        }
+        sum += i;
+    }
+    if sum == 9 {
+        r |= 64;
+    }
+    mut i32 n = 0;
+    while true {
+        n++;
+        if n == 5 {
+            break;
+        }
+    }
+    if n == 5 {
+        r |= 128;
+    }
+    return r;
+}

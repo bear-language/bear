@@ -20,6 +20,7 @@ const cli_flag_e short_flag_map[UCHAR_MAX] = {
     ['h'] = CLI_FLAG_HELP,          ['V'] = CLI_FLAG_VERSION,     ['c'] = CLI_FLAG_COMPILE,
     ['I'] = CLI_FLAG_IMPORT_PATH,   ['o'] = CLI_FLAG_OUTPUT,      ['t'] = CLI_FLAG_TERSE,
     ['s'] = CLI_FLAG_STRICT_SYNTAX, ['i'] = CLI_FLAG_IMPORT_FILE, ['a'] = CLI_FLAG_ALL_SRC_LOCS,
+    ['g'] = CLI_FLAG_DEBUG,
 };
 
 // LONG FLAG NAME MAP
@@ -44,7 +45,8 @@ cli_flag_long_mapping_t cli_flag_long_map[] = {{"help", CLI_FLAG_HELP},
                                                {"lib", CLI_FLAG_LIB},
                                                {"exe", CLI_FLAG_EXE},
                                                {"emit-obj", CLI_FLAG_EMIT_OBJ},
-                                               {"emit-llvm", CLI_FLAG_EMIT_LLVM}};
+                                               {"emit-llvm", CLI_FLAG_EMIT_LLVM},
+                                               {"debug", CLI_FLAG_DEBUG}};
 static bool is_valid_cli_flag_short(const char* arg) {
     return strlen(arg) == 2 && arg[0] == '-' && short_flag_map[(unsigned char)arg[1]];
 }

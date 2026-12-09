@@ -627,6 +627,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
     case diag_code::did_you_mean_colon:
     case diag_code::did_you_mean_colon_no_replace:
         return "did you mean:";
+    case diag_code::codegen_does_not_yet_support:
+        return "codegen does not yet support";
     case diag_code::expected_main_have_no_parameters:
         return "expected main to have no parameters";
     case diag_code::expected_main_to_return_i32_or_nothing:

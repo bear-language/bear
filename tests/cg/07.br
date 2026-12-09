@@ -1,0 +1,40 @@
+// tests/cg/07.br
+
+fn main() -> i32 {
+    mut i32 r = 0;
+    var one = 1;
+    var s33 = 33;
+    if (one << s33) == 2 {
+        r |= 1;
+    }
+    var neg = -16;
+    var two = 2;
+    if (neg >> two) == -4 {
+        r |= 2;
+    }
+    u32 big = 4294967280;
+    u32 utwo = 2;
+    if (big >> utwo) == 1073741820 {
+        r |= 4;
+    }
+    var five = 5;
+    var three = 3;
+    if (five & three) == 1 {
+        r |= 8;
+    }
+    if (five | three) == 7 {
+        r |= 16;
+    }
+    if (five ^ three) == 6 {
+        r |= 32;
+    }
+    if ~five == -6 {
+        r |= 64;
+    }
+    u8 v = 1;
+    u8 sh = 9;
+    if (v << sh) == 2 {
+        r |= 128;
+    }
+    return r;
+}

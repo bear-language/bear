@@ -1,0 +1,7 @@
+// tests/cg/11.br
+
+fn main() -> i32 {
+    var a = 1;
+    var z = 0;
+    return a / z;
+}

@@ -1,0 +1,11 @@
+// tests/cg/13.br
+
+fn main() -> i32 {
+    mut i32 a = 0;
+    ++(++a);
+    mut i32 b = 10;
+    (b += 5) += 1;
+    mut i32 c = 0;
+    (c = 3) += 4;
+    return a * 100 + b + c;
+}
