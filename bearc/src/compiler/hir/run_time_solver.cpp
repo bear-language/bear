@@ -284,8 +284,8 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     if (maybe_tid.empty()) {
         return {};
     }
-    if (const auto maybe_slice_tid = array_to_slice_tid(maybe_tid.as_id(), into_tid)) {
-        maybe_eid = emplace_slice(maybe_eid.as_id(), {}, maybe_slice_tid.as_id(),
+    if (const auto maybe_slice_tid = array_to_slice_tid(context, maybe_tid.as_id(), into_tid)) {
+        maybe_eid = emplace_slice(context, maybe_eid.as_id(), {}, maybe_slice_tid.as_id(),
                                   context.exec(maybe_eid.as_id()).span);
         if (maybe_eid.empty()) {
             return {};
@@ -2806,7 +2806,7 @@ OptId<ExecId> RuntimeSolver::handle_slice_subscript(FileId fid, LexicalCtx lctx,
         ExecRange{.start = start_eid, .end = end_eid, .inclusive = inclusive},
         Span{context, fid, range_expr}, compt_range);
     const Span span{context, fid, expr};
-    return emplace_slice(base_eid, range_eid,
+    return emplace_slice(context, base_eid, range_eid,
                          context.emplace_type(TypeSlice{.inner = elem_tid}, span, false), span);
 }
 
@@ -2845,42 +2845,6 @@ OptId<ExecId> RuntimeSolver::handle_str_slice_subscript(FileId fid, LexicalCtx l
     }
     return fold_compt_str_slice(context, base_eid, start, inclusive ? end + 1 : end,
                                 Span{context, fid, expr});
-}
-
-OptId<TypeId> RuntimeSolver::array_to_slice_tid(TypeId from_tid, TypeId into_tid) {
-    const Type& from_ty = context.type(from_tid);
-    const Type& into_ty = context.type(into_tid);
-    if (!from_ty.holds<TypeArr>() || !into_ty.holds<TypeSlice>()) {
-        return {};
-    }
-    const TypeId slice_tid = context.emplace_type(TypeSlice{.inner = from_ty.as<TypeArr>().inner},
-                                                  into_ty.span, false);
-    if (!context.assignable_and_inferable_from_type_to(slice_tid, into_tid)) {
-        return {};
-    }
-    return slice_tid;
-}
-
-OptId<ExecId> RuntimeSolver::emplace_slice(ExecId base_eid, OptId<ExecId> maybe_range_eid,
-                                           TypeId slice_tid, Span span) {
-    const auto maybe_base_tid = infer_type_from_exec(base_eid);
-    if (maybe_base_tid.empty()) {
-        return {};
-    }
-    // an array slice views the array's own storage, so the array must outlive it like a borrow
-    if (context.type(maybe_base_tid.as_id()).holds<TypeArr>()) {
-        const Exec& base = context.exec(base_eid);
-        if (!context.is_lvalue(base_eid) && !base.compt) {
-            context.emplace_diagnostic(base.span, diag_code::cannot_borrow_temporary_value,
-                                       diag_type::error);
-            return {};
-        }
-        if (context.type(context.type(slice_tid).as<TypeSlice>().inner).mut) {
-            context.mark_as_mutated(base_eid);
-        }
-    }
-    return context.emplace_exec(
-        ExecSlice{.base = base_eid, .range = maybe_range_eid, .slice_tid = slice_tid}, span);
 }
 
 OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,

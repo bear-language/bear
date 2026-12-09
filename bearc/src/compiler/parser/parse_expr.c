@@ -107,8 +107,7 @@ static ast_expr_t* parse_expr_oversized_literal(parser_t* p) {
     return expr;
 }
 
-static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom,
-                                           bool allow_postunary) {
+static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom, bool access_rhs) {
     token_t* first_tkn = parser_peek(p);
     token_type_e first_type = first_tkn->type;
     ast_expr_t* lhs = opt_atom;
@@ -173,7 +172,7 @@ static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom,
     while (lhs && is_postfix_op(parser_peek(p)->type)) {
         // if atom, try to parse postunary, since postunary prec > preunary prec
         if (is_postunary_op(parser_peek(p)->type)) {
-            if (!allow_postunary) {
+            if (access_rhs) {
                 break;
             }
             lhs = parse_postunary(p, lhs);
@@ -184,6 +183,9 @@ static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom,
         }
         // try subscript
         else if (parser_peek_match(p, TOK_LBRACK)) {
+            if (access_rhs) {
+                break;
+            }
             lhs = parse_subscript(p, lhs);
         } else {
             break; // just in case (shouldn't be possible, but best to avoid inf loop here if the
@@ -203,10 +205,10 @@ static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom,
     return parser_sync_expr(p);
 }
 
-ast_expr_t* parse_primary_expr(parser_t* p) { return parse_primary_expr_impl(p, NULL, true); }
+ast_expr_t* parse_primary_expr(parser_t* p) { return parse_primary_expr_impl(p, NULL, false); }
 
 ast_expr_t* parse_expr(parser_t* p) {
-    ast_expr_t* lhs = parse_primary_expr_impl(p, NULL, true);
+    ast_expr_t* lhs = parse_primary_expr_impl(p, NULL, false);
     return parse_expr_prec(p, lhs, PREC_INIT);
 }
 
@@ -483,7 +485,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     }
     // all others like ++x, --x
     else {
-        middle_expr = parse_primary_expr_impl(p, NULL, true);
+        middle_expr = parse_primary_expr_impl(p, NULL, false);
 
         const uint8_t init_prec = prec_preunary(op->type);
 
@@ -740,7 +742,7 @@ ast_expr_t* parse_expr_from_id_slice(parser_t* p, token_ptr_slice_t id_slice) {
     id_expr->type = AST_EXPR_ID;
     id_expr->first = id_expr->expr.id.slice.start[0];
     id_expr->last = id_expr->expr.id.slice.start[id_expr->expr.id.slice.len - 1];
-    ast_expr_t* lhs = parse_primary_expr_impl(p, id_expr, true);
+    ast_expr_t* lhs = parse_primary_expr_impl(p, id_expr, false);
     return parse_expr_prec(p, lhs, PREC_INIT);
 }
 
@@ -775,7 +777,7 @@ ast_expr_t* parse_binary(parser_t* p, ast_expr_t* lhs, uint8_t max_prec) {
         middle_expr = parse_expr_variant_decomp(p);
     } else {
         const bool is_access = op_tkn->type == TOK_DOT || op_tkn->type == TOK_RARROW;
-        middle_expr = parse_primary_expr_impl(p, NULL, !is_access);
+        middle_expr = parse_primary_expr_impl(p, NULL, is_access);
     }
     token_type_e curr_op = op_tkn->type;
     try_fix_scope_res_used_as_range(p, middle_expr);
@@ -792,8 +794,16 @@ ast_expr_t* parse_binary(parser_t* p, ast_expr_t* lhs, uint8_t max_prec) {
     binary_expr->last = binary_expr->expr.binary.rhs->last;
 
     if (op_tkn->type == TOK_DOT || op_tkn->type == TOK_RARROW) {
-        while (is_postunary_op(parser_peek(p)->type)) {
-            binary_expr = parse_postunary(p, binary_expr);
+        while (is_postfix_op(parser_peek(p)->type)) {
+            if (parser_peek_match(p, TOK_LBRACK)) {
+                binary_expr = parse_subscript(p, binary_expr);
+            } else if (parser_peek_match(p, TOK_LPAREN)) {
+                binary_expr = parse_fn_call(p, binary_expr, NULL);
+            } else if (is_postunary_op(parser_peek(p)->type)) {
+                binary_expr = parse_postunary(p, binary_expr);
+            } else {
+                break;
+            }
         }
     }
 
@@ -1032,7 +1042,7 @@ ast_expr_t* parse_expr_borrow(parser_t* p) {
         return parser_sync_expr(p);
     }
     s->expr.borrow.mut = parser_match_token(p, TOK_MUT);
-    ast_expr_t* middle_expr = parse_primary_expr_impl(p, NULL, true);
+    ast_expr_t* middle_expr = parse_primary_expr_impl(p, NULL, false);
     const uint8_t init_prec = prec_preunary(TOK_AMPER);
     if (is_binary_op(parser_peek(p)->type) && prec_binary(parser_peek(p)->type) < init_prec) {
         middle_expr = parse_binary(p, middle_expr, prec_preunary(TOK_AMPER));
@@ -1051,7 +1061,7 @@ ast_expr_t* parse_expr_addr_of(parser_t* p) {
         return parser_sync_expr(p);
     }
     s->expr.addr_of.mut = parser_match_token(p, TOK_MUT);
-    ast_expr_t* middle_expr = parse_primary_expr_impl(p, NULL, true);
+    ast_expr_t* middle_expr = parse_primary_expr_impl(p, NULL, false);
     const uint8_t init_prec = prec_preunary(TOK_CARET);
     if (is_binary_op(parser_peek(p)->type) && prec_binary(parser_peek(p)->type) < init_prec) {
         middle_expr = parse_binary(p, middle_expr, prec_preunary(TOK_CARET));

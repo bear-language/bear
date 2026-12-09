@@ -592,6 +592,46 @@ solve_union_init(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> may
         /*should_be_compt=*/is_compt_eval || context.exec(maybe_val.as_id()).compt);
 }
 
+/// the slice type an array of from_tid converts to when headed into into_tid, if it can
+[[nodiscard]] inline OptId<TypeId> array_to_slice_tid(Context& context, TypeId from_tid,
+                                                      TypeId into_tid) {
+    const Type& from_ty = context.type(from_tid);
+    const Type& into_ty = context.type(into_tid);
+    if (!from_ty.holds<TypeArr>() || !into_ty.holds<TypeSlice>()) {
+        return {};
+    }
+    const TypeId slice_tid = context.emplace_type(TypeSlice{.inner = from_ty.as<TypeArr>().inner},
+                                                  into_ty.span, false);
+    if (!context.assignable_and_inferable_from_type_to(slice_tid, into_tid)) {
+        return {};
+    }
+    return slice_tid;
+}
+
+/// views base_eid (an array or slice) as slice_tid, optionally narrowed by an ExecRange
+[[nodiscard]] inline OptId<ExecId> emplace_slice(Context& context, ExecId base_eid,
+                                                 OptId<ExecId> maybe_range_eid, TypeId slice_tid,
+                                                 Span span) {
+    const auto maybe_base_tid = context.infer_type_from_exec(base_eid);
+    if (maybe_base_tid.empty()) {
+        return {};
+    }
+    // an array slice views the array's own storage, so the array must outlive it like a borrow
+    if (context.type(maybe_base_tid.as_id()).holds<TypeArr>()) {
+        const Exec& base = context.exec(base_eid);
+        if (!context.is_lvalue(base_eid) && !base.compt) {
+            context.emplace_diagnostic(base.span, diag_code::cannot_borrow_temporary_value,
+                                       diag_type::error);
+            return {};
+        }
+        if (context.type(context.type(slice_tid).as<TypeSlice>().inner).mut) {
+            context.mark_as_mutated(base_eid);
+        }
+    }
+    return context.emplace_exec(
+        ExecSlice{.base = base_eid, .range = maybe_range_eid, .slice_tid = slice_tid}, span);
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> check_solved_exec_against(Context& context, ExecId eid,
                                                       TypeId into_tid) {
@@ -616,6 +656,11 @@ template <IsExprSolver Solver>
     const auto maybe_tid = context.infer_type_from_exec(eid);
     if (maybe_tid.empty()) {
         return {};
+    }
+    if constexpr (!std::same_as<Solver, ComptExprSolver>) {
+        if (const auto maybe_slice_tid = array_to_slice_tid(context, maybe_tid.as_id(), into_tid)) {
+            return emplace_slice(context, eid, {}, maybe_slice_tid.as_id(), context.exec(eid).span);
+        }
     }
     if (!context.assignable_and_inferable_from_type_to(maybe_tid.as_id(), into_tid)) {
         context.emplace_diagnostic_with_message_value(
