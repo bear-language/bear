@@ -2044,7 +2044,8 @@ OptId<ExecId> RuntimeSolver::handle_addr_of(FileId fid, LexicalCtx lctx, const a
     }
 
     return context.emplace_exec(
-        ExecAddrOf{.addressed = maybe_inner_eid.as_id(), .mut = mut_addr_of},
+        ExecAddrOf{.addressed = context.mark_as_mutated(maybe_inner_eid.as_id()),
+                   .mut = mut_addr_of},
         Span{context, fid, expr});
 }
 
