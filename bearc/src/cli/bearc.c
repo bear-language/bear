@@ -158,6 +158,7 @@ void cli_help(void) {
           "        --emit-obj           emit an object file only, without linking\n"
           "        --emit-llvm          emit textual LLVM IR only\n"
           "        --debug, -g          build for debuggin\n"
+          "        -O0, -O1, -O2, -O3   set the optimization level: -O0 is the default\n"
           "        --dump-hir           print out high-level intermediate representation\n\n";
     const char* flags_w_args_title = "flags with arguments:\n";
     const char* flags_w_args

@@ -14,6 +14,7 @@
 #include "compiler/hir/exec.hpp"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
@@ -24,6 +25,8 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/ArchiveWriter.h"
+#include "llvm/Passes/OptimizationLevel.h"
+#include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
@@ -36,6 +39,7 @@
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
@@ -65,9 +69,13 @@ bool CodeGen::init_target() {
         return true;
     }
 
+    static constexpr std::array cg_opt_levels{
+        llvm::CodeGenOptLevel::None, llvm::CodeGenOptLevel::Less, llvm::CodeGenOptLevel::Default,
+        llvm::CodeGenOptLevel::Aggressive};
     const llvm::TargetOptions opts;
-    target_machine.reset(
-        target->createTargetMachine(triple, "generic", "", opts, llvm::Reloc::PIC_));
+    target_machine.reset(target->createTargetMachine(triple, "generic", "", opts, llvm::Reloc::PIC_,
+                                                     std::nullopt,
+                                                     cg_opt_levels.at(args.opt_level)));
     mod->setDataLayout(target_machine->createDataLayout());
     return false;
 }
@@ -213,6 +221,39 @@ bool CodeGen::link(llvm::StringRef obj_path, llvm::StringRef out_path) const {
     return false;
 }
 
+// mirrors clang's EmitAssemblyHelper::RunOptimizationPipeline w/ the driver's default tuning
+void CodeGen::optimize() {
+    static constexpr std::array levels{llvm::OptimizationLevel::O0, llvm::OptimizationLevel::O1,
+                                       llvm::OptimizationLevel::O2, llvm::OptimizationLevel::O3};
+    const llvm::OptimizationLevel level = levels.at(args.opt_level);
+
+    llvm::PipelineTuningOptions pto;
+    pto.LoopUnrolling = args.opt_level > 1;
+    pto.LoopInterleaving = args.opt_level > 1;
+    pto.LoopVectorization = args.opt_level > 1;
+    pto.SLPVectorization = args.opt_level > 1;
+
+    llvm::LoopAnalysisManager lam;
+    llvm::FunctionAnalysisManager fam;
+    llvm::CGSCCAnalysisManager cgam;
+    llvm::ModuleAnalysisManager mam;
+    llvm::PassBuilder pb{target_machine.get(), pto};
+
+    const llvm::TargetLibraryInfoImpl tlii{mod->getTargetTriple()};
+    fam.registerPass([&tlii] { return llvm::TargetLibraryAnalysis{tlii}; });
+
+    pb.registerModuleAnalyses(mam);
+    pb.registerCGSCCAnalyses(cgam);
+    pb.registerFunctionAnalyses(fam);
+    pb.registerLoopAnalyses(lam);
+    pb.crossRegisterProxies(lam, fam, cgam, mam);
+
+    llvm::ModulePassManager mpm = level == llvm::OptimizationLevel::O0
+                                      ? pb.buildO0DefaultPipeline(level)
+                                      : pb.buildPerModuleDefaultPipeline(level);
+    mpm.run(*mod, mam);
+}
+
 bool CodeGen::emit_object_to(llvm::raw_pwrite_stream& out) {
     llvm::legacy::PassManager pm;
     if (target_machine->addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
@@ -311,6 +352,8 @@ bool CodeGen::emit() {
     if (llvm::verifyModule(*mod, &llvm::errs())) {
         return true;
     }
+
+    optimize();
 
     const bool lib = args.flags[CLI_FLAG_LIB];
     bool failed{};

@@ -18,6 +18,9 @@ TIMEOUT_S = 10
 WORKERS = os.cpu_count() or 1
 BUILD_TYPE = "RelWithDebInfo"
 
+# every test also runs at each of these, on top of its own args (which default to -O0)
+OPT_LEVELS = ([], ["-O1"], ["-O2"], ["-O3"])
+
 TRAP = "trap"
 TRAP_SIGNALS = (signal.SIGILL, signal.SIGTRAP)
 
@@ -115,16 +118,21 @@ def main():
     build()
 
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
+        cases = [
+            ([*args, *opt], expected, *stdout)
+            for opt in OPT_LEVELS
+            for args, expected, *stdout in TESTS
+        ]
         jobs = [
             pool.submit(run, i, args, expected, tmp, *stdout)
-            for i, (args, expected, *stdout) in enumerate(TESTS)
+            for i, (args, expected, *stdout) in enumerate(cases)
         ]
         failures = [msg for job in jobs if (msg := job.result())]
 
     for msg in failures:
         print(f" [!] TEST FAILED: {msg}", flush=True)
 
-    total = len(TESTS)
+    total = len(cases)
     print(f"(cg tests) {total - len(failures)}/{total} passed")
     sys.exit(len(failures))
 

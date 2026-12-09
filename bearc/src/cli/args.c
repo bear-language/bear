@@ -66,8 +66,12 @@ static bool check_illegal_duplicate(bearc_args_t* args, cli_flag_e flag) {
     return false;
 }
 
+static bool is_opt_level_flag(const char* arg) {
+    return strlen(arg) == 3 && arg[0] == '-' && arg[1] == 'O' && arg[2] >= '0' && arg[2] <= '3';
+}
+
 static bool is_flag(const char* arg) {
-    return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg);
+    return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg) || is_opt_level_flag(arg);
 }
 
 static void do_import_path(int argc, char** argv, bearc_args_t* args, int* count) {
@@ -123,11 +127,16 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
                          .import_paths = {0},
                          .import_path_cnt = 0,
                          .import_files = {0},
-                         .import_file_cnt = 0};
+                         .import_file_cnt = 0,
+                         .opt_level = 0};
     int count = 1;
     while (count < argc) {
+        // -O0 to -O3, the last one wins like in clang
+        if (is_opt_level_flag(argv[count])) {
+            args.opt_level = (uint8_t)(argv[count][2] - '0');
+        }
         // attempt to extract the char from a -<something> flag
-        if (is_valid_cli_flag_short(argv[count])) {
+        else if (is_valid_cli_flag_short(argv[count])) {
             cli_flag_e flag = short_flag_map[(unsigned char)argv[count][1]];
             if (check_illegal_duplicate(&args, flag)) {
                 return args;

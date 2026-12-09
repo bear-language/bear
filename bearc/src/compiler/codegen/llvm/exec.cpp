@@ -695,6 +695,11 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     auto* fn = llvm::Function::Create(
         fn_ty, external ? llvm::Function::ExternalLinkage : llvm::Function::InternalLinkage,
         cg.symbol_ref(def.name), cg.get_llvm_mod());
+    // like clang at -O0, keep every definition out of the optimizer
+    if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
+        fn->addFnAttr(llvm::Attribute::NoInline);
+        fn->addFnAttr(llvm::Attribute::OptimizeNone);
+    }
     cg.get_functions()[did.raw()] = fn;
     return fn;
 }

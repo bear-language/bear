@@ -63,6 +63,7 @@ typedef struct bearc_args {
     char* output_file_name;
     uint16_t import_path_cnt;
     uint16_t import_file_cnt;
+    uint8_t opt_level; // 0-3, from -O0 (default) to -O3
 } bearc_args_t;
 
 typedef struct {

@@ -81,6 +81,7 @@ class CodeGen {
 
     void report_unsupported_at(hir::Span span, std::string_view what);
     bool init_target();
+    void optimize();
     void lower_functions();
     std::string output_path(std::string_view default_prefix, std::string_view default_ext) const;
     bool emit_llvm_ir(llvm::StringRef path);
@@ -98,6 +99,8 @@ class CodeGen {
     // created)
     // - returns true on failure, else false
     bool emit();
+
+    [[nodiscard]] const bearc_args_t& get_args() const { return args; }
 
     [[nodiscard]] llvm::IntegerType* usize_type() {
         return llvm::Type::getIntNTy(llvm_ctx, ctx.register_size_bytes() * 8);
