@@ -135,8 +135,6 @@ Context::Context(const bearc_args_t& args, instances instances,
       generic_params(DEFAULT_CANONICAL_GEN_ARGS_CAP),
       def_to_gen_args_arena(DEFAULT_CANONICAL_GEN_ARGS_ARENA_CAP),
       def_to_gen_args(def_to_gen_args_arena, DEFAULT_CANONICAL_GEN_ARGS_CAP),
-      exec_to_type_id_arena{DEFAULT_ARENA_CAP},
-      exec_to_type_id{*this, exec_to_type_id_arena, DEFAULT_EXEC_VEC_CAP},
       cache_members_of_arena{DEFAULT_ARENA_CAP}, cached_statics_of_arena{DEFAULT_ARENA_CAP},
       cached_members_of{cache_members_of_arena, DEFAULT_DEF_CAP},
       cached_statics_of{cached_statics_of_arena, DEFAULT_DEF_CAP}, layouts{DEFAULT_TYPE_CAP},
@@ -1328,6 +1326,9 @@ void Context::set_reserved_exec_value(ExecId eid, const ExecValue& value) {
     assert(exec.holds<ExecYield>() && !exec.as<ExecYield>().yield_value.has_value()
            && "set_reserved_exec_value called on an exec that was not reserved or already set");
     exec.value = value;
+    if (eid.raw() < exec_to_type_id.size()) {
+        exec_to_type_id[eid.raw()] = {};
+    }
 }
 
 GenericArgId Context::emplace_generic_arg(GenericArgValue value) {
@@ -4680,7 +4681,9 @@ OptId<TypeId> Context::infer_type_from_exec(ExecId eid) {
     // an optional id, so we need an extra value besides none to indicate this
     static constexpr TypeId POISONED{HIR_SIZE_MAX};
 
-    const auto maybe_existing = exec_to_type_id.at(eid);
+    const HirSize idx = eid.raw();
+    const auto maybe_existing
+        = idx < exec_to_type_id.size() ? exec_to_type_id[idx] : OptId<TypeId>{};
 
     if (maybe_existing.has_value()) {
         if (maybe_existing.as_id() == POISONED) {
@@ -4691,12 +4694,10 @@ OptId<TypeId> Context::infer_type_from_exec(ExecId eid) {
 
     const auto maybe_new = do_type_inference_from_exec(eid);
 
-    // memoize
-    if (maybe_new.has_value()) {
-        exec_to_type_id.insert(eid, maybe_new.as_id());
-    } else {
-        exec_to_type_id.insert(eid, POISONED);
+    if (idx >= exec_to_type_id.size()) {
+        exec_to_type_id.resize(std::max<size_t>(execs.size() + 1, idx + 1));
     }
+    exec_to_type_id[idx] = maybe_new.has_value() ? maybe_new.as_id() : POISONED;
 
     return maybe_new;
 }

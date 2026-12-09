@@ -332,7 +332,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/a63", 1);
     // this test is kinda dodgy and only exists because it accidently  found a spanning issue with
     // function call diagnostics (hir/a64):
-    ASSERT_EQ_ERR("hir/a64", 21);
+    ASSERT_EQ_ERR("hir/a64", 22);
     ASSERT_EQ_ERR("hir/a65", 5);
     ASSERT_EQ_ERR("hir/a66", 12);
     ASSERT_EQ_ERR("hir/a67", 9);

@@ -1221,8 +1221,7 @@ class Context {
     DataArena def_to_gen_args_arena;
     IdHashMap<DefId, GenericArgIdSliceId> def_to_gen_args;
 
-    DataArena exec_to_type_id_arena;
-    ExecHashMap<TypeId, equivalence::exact> exec_to_type_id;
+    std::vector<OptId<TypeId>> exec_to_type_id;
 
     DataArena cache_members_of_arena;
     DataArena cached_statics_of_arena;
