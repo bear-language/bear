@@ -6,6 +6,8 @@ fn take([&]i32 s) -> usize => s.len;
 fn take_mut([&] mut i32 s) { s[0] = 1; }
 fn take_nested([&][2]i32 s) -> usize => s.len;
 fn make() -> [3]i32 => [1, 2, 3];
+fn gen_len<T>([&]T s) -> usize => s.len;
+fn gen_set<T>([&] mut T s, T v) { s[0] = v; }
 
 fn fine() {
     [3]i32 a = [1, 2, 3];
@@ -18,6 +20,8 @@ fn fine() {
     [&]i32 _4 = [4, 5, 6]; // compt list literals have static storage
     usize _5 = take(a) + take(ma) + take_nested(aa);
     take_mut(ma);
+    usize _6 = gen_len(a) + gen_len(aa) + gen_len::<i32>(ma);
+    gen_set(ma, 7);
     _3 = ma;
 }
 
