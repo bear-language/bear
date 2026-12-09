@@ -2,12 +2,12 @@
 
 #### priority
 - [ ] minimal LLVM slice
-    - [ ] `main` + builtins 
-    - [ ] functions 
-    - [ ] exprs w/ operators on builtins
-    - [ ] var decls 
-    - [ ] ctrl flow 
-    - [ ] ptrs/refs
+    - [x] `main` + builtins 
+    - [x] exprs w/ operators on builtins
+    - [x] var decls 
+    - [x] ctrl flow 
+    - [x] function calls (direct, indirect via fn ptrs, extern C)
+    - [x] ptrs/refs (borrow, addr-of, deref; null-deref traps in debug)
     - [ ] arrays
     - [ ] structs 
     - [ ] unions
@@ -81,6 +81,7 @@
 
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
+    - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; once runtime/sliced `str`s exist, restrict the implicit `.@ptr` to literals or add an explicit C string type
     - [ ] scrap the `import C "foo.h";` construct or have it automatically translate-c (halfway between old/new Zig)
 
 - [ ] linker driver invocation improvements

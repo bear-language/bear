@@ -249,7 +249,7 @@ template <compt_or_runtime C>
 [[nodiscard]] static inline OptId<ExecId>
 handle_any_id_impl(Context& context, DefVisitor& def_visitor, FileId fid, ScopeId scope,
                    token_ptr_slice_t id_slice, OptId<GenericArgIdSliceId> maybe_gen_args,
-                   OptId<TypeId> maybe_into_tid = {}) {
+                   OptId<TypeId> maybe_into_tid = {}, bool keep_compt_variable = false) {
 
     const auto sid_slice = context.symbol_slice(id_slice);
     const Span expr_span{context, fid, id_slice};
@@ -346,6 +346,11 @@ handle_any_id_impl(Context& context, DefVisitor& def_visitor, FileId fid, ScopeI
 
         // if def is compt and not poisoned (has a compt value)
         if (def.compt && def.as<DefVariable>().compt_value.has_value()) {
+            if (keep_compt_variable) {
+                return context.emplace_exec(
+                    ExecVariable{.def_id = did, .type_id = def.as<DefVariable>().type_id},
+                    expr_span);
+            }
             // right thing, we good for anything that's compt/runtime eval + compt
             // (make new exec w/ same val since we need to update the span loc!)
             auto orig_exec = context.exec(def.as<DefVariable>().compt_value.as_id());
@@ -1537,6 +1542,37 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
 /// the func_did from a raw DefGenericFunction to a concrete, instantiated DefFunction
 ///
 /// returns true on success, else false
+[[nodiscard]] inline bool is_c_string_type(Context& context, TypeId tid) {
+    const Type& ty = context.type(tid);
+    if (!ty.holds<TypePtr>()) {
+        return false;
+    }
+    const Type& pointee = context.type(ty.as<TypePtr>().inner);
+    return !pointee.mut && pointee.holds<TypeBuiltin>()
+           && (pointee.as<TypeBuiltin>().type == builtin_type::charr
+               || pointee.as<TypeBuiltin>().type == builtin_type::u8);
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> solve_c_string_arg(Solver& solver, FileId fid, ScopeId scope,
+                                               OptId<MoveMapId> maybe_move_map,
+                                               const ast_expr_t* arg, TypeId param_tid) {
+    Context& context = solver.get_context();
+    const auto maybe_arg_eid = solve_expr_helper(solver, fid, scope, maybe_move_map, arg);
+    if (maybe_arg_eid.empty()) {
+        return {};
+    }
+    const ExecId arg_eid = maybe_arg_eid.as_id();
+    if (const auto maybe_tid = context.infer_type_from_exec(arg_eid);
+        maybe_tid.has_value() && context.type(maybe_tid.as_id()).holds<TypeBuiltin>()
+        && context.type(maybe_tid.as_id()).as<TypeBuiltin>().type == builtin_type::str) {
+        return context.emplace_exec(
+            ExecBuiltinAccess{.from = arg_eid, .kind = builtin_access::str_ptr},
+            context.exec(arg_eid).span);
+    }
+    return check_solved_exec_against<Solver>(context, arg_eid, param_tid);
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] bool try_fn_args_from_expr_and_preliminary_function_def_id_impl(
     Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
@@ -1710,8 +1746,15 @@ template <IsExprSolver Solver>
                                                                    .type_id}
                                                : std::nullopt;
 
-            OptId<ExecId> maybe_arg_eid
-                = solve_expr_helper(solver, fid, scope, maybe_move_map, arg, maybe_into_tid);
+            OptId<ExecId> maybe_arg_eid{};
+            if (context.def(func_did).abi == abi_lang::c && maybe_into_tid.has_value()
+                && is_c_string_type(context, maybe_into_tid.as_id())) {
+                maybe_arg_eid = solve_c_string_arg<Solver>(solver, fid, scope, maybe_move_map, arg,
+                                                           maybe_into_tid.as_id());
+            } else {
+                maybe_arg_eid
+                    = solve_expr_helper(solver, fid, scope, maybe_move_map, arg, maybe_into_tid);
+            }
             if (maybe_arg_eid.empty()) {
                 issue = true;
             } else {

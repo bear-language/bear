@@ -1,0 +1,14 @@
+// tests/hir/b78.br
+
+extern C {
+    fn fill(*char mut s);
+    fn read(*char s);
+}
+
+fn bear_side(*char _s) {}
+
+fn main() {
+    read("fine");
+    fill("oops, C could write into a literal");
+    bear_side("oops, only C functions take a str as a C string");
+}

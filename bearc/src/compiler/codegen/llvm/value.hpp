@@ -12,7 +12,9 @@
 #include "compiler/codegen/llvm/codegen.hpp"
 #include "compiler/hir/exec.hpp"
 #include "compiler/hir/type.hpp"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Constant.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
@@ -29,9 +31,16 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 
 [[nodiscard]] llvm::Type* lower_builtin_type(CodeGen& cg, hir::builtin_type type);
 
+[[nodiscard]] hir::TypeId strip_deftypes(CodeGen& cg, hir::TypeId tid);
+
 [[nodiscard]] std::optional<hir::builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid);
 
 [[nodiscard]] llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid);
+
+[[nodiscard]] llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
+                                                hir::OptId<hir::TypeId> return_type,
+                                                llvm::SmallVectorImpl<llvm::Type*>& param_tys,
+                                                llvm::Type* default_ret_ty);
 
 [[nodiscard]] constexpr bool builtin_is_signed_int(hir::builtin_type type) {
     switch (type) {

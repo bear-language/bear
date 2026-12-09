@@ -47,7 +47,8 @@
     - | FunctionCall: Expression `(` Argument(s) `)`
         - Arguments: Expression `,` Expression `,` ...
     - | Borrow: `&` `mut`? Expression
-    - | Dereference: `*` Expression
+    - | AddressOf: `^` `mut`? Expression
+    - | Dereference: Expression `.*`
     - | StructInitialization: Identifier `{` StructFieldInitialization(s) `}`
        - StructFieldInitialization: `.` Identifier `=` Expression 
     - | Closure: `move`? `|` Parameter(s) `|` \[`->` Type]? \[`=>` Expression] | BlockExpression 

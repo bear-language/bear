@@ -74,11 +74,18 @@ bool CodeGen::init_target() {
 
 void CodeGen::lower_functions() {
     const auto maybe_main = building_lib() ? hir::OptId<hir::DefId>{} : ctx.find_main_function();
+    const auto is_entry_main = [&maybe_main](hir::DefId did) {
+        return maybe_main.has_value() && maybe_main.as_id() == did;
+    };
+    functions.reserve(ctx.function_defs().size());
     for (const hir::DefId did : ctx.function_defs()) {
-        lower_function(*this, did, maybe_main.has_value() && maybe_main.as_id() == did);
+        declare_function(*this, did, is_entry_main(did));
+    }
+    for (const hir::DefId did : ctx.function_defs()) {
         if (lowering_failed) {
             return;
         }
+        lower_function(*this, did, is_entry_main(did));
     }
 }
 

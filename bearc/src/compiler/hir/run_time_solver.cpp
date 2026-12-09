@@ -124,6 +124,17 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     return handle_any_typed_expr(fid, lctx, expr);
 }
 
+[[nodiscard]] OptId<ExecId> RuntimeSolver::solve_addressable(FileId fid, LexicalCtx lctx,
+                                                             const ast_expr_t* expr) {
+    while (expr->type == AST_EXPR_GROUPING) {
+        expr = expr->expr.grouping.expr;
+    }
+    if (expr->type == AST_EXPR_ID) {
+        return handle_any_id(fid, lctx, expr, true, {}, /*keep_compt_variable=*/true);
+    }
+    return handle_any_typed_expr(fid, lctx, expr);
+}
+
 [[nodiscard]] OptId<ExecId> RuntimeSolver::consume(LexicalCtx lctx, ExecId eid) {
     if (!context.is_lvalue(eid)) {
         return eid;
@@ -1476,10 +1487,12 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
 }
 
 OptId<ExecId> RuntimeSolver::handle_any_id(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
-                                           bool check_moved, OptId<TypeId> maybe_into_tid) {
+                                           bool check_moved, OptId<TypeId> maybe_into_tid,
+                                           bool keep_compt_variable) {
     assert(expr->type == AST_EXPR_ID);
     const auto maybe_eid = handle_any_id_impl<compt_or_runtime::runtime>(
-        context, def_visitor, fid, lctx.scope, expr->expr.id.slice, {}, maybe_into_tid);
+        context, def_visitor, fid, lctx.scope, expr->expr.id.slice, {}, maybe_into_tid,
+        keep_compt_variable);
     if (!check_moved || maybe_eid.empty()) {
         return maybe_eid;
     }
@@ -1970,7 +1983,7 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
 OptId<ExecId> RuntimeSolver::handle_borrow(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
     assert(expr->type == AST_EXPR_BORROW);
 
-    const auto maybe_inner_eid = solve_place(fid, lctx, expr->expr.borrow.borrowed);
+    const auto maybe_inner_eid = solve_addressable(fid, lctx, expr->expr.borrow.borrowed);
 
     if (maybe_inner_eid.empty()) {
         return {};
@@ -1986,7 +1999,7 @@ OptId<ExecId> RuntimeSolver::handle_borrow(FileId fid, LexicalCtx lctx, const as
 OptId<ExecId> RuntimeSolver::handle_addr_of(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
     assert(expr->type == AST_EXPR_ADDR_OF);
 
-    const auto maybe_inner_eid = solve_place(fid, lctx, expr->expr.addr_of.inner);
+    const auto maybe_inner_eid = solve_addressable(fid, lctx, expr->expr.addr_of.inner);
 
     if (maybe_inner_eid.empty()) {
         return {};

@@ -113,6 +113,20 @@ llvm::DIType* di_builtin_type(CodeGen& cg, builtin_type bt) {
                                        size_in_bits(cg, lower_builtin_type(cg, bt)), encoding);
 }
 
+llvm::DIType* di_type_for(CodeGen& cg, TypeId tid);
+
+llvm::DISubroutineType* di_subroutine_type(CodeGen& cg, IdSlice<TypeId> param_types,
+                                           OptId<TypeId> return_type) {
+    Context& ctx = cg.get_hir_context();
+    llvm::SmallVector<llvm::Metadata*, 8> signature;
+    signature.push_back(return_type.has_value() ? di_type_for(cg, return_type.as_id()) : nullptr);
+    for (const auto tidx : param_types) {
+        signature.push_back(di_type_for(cg, ctx.type_id(tidx)));
+    }
+    DebugInfoState& di = cg.get_debug_info();
+    return di.builder->createSubroutineType(di.builder->getOrCreateTypeArray(signature));
+}
+
 llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
     DebugInfoState& di = cg.get_debug_info();
     if (const auto it = di.types.find(tid.raw()); it != di.types.end()) {
@@ -132,10 +146,21 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
                                                di_file_for_span(cg, def.span), dwarf_line(def.span),
                                                di.cu);
         }
-    } else if (type.holds<TypePtr>()) {
-        llvm::Type* ptr_ty = llvm::PointerType::getUnqual(cg.get_llvm_context());
-        result = di.builder->createPointerType(di_type_for(cg, type.as<TypePtr>().inner),
-                                               size_in_bits(cg, ptr_ty));
+    } else if (type.holds<TypePtr>() || type.holds<TypeRef>() || type.holds<TypeFnPtr>()) {
+        const uint64_t ptr_bits
+            = size_in_bits(cg, llvm::PointerType::getUnqual(cg.get_llvm_context()));
+        if (type.holds<TypePtr>()) {
+            result = di.builder->createPointerType(di_type_for(cg, type.as<TypePtr>().inner),
+                                                   ptr_bits);
+        } else if (type.holds<TypeRef>()) {
+            result = di.builder->createReferenceType(llvm::dwarf::DW_TAG_reference_type,
+                                                     di_type_for(cg, type.as<TypeRef>().inner),
+                                                     ptr_bits);
+        } else {
+            const TypeFnPtr fn_ptr = type.as<TypeFnPtr>();
+            result = di.builder->createPointerType(
+                di_subroutine_type(cg, fn_ptr.param_types, fn_ptr.return_type), ptr_bits);
+        }
     }
 
     di.types[tid.raw()] = result;
@@ -189,19 +214,12 @@ void begin_fn_debug_info(CodeGen& cg, DefId did, llvm::Function* fn) {
     const Def& def = ctx.def(did);
     const DefFunction& fn_def = def.as<DefFunction>();
 
-    llvm::SmallVector<llvm::Metadata*, 8> signature;
-    signature.push_back(fn_def.return_type.has_value() ? di_type_for(cg, fn_def.return_type.as_id())
-                                                       : nullptr);
-    for (const auto tidx : fn_def.param_types) {
-        signature.push_back(di_type_for(cg, ctx.type_id(tidx)));
-    }
-
     const llvm::StringRef name = cg.symbol_ref(def.name);
     llvm::DIFile* file = di_file_for(cg, def.span.file_id);
     const uint32_t line = dwarf_line(def.span);
     llvm::DISubprogram* sp = di.builder->createFunction(
         file, name, fn->getName() == name ? llvm::StringRef{} : fn->getName(), file, line,
-        di.builder->createSubroutineType(di.builder->getOrCreateTypeArray(signature)), line,
+        di_subroutine_type(cg, fn_def.param_types, fn_def.return_type), line,
         llvm::DINode::FlagPrototyped,
         llvm::DISubprogram::SPFlagDefinition
             | (fn->hasLocalLinkage() ? llvm::DISubprogram::SPFlagLocalToUnit

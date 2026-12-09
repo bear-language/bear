@@ -54,12 +54,16 @@ llvm::Type* lower_builtin_type(CodeGen& cg, builtin_type type) {
     std::unreachable();
 }
 
-std::optional<builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid) {
+hir::TypeId strip_deftypes(CodeGen& cg, hir::TypeId tid) {
     const hir::Context& ctx = cg.get_hir_context();
-    const hir::Type* type = &ctx.type(tid);
-    while (type->holds<hir::TypeDeftype>()) {
-        type = &ctx.type(type->as<hir::TypeDeftype>().true_type);
+    while (ctx.type(tid).holds<hir::TypeDeftype>()) {
+        tid = ctx.type(tid).as<hir::TypeDeftype>().true_type;
     }
+    return tid;
+}
+
+std::optional<builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid) {
+    const hir::Type* type = &cg.get_hir_context().type(strip_deftypes(cg, tid));
     if (type->holds<hir::TypeBuiltin>()) {
         return type->as<hir::TypeBuiltin>().type;
     }
@@ -67,18 +71,35 @@ std::optional<builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid) {
 }
 
 llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
-    const hir::Context& ctx = cg.get_hir_context();
-    const hir::Type* type = &ctx.type(tid);
-    while (type->holds<hir::TypeDeftype>()) {
-        type = &ctx.type(type->as<hir::TypeDeftype>().true_type);
+    const hir::Type& type = cg.get_hir_context().type(strip_deftypes(cg, tid));
+    if (type.holds<hir::TypeBuiltin>()) {
+        return lower_builtin_type(cg, type.as<hir::TypeBuiltin>().type);
     }
-    if (type->holds<hir::TypeBuiltin>()) {
-        return lower_builtin_type(cg, type->as<hir::TypeBuiltin>().type);
-    }
-    if (type->holds<hir::TypePtr>()) {
+    if (type.holds<hir::TypePtr>() || type.holds<hir::TypeRef>() || type.holds<hir::TypeFnPtr>()) {
         return llvm::PointerType::getUnqual(cg.get_llvm_context());
     }
     return nullptr;
+}
+
+llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
+                                  hir::OptId<hir::TypeId> return_type,
+                                  llvm::SmallVectorImpl<llvm::Type*>& param_tys,
+                                  llvm::Type* default_ret_ty) {
+    const hir::Context& ctx = cg.get_hir_context();
+    param_tys.clear();
+    for (const auto tidx : param_types) {
+        llvm::Type* ty = lower_type(cg, ctx.type_id(tidx));
+        if (!ty || ty->isVoidTy()) {
+            return nullptr;
+        }
+        param_tys.push_back(ty);
+    }
+    llvm::Type* ret_ty
+        = return_type.has_value() ? lower_type(cg, return_type.as_id()) : default_ret_ty;
+    if (!ret_ty) {
+        return nullptr;
+    }
+    return llvm::FunctionType::get(ret_ty, param_tys, false);
 }
 
 llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant constant) {

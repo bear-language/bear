@@ -13,6 +13,8 @@
 
 namespace codegen {
 
+void declare_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
+
 void lower_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
 
 } // namespace codegen

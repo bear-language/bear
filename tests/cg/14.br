@@ -1,0 +1,50 @@
+// tests/cg/14.br
+
+fn add(i32 a, i32 b) -> i32 {
+    return a + b;
+}
+
+fn later(i32 x) -> i32 => twice(x) + 1;
+
+fn twice(i32 x) -> i32 => x * 2;
+
+fn fact(u64 n) -> u64 => 1 if n <= 1 else n * fact(n - 1);
+
+fn bump(&mut i32 x) {
+    x += 1;
+}
+
+fn read(&i32 x) -> i32 => x;
+
+fn set_through(*i32 mut p, i32 value) {
+    p.* = value;
+}
+
+fn apply(*fn(i32) -> i32 f, i32 x) -> i32 => f(x);
+
+fn main() -> i32 {
+    mut i32 errs = 0;
+    if add(2, 3) != 5 { errs += 1; }
+    if later(4) != 9 { errs += 2; }
+    if fact(10) != 3628800 { errs += 4; }
+
+    mut i32 n = 10;
+    bump(&mut n);
+    bump(&mut n);
+    if n != 12 || read(&n) != 12 { errs += 8; }
+
+    set_through(^n, 40);
+    if n != 40 { errs += 16; }
+
+    *i32 mut p = ^n;
+    p.* += 2;
+    if p.* != 42 || n != 42 { errs += 32; }
+
+    *fn(i32) -> i32 f = twice;
+    if apply(f, 21) != 42 || apply(later, 1) != 3 { errs += 64; }
+
+    &i32 r = &5;
+    if r + 1 != 6 { errs += 128; }
+
+    return errs;
+}

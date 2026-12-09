@@ -28,6 +28,8 @@ namespace codegen {
 
 using StrGlobalCache = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 using LocalSlotMap = llvm::DenseMap<hir::HirId, llvm::AllocaInst*>;
+using FunctionMap = llvm::DenseMap<hir::HirId, llvm::Function*>;
+using ConstGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 
 struct LoopTargets {
     hir::ExecId loop;
@@ -68,6 +70,8 @@ class CodeGen {
     std::unique_ptr<llvm::Module> mod;
     llvm::IRBuilder<> builder;
     StrGlobalCache str_globals;
+    FunctionMap functions;
+    ConstGlobalMap const_globals;
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
     DebugInfoState debug_info;
@@ -122,6 +126,10 @@ class CodeGen {
     [[nodiscard]] llvm::IRBuilder<>& get_builder() { return builder; }
 
     [[nodiscard]] FnState& get_fn_state() { return fn_state; }
+
+    [[nodiscard]] FunctionMap& get_functions() { return functions; }
+
+    [[nodiscard]] ConstGlobalMap& get_const_globals() { return const_globals; }
 
     [[nodiscard]] DebugInfoState& get_debug_info() { return debug_info; }
 

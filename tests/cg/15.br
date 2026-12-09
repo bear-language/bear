@@ -1,0 +1,8 @@
+// tests/cg/15.br
+
+fn read(*i32 p) -> i32 => p.*;
+
+fn main() -> i32 {
+    *i32 p = null;
+    return read(p);
+}

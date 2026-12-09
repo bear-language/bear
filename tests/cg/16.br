@@ -1,0 +1,16 @@
+// tests/cg/16.br
+
+extern C {
+    fn strlen(*char s) -> usize;
+    fn strcmp(*u8 a, *u8 b) -> i32;
+    fn getenv(*char name) -> *char;
+}
+
+fn main() -> i32 {
+    mut i32 errs = 0;
+    str word = "bear";
+    if strlen(word) != word.len || strlen("") != 0 { errs += 1; }
+    if strcmp("same", "same") != 0 || strcmp("a", "b") >= 0 { errs += 2; }
+    if getenv("BEAR_SURELY_UNSET_VAR") != null { errs += 4; }
+    return errs;
+}

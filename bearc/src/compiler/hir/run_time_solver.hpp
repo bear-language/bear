@@ -93,6 +93,8 @@ class RuntimeSolver {
     [[nodiscard]] OptId<ExecId> solve_expr(FileId fid, ScopeId scope, const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> solve_place(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> solve_addressable(FileId fid, LexicalCtx lctx,
+                                                  const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> consume(LexicalCtx lctx, ExecId eid);
 
@@ -164,7 +166,8 @@ class RuntimeSolver {
                                                       const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_any_id(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                               bool check_moved = true,
-                                              OptId<TypeId> maybe_into_tid = {});
+                                              OptId<TypeId> maybe_into_tid = {},
+                                              bool keep_compt_variable = false);
     [[nodiscard]] OptId<ExecId> handle_any_generic_id(FileId fid, LexicalCtx lctx,
                                                       const ast_expr_t* expr);
     OptId<ExecId> handle_compt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
