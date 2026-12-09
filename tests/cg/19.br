@@ -1,0 +1,24 @@
+// tests/cg/19.br
+
+extern C {
+    fn snprintf(*char mut buf, usize n, *char fmt, ...) -> i32;
+}
+
+fn len_of_formatted_u8(u8 x) -> i32 => snprintf(null, 0, "%d", x);
+
+fn main() -> i32 {
+    mut i32 errs = 0;
+    u8 small = 255;
+    i8 neg = -1;
+    bool yes = true;
+    f32 quarter = 0.25;
+    str name = "bear";
+
+    if snprintf(null, 0, "plain") != 5 { errs += 1; }
+    if snprintf(null, 0, "%d|%d|%d|%d", 42, small, neg, yes) != 11 { errs += 2; }
+    if snprintf(null, 0, "%s|%c", name, 'x') != 6 { errs += 4; }
+    if snprintf(null, 0, "%.2f|%.1f", quarter, 1.5) != 8 { errs += 8; }
+    if snprintf(null, 0, "%ld", 1234567890123) != 13 { errs += 16; }
+    if len_of_formatted_u8(200) != 3 { errs += 32; }
+    return errs;
+}

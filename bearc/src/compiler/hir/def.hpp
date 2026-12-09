@@ -48,6 +48,7 @@ struct DefFunction {
     OptId<TypeId> maybe_cached_fn_ptr_tid{};
     bool discardable = false;
     bool takes_self = false;
+    bool variadic = false;
     bool posioned = false;
     bool infinite_recursion = false;
     void poison() { posioned = true; }

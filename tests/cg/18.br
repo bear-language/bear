@@ -1,0 +1,9 @@
+// tests/cg/18.br
+
+extern C {
+    fn puts(*char s);
+}
+
+fn main() {
+    puts("Hello, World!");
+}

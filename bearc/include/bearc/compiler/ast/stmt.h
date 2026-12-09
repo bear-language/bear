@@ -175,6 +175,8 @@ typedef struct ast_stmt_fn_decl {
     token_ptr_slice_t name;
     ast_slice_of_generic_params_t generic_params;
     ast_slice_of_params_t params;
+    /// NULLable if not variadic
+    token_t* variadic;
     /// NULLable if no return type
     token_t* ret_arrow;
     /// NULLable if no return type

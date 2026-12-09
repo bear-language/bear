@@ -1,0 +1,18 @@
+// tests/hir/b79.br
+
+extern C {
+    fn printf(*char fmt, ...) -> i32;
+    fn misplaced(..., i32 x); // oops
+}
+
+extern {
+    fn bear_abi(i32 a, ...); // oops
+}
+
+fn has_body(i32 _a, ...) { // oops
+    var _ = printf("%d %s %f\n", 1, "two", 3.0);
+}
+
+fn main() {
+    var _ = printf(); // oops
+}

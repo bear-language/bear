@@ -442,11 +442,18 @@ DefId DefVisitor::resolve_def(DefId did) {
                                      .takes_self = maybe_self_type.has_value(),
                                      .discardable = fn_decl.discardable});
         } else {
-            context.def(did).set_value(DefFunction{.params = params,
-                                                   .param_types = param_types,
-                                                   .return_type = return_tid,
-                                                   .discardable = fn_decl.discardable,
-                                                   .takes_self = maybe_self_type.has_value()});
+            context.def(did).set_value(
+                DefFunction{.params = params,
+                            .param_types = param_types,
+                            .return_type = return_tid,
+                            .discardable = fn_decl.discardable,
+                            .takes_self = maybe_self_type.has_value(),
+                            .variadic = fn_decl.variadic && def.abi == abi_lang::c});
+        }
+        if (fn_decl.variadic && (def.abi != abi_lang::c || parent_is_contract(def))) {
+            context.emplace_diagnostic(Span{context, fid, fn_decl.variadic},
+                                       diag_code::only_bodiless_extern_c_functions_can_be_variadic,
+                                       diag_type::error);
         }
 
         break;
@@ -456,6 +463,12 @@ DefId DefVisitor::resolve_def(DefId did) {
         const auto fid = context.def(did).span.file_id;
         const HirSize prior_diag_count = context.diagnostic_count();
         const Def& def = context.def(did);
+
+        if (fn_decl.variadic) {
+            context.emplace_diagnostic(Span{context, fid, fn_decl.variadic},
+                                       diag_code::only_bodiless_extern_c_functions_can_be_variadic,
+                                       diag_type::error);
+        }
 
         if (def.compt && fn_decl.is_mut) {
             Span span = Span::find_between_tokens(context, fid, fn_decl.kw, fn_decl.name.start[0]);

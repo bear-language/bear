@@ -68,6 +68,31 @@ ast_slice_of_params_t parse_slice_of_params(parser_t* p, token_type_e divider,
     return parser_freeze_params_spill_arr(p, &sarr);
 }
 
+ast_slice_of_params_t parse_slice_of_fn_params(parser_t* p, token_t** out_variadic) {
+    spill_arr_ptr_t sarr;
+    spill_arr_ptr_init(&sarr);
+    *out_variadic = NULL;
+
+    while (!parser_peek_match(p, TOK_RPAREN) && !parser_eof(p)) {
+        token_t* ellipse = parser_match_token(p, TOK_ELLIPSE);
+        if (ellipse) {
+            *out_variadic = ellipse;
+            if (!parser_peek_match(p, TOK_RPAREN)) {
+                compiler_error_list_emplace(p->error_list, ellipse,
+                                            ERR_VARIADIC_MUST_BE_LAST_PARAMETER);
+                parser_expect_token(p, TOK_COMMA);
+            }
+            continue;
+        }
+        spill_arr_ptr_push(&sarr, parse_param(p));
+        if (!parser_peek_match(p, TOK_RPAREN)) {
+            parser_expect_token(p, TOK_COMMA);
+        }
+    }
+
+    return parser_freeze_params_spill_arr(p, &sarr);
+}
+
 static ast_slice_of_types_t parser_freeze_types_spill_arr(parser_t* p, spill_arr_ptr_t* sarr) {
     ast_slice_of_types_t slice = {
         .start = (ast_type_t**)arena_alloc(p->arena, sarr->size * sizeof(ast_type_t*)),

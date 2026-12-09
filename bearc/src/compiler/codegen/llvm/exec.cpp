@@ -656,8 +656,9 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     const DefFunction& fn_def = def.as<DefFunction>();
 
     llvm::SmallVector<llvm::Type*, 8> param_tys;
-    llvm::FunctionType* fn_ty = lower_fn_type(cg, fn_def.param_types, fn_def.return_type, param_tys,
-                                              is_entry_main ? b.getInt32Ty() : b.getVoidTy());
+    llvm::FunctionType* fn_ty
+        = lower_fn_type(cg, fn_def.param_types, fn_def.return_type, param_tys,
+                        is_entry_main ? b.getInt32Ty() : b.getVoidTy(), fn_def.variadic);
     if (!fn_ty) {
         if (param_tys.size() < fn_def.params.len()) {
             cg.report_unsupported_def(ctx.def_id(fn_def.params.get(param_tys.size())),
@@ -705,6 +706,10 @@ llvm::Value* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr) {
     if (!fn && !cg.failed()) {
         cg.report_unsupported(eid, "references to this function");
     }
+    if (fn && fn->isVarArg()) {
+        cg.report_unsupported(eid, "pointers to variadic functions");
+        return nullptr;
+    }
     return fn;
 }
 
@@ -713,9 +718,10 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
     auto& b = cg.get_builder();
 
     llvm::FunctionType* fn_ty = nullptr;
+    llvm::Value* callee = nullptr;
     llvm::SmallVector<llvm::Type*, 8> param_tys;
-    if (const Exec& callee = ctx.exec(call.callee); callee.holds<ExecFnPtr>()) {
-        llvm::Function* fn = function_for(cg, callee.as<ExecFnPtr>().func_def_id);
+    if (const Exec& callee_exec = ctx.exec(call.callee); callee_exec.holds<ExecFnPtr>()) {
+        llvm::Function* fn = function_for(cg, callee_exec.as<ExecFnPtr>().func_def_id);
         if (!fn) {
             if (!cg.failed()) {
                 cg.report_unsupported(eid, "calls to this function");
@@ -723,6 +729,7 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
             return nullptr;
         }
         fn_ty = fn->getFunctionType();
+        callee = fn;
     } else if (const auto maybe_tid = ctx.infer_type_from_exec(call.callee);
                maybe_tid.has_value()) {
         if (const Type& ty = ctx.type(strip_deftypes(cg, maybe_tid.as_id()));
@@ -736,9 +743,11 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         return nullptr;
     }
 
-    llvm::Value* callee = lower_operand(cg, call.callee);
     if (!callee) {
-        return nullptr;
+        callee = lower_operand(cg, call.callee);
+        if (!callee) {
+            return nullptr;
+        }
     }
     llvm::SmallVector<llvm::Value*, 8> args;
     args.reserve(call.args.len());
@@ -748,14 +757,15 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         if (!arg) {
             return nullptr;
         }
-        if (args.size() >= fn_ty->getNumParams()
-            || arg->getType() != fn_ty->getParamType(args.size())) {
+        const bool fixed = args.size() < fn_ty->getNumParams();
+        if ((fixed && arg->getType() != fn_ty->getParamType(args.size()))
+            || (!fixed && (!fn_ty->isVarArg() || arg->getType()->isAggregateType()))) {
             cg.report_unsupported(arg_eid, "arguments of this type");
             return nullptr;
         }
         args.push_back(arg);
     }
-    if (args.size() != fn_ty->getNumParams()) {
+    if (args.size() < fn_ty->getNumParams()) {
         cg.report_unsupported(eid, "calls with this many arguments");
         return nullptr;
     }

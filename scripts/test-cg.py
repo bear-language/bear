@@ -41,6 +41,9 @@ TESTS = [
     (["cg/16.br"], 0),
     (["cg/17.br"], 0),
     (["cg/17.br", "-g"], 0),
+    (["cg/18.br"], 0, "Hello, World!\n"),
+    (["cg/19.br"], 0),
+    (["cg/19.br", "-g"], 0),
     (["cg/06.br", "-g"], 255),
     (["cg/11.br", "--debug"], TRAP),
     (["cg/10.br", "-g"], 255),
@@ -68,7 +71,7 @@ def step(cmd, **kwargs):
         return None
 
 
-def run(index, args, expected, tmp):
+def run(index, args, expected, tmp, expected_stdout=None):
     name = " ".join(args)
     obj = Path(tmp) / f"{index}.o"
     exe = Path(tmp) / f"{index}"
@@ -99,6 +102,8 @@ def run(index, args, expected, tmp):
         return f"{name}: something funky happended with signal {-res.returncode}"
     if res.returncode != expected:
         return f"{name}: expected exit code {expected}, got {res.returncode}"
+    if expected_stdout is not None and res.stdout != expected_stdout:
+        return f"{name}: expected stdout {expected_stdout!r}, got {res.stdout!r}"
     return None
 
 
@@ -107,7 +112,8 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
         jobs = [
-            pool.submit(run, i, args, expected, tmp) for i, (args, expected) in enumerate(TESTS)
+            pool.submit(run, i, args, expected, tmp, *stdout)
+            for i, (args, expected, *stdout) in enumerate(TESTS)
         ]
         failures = [msg for job in jobs if (msg := job.result())]
 

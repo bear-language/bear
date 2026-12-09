@@ -84,7 +84,7 @@ llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
 llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
                                   hir::OptId<hir::TypeId> return_type,
                                   llvm::SmallVectorImpl<llvm::Type*>& param_tys,
-                                  llvm::Type* default_ret_ty) {
+                                  llvm::Type* default_ret_ty, bool variadic) {
     const hir::Context& ctx = cg.get_hir_context();
     param_tys.clear();
     for (const auto tidx : param_types) {
@@ -99,7 +99,7 @@ llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_t
     if (!ret_ty) {
         return nullptr;
     }
-    return llvm::FunctionType::get(ret_ty, param_tys, false);
+    return llvm::FunctionType::get(ret_ty, param_tys, variadic);
 }
 
 llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant constant) {

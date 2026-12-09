@@ -1573,6 +1573,55 @@ template <IsExprSolver Solver>
     return check_solved_exec_against<Solver>(context, arg_eid, param_tid);
 }
 
+[[nodiscard]] inline OptId<TypeId> c_promoted_type(Context& context, TypeId tid) {
+    while (context.type(tid).holds<TypeDeftype>()) {
+        tid = context.type(tid).as<TypeDeftype>().true_type;
+    }
+    if (!context.type(tid).holds<TypeBuiltin>()) {
+        return {};
+    }
+    switch (context.type(tid).as<TypeBuiltin>().type) {
+    case builtin_type::i8:
+    case builtin_type::i16:
+    case builtin_type::u8:
+    case builtin_type::u16:
+    case builtin_type::charr:
+    case builtin_type::boolean:
+        return context.type_for_builtin(builtin_type::i32);
+    case builtin_type::f32:
+        return context.type_for_builtin(builtin_type::f64);
+    default:
+        return {};
+    }
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> solve_c_variadic_arg(Solver& solver, FileId fid, ScopeId scope,
+                                                 OptId<MoveMapId> maybe_move_map,
+                                                 const ast_expr_t* arg) {
+    Context& context = solver.get_context();
+    const auto maybe_arg_eid = solve_expr_helper(solver, fid, scope, maybe_move_map, arg);
+    if (maybe_arg_eid.empty()) {
+        return {};
+    }
+    const ExecId arg_eid = maybe_arg_eid.as_id();
+    const auto maybe_tid = context.infer_type_from_exec(arg_eid);
+    if (maybe_tid.empty()) {
+        return {};
+    }
+    const Span span = context.exec(arg_eid).span;
+    if (const Type& ty = context.type(maybe_tid.as_id());
+        ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::str) {
+        return context.emplace_exec(
+            ExecBuiltinAccess{.from = arg_eid, .kind = builtin_access::str_ptr}, span);
+    }
+    if (const auto maybe_promoted = c_promoted_type(context, maybe_tid.as_id())) {
+        return context.emplace_exec(ExecCast{.exec = arg_eid, .target_tid = maybe_promoted.as_id()},
+                                    span);
+    }
+    return arg_eid;
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] bool try_fn_args_from_expr_and_preliminary_function_def_id_impl(
     Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
@@ -1747,8 +1796,11 @@ template <IsExprSolver Solver>
                                                : std::nullopt;
 
             OptId<ExecId> maybe_arg_eid{};
-            if (context.def(func_did).abi == abi_lang::c && maybe_into_tid.has_value()
-                && is_c_string_type(context, maybe_into_tid.as_id())) {
+            if (param_index >= params.len() && context.def(func_did).as<DefFunction>().variadic) {
+                maybe_arg_eid
+                    = solve_c_variadic_arg<Solver>(solver, fid, scope, maybe_move_map, arg);
+            } else if (context.def(func_did).abi == abi_lang::c && maybe_into_tid.has_value()
+                       && is_c_string_type(context, maybe_into_tid.as_id())) {
                 maybe_arg_eid = solve_c_string_arg<Solver>(solver, fid, scope, maybe_move_map, arg,
                                                            maybe_into_tid.as_id());
             } else {
@@ -1764,8 +1816,13 @@ template <IsExprSolver Solver>
         }
     }
 
-    issue |= check_too_many_args(total_arg_cnt, params.len(), func_did, maybe_self_val, fid, expr,
-                                 exprs);
+    const bool variadic_has_enough_args
+        = context.def(func_did).as<DefFunction>().variadic
+          && total_arg_cnt + (maybe_self_val.has_value() ? 1 : 0) >= params.len();
+    if (!variadic_has_enough_args) {
+        issue |= check_too_many_args(total_arg_cnt, params.len(), func_did, maybe_self_val, fid,
+                                     expr, exprs);
+    }
 
     if constexpr (!std::same_as<Solver, ComptExprSolver>) {
         if (maybe_self_val.has_value() && !issue && params.len() != 0) {
@@ -1803,7 +1860,7 @@ template <IsExprSolver Solver>
     }
 
     // final guard before forwarding params -> execs
-    if (issue || (out_args.size() != params.len())) {
+    if (issue || (out_args.size() != params.len() && !variadic_has_enough_args)) {
         return {}; // just in case
     }
 

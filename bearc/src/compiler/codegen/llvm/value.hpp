@@ -40,7 +40,7 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 [[nodiscard]] llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
                                                 hir::OptId<hir::TypeId> return_type,
                                                 llvm::SmallVectorImpl<llvm::Type*>& param_tys,
-                                                llvm::Type* default_ret_ty);
+                                                llvm::Type* default_ret_ty, bool variadic = false);
 
 [[nodiscard]] constexpr bool builtin_is_signed_int(hir::builtin_type type) {
     switch (type) {

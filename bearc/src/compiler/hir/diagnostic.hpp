@@ -318,6 +318,7 @@ enum class diag_code : uint16_t {
     top_level_mut_in_a_deftypes_type_is_ignored,
     did_you_mean_colon_no_replace, // for when the span is not the misspelled name itself
     codegen_does_not_yet_support,
+    only_bodiless_extern_c_functions_can_be_variadic,
     // ---------- subject to change ----------
     expected_main_have_no_parameters,
     expected_main_to_return_i32_or_nothing,

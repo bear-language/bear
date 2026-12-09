@@ -855,6 +855,9 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         for (size_t i = 0; i < fn.params.len; i++) {
             print_param(fn.params.start[i]);
         }
+        if (fn.variadic) {
+            print_op(fn.variadic);
+        }
         print_closing_delim_from_type(TOK_RPAREN);
         if (fn.return_type) {
             printer_do_indent();
@@ -1051,6 +1054,9 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         print_opening_delim_from_type(TOK_LPAREN);
         for (size_t i = 0; i < fd.params.len; i++) {
             print_param(fd.params.start[i]);
+        }
+        if (fd.variadic) {
+            print_op(fd.variadic);
         }
         print_closing_delim_from_type(TOK_RPAREN);
         if (fd.return_type) {

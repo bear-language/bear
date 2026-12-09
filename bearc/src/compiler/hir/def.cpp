@@ -551,7 +551,7 @@ class HirPrettyPrinter {
         }
     }
 
-    void print_params(IdSlice<DefId> params) {
+    void print_params(IdSlice<DefId> params, bool variadic = false) {
         open('(');
         for (const auto didx : params) {
             const Def& param = ctx.def(didx);
@@ -560,9 +560,12 @@ class HirPrettyPrinter {
                 out += ' ';
             }
             out += ctx.symbol(param.name);
-            if (didx != params.last_elem()) {
+            if (didx != params.last_elem() || variadic) {
                 out += ", ";
             }
+        }
+        if (variadic) {
+            out += "...";
         }
         close(')');
     }
@@ -588,7 +591,7 @@ class HirPrettyPrinter {
             name += gen_args_to_str(ctx, d.maybe_generic_args.as_id());
         }
         fn_name(name);
-        print_params(d.params);
+        print_params(d.params, d.variadic);
         print_return_type(d.return_type, d.discardable);
         if (d.body) {
             out += ' ';

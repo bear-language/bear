@@ -629,6 +629,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "did you mean:";
     case diag_code::codegen_does_not_yet_support:
         return "codegen does not yet support";
+    case diag_code::only_bodiless_extern_c_functions_can_be_variadic:
+        return "only bodiless `extern C` functions can be variadic";
     case diag_code::expected_main_have_no_parameters:
         return "expected main to have no parameters";
     case diag_code::expected_main_to_return_i32_or_nothing:

@@ -90,6 +90,7 @@
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? `{` MethodPrototypes `}`
     - | *UnionDeclaration*: Visibility `union` Identifier `{` MemberVariableDeclaration(s) `}`
     - | *ExternBlock*: `extern` ExternalLanguage `{` FunctionDeclaration(s) `}`
+        - a bodiless `extern C` FunctionDeclaration may end its Parameters with `...` to be variadic: `fn printf(*char fmt, ...) -> i32;`
     - | *DefTypeDeclaration*: Visibility `deftype` Identifier `=` Type `;`
     - | *TopLevelVariableDeclaration*: Visibility \[Type | `var`] Identifier `;` | `=` Expression `;`
 

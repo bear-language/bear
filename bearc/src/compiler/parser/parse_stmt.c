@@ -73,7 +73,9 @@ ast_slice_of_stmts_t parser_freeze_stmt_spill_arr(parser_t* p, spill_arr_ptr_t* 
 ast_stmt_t* parser_alloc_stmt(parser_t* p) { return arena_alloc(p->arena, sizeof(ast_stmt_t)); }
 
 ast_stmt_fn_decl_t* parser_alloc_fn_stmt(parser_t* p) {
-    return arena_alloc(p->arena, sizeof(ast_stmt_fn_decl_t));
+    ast_stmt_fn_decl_t* fn = arena_alloc(p->arena, sizeof(ast_stmt_fn_decl_t));
+    fn->variadic = NULL;
+    return fn;
 }
 
 static ast_stmt_t* parser_sync_stmt(parser_t* p) {
@@ -343,7 +345,7 @@ ast_stmt_t* parse_fn_decl(parser_t* p) {
         return parser_sync_stmt(p);
     }
 
-    decl->stmt.fn_decl->params = parse_slice_of_params(p, TOK_COMMA, TOK_RPAREN);
+    decl->stmt.fn_decl->params = parse_slice_of_fn_params(p, &decl->stmt.fn_decl->variadic);
 
     token_t* rparen = parser_expect_token(p, TOK_RPAREN);
     if (!rparen) {
@@ -1098,7 +1100,8 @@ ast_stmt_t* parse_fn_prototype(parser_t* p) {
         return parser_sync_stmt(p);
     }
 
-    decl->stmt.fn_prototype->params = parse_slice_of_params(p, TOK_COMMA, TOK_RPAREN);
+    decl->stmt.fn_prototype->params
+        = parse_slice_of_fn_params(p, &decl->stmt.fn_prototype->variadic);
 
     token_t* rparen = parser_expect_token(p, TOK_RPAREN);
     if (!rparen) {
