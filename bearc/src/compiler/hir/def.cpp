@@ -963,6 +963,14 @@ class HirPrettyPrinter {
                 print_exec(t.index);
                 close(']');
             },
+            [&](const ExecSlice& t) {
+                print_postfix_operand(t.base);
+                open('[');
+                if (t.range.has_value()) {
+                    print_exec(t.range.as_id());
+                }
+                close(']');
+            },
             [&](const ExecFnCall& t) {
                 print_postfix_operand(t.callee);
                 open('(');

@@ -2320,6 +2320,49 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
     }
 
     const auto lhs_eid = maybe_lhs_eid.as_id();
+
+    if (const ast_expr_t* range_expr = slice_range_expr(expr->expr.subscript.subexpr)) {
+        const bool is_str = is_compt_str_const(context, lhs_eid);
+        if (!is_str && !context.exec(lhs_eid).holds<ExecListLiteral>()) {
+            const OptId<TypeId> maybe_tid = infer_type_from_exec(lhs_eid);
+            if (maybe_tid.empty()) {
+                return std::nullopt;
+            }
+            const Span span{context, fid, expr->expr.subscript.lhs};
+            DiagLinker dl{context};
+            dl.link(context.emplace_diagnostic(span, diag_code::value_is_not_sliceable,
+                                               diag_type::error));
+            dl.link(context.emplace_diagnostic_with_message_value(
+                span, diag_code::value_is_of_type, diag_type::note,
+                DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()}));
+            return std::nullopt;
+        }
+        const TypeId idx_tid = context.type_for_builtin(builtin_type::u64);
+        const OptId<ExecId> maybe_start
+            = solve_expr(fid, scope, range_expr->expr.binary.lhs, idx_tid);
+        const OptId<ExecId> maybe_end
+            = solve_expr(fid, scope, range_expr->expr.binary.rhs, idx_tid);
+        if (maybe_start.empty() || maybe_end.empty()) {
+            return std::nullopt;
+        }
+        const usize start = compt_subscript_idx(context, maybe_start.as_id());
+        const usize end = compt_subscript_idx(context, maybe_end.as_id());
+        const bool inclusive = range_expr->expr.binary.op->type == TOK_ELLIPSE_EQ;
+        const size_t len
+            = is_str ? context.symbol(context.exec(lhs_eid).as<ExecConst>().as<SymbolId>()).size()
+                     : context.exec(lhs_eid).as<ExecListLiteral>().len();
+        if (!check_compt_slice_range(context, start, end, inclusive, len,
+                                     Span{context, fid, range_expr->expr.binary.lhs},
+                                     Span{context, fid, range_expr->expr.binary.rhs})) {
+            return std::nullopt;
+        }
+        const usize end_exclusive = inclusive ? end + 1 : end;
+        return is_str ? fold_compt_str_slice(context, lhs_eid, start, end_exclusive,
+                                             Span{context, fid, expr})
+                      : fold_compt_list_slice(context, lhs_eid, start, end_exclusive,
+                                              Span{context, fid, expr});
+    }
+
     const Exec& ordered_exec = context.exec(maybe_lhs_eid.as_id());
 
     if (ordered_exec.holds<ExecListLiteral>()) {

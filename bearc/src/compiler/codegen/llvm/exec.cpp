@@ -939,6 +939,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         [&](const ExecListLiteral&) -> llvm::Value* { return unsupported("list literals"); },
         [&](const ExecMemberAccess&) -> llvm::Value* { return unsupported("member access"); },
         [&](const ExecSubscript&) -> llvm::Value* { return unsupported("subscripts"); },
+        [&](const ExecSlice&) -> llvm::Value* { return unsupported("slices"); },
         [&](const ExecMatch&) -> llvm::Value* { return unsupported("`match`"); },
         [&](const ExecMatchBranch&) -> llvm::Value* { return unsupported("`match` branches"); },
         [&](const ExecRange&) -> llvm::Value* { return unsupported("ranges"); },

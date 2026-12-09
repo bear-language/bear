@@ -512,6 +512,12 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "empty block does nothing";
     case diag_code::value_is_not_indexable:
         return "value is not indexable";
+    case diag_code::value_is_not_sliceable:
+        return "value cannot be sliced";
+    case diag_code::slice_range_starts_after_it_ends:
+        return "slice range starts after it ends";
+    case diag_code::only_compile_time_strs_can_be_sliced:
+        return "only compile-time `str`s with compile-time bounds can be sliced";
     case diag_code::cannot_dereference_pointer_at_compile_time:
         return "cannot dereference pointer at compile time";
     case diag_code::cannot_access_non_static_member_without_accessing_thru_an_instance:

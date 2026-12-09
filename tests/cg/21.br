@@ -1,0 +1,23 @@
+// tests/cg/21.br
+
+// compt str slices fold into new strs, each emitted null-term for C
+
+extern C {
+    fn puts(*char s) ~> i32;
+    fn strlen(*char s) -> usize;
+}
+
+compt str S = "hello, world";
+
+fn main() -> i32 {
+    puts(S[0...5]);
+    puts(S[7...=11]);
+    puts("bear-lang"[5...9]);
+    if strlen(S[0...4]) != 4 {
+        return 1;
+    }
+    if strlen(S[2...2]) != 0 {
+        return 2;
+    }
+    return 0;
+}

@@ -1191,6 +1191,7 @@ bool Exec::can_be_compt() {
         [](const ExecBinary&) -> bool { return false; },
         [](const ExecCast&) -> bool { return false; },
         [](const ExecSubscript&) -> bool { return false; },
+        [](const ExecSlice&) -> bool { return false; },
         [](const ExecFnCall&) -> bool { return false; },
         [](const ExecBorrow&) -> bool { return false; },
         [](const ExecDeref&) -> bool { return false; },
@@ -2495,6 +2496,16 @@ std::string exec_to_string(Context& ctx, ExecId eid) {
             str += ']';
             return str;
             return {};
+        },
+        [&ctx](const ExecSlice& t) -> std::string {
+            std::string str{};
+            str += exec_to_string(ctx, t.base);
+            str += '[';
+            if (t.range.has_value()) {
+                str += exec_to_string(ctx, t.range.as_id());
+            }
+            str += ']';
+            return str;
         },
         [&ctx](const ExecFnCall& t) -> std::string {
             std::string str{};

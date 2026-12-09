@@ -3758,6 +3758,7 @@ OptId<DefId> Context::try_def_for_exec(ExecId eid) const {
         [this](const ExecMemberAccess& e) -> OptId<DefId> { return try_def_for_exec(e.owner); },
         [this](const ExecAssignment& e) -> OptId<DefId> { return try_def_for_exec(e.lhs); },
         [this](const ExecSubscript& e) -> OptId<DefId> { return try_def_for_exec(e.base); },
+        [this](const ExecSlice& e) -> OptId<DefId> { return try_def_for_exec(e.base); },
         [this](const ExecFnCall& e) -> OptId<DefId> { return try_def_for_exec(e.callee); },
         [](const ExecFnPtr& e) -> OptId<DefId> { return e.func_def_id; },
         OvldDefault<OptId<DefId>>{},
@@ -4940,6 +4941,7 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             // element mutability lives on the inner type (top level mut is only rebindability)
             return base_ty.try_inner().as_id();
         },
+        [](const ExecSlice& d) -> OptId<TypeId> { return d.slice_tid; },
         [this](const ExecFnCall& d) -> OptId<TypeId> {
             const auto maybe_tid = infer_type_from_exec(d.callee);
             if (maybe_tid.empty()) {
@@ -5145,6 +5147,7 @@ std::string Context::pretty_preview_for_def(DefId did, string_preview_mode previ
             }
             return is_lvalue(e.base);
         },
+        [](const ExecSlice&) -> bool { return false; },
         [this](const ExecAssignment& e) -> bool { return is_lvalue(e.lhs); },
         // TODO: these *should* be handled by auto-dereferencing of reference types, otherwise
         // handle specially

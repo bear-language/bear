@@ -1,0 +1,45 @@
+// tests/hir/b81.br
+
+// testing implicit array to slice conversions during runtime solving
+
+fn take([&]i32 s) -> usize => s.len;
+fn take_mut([&] mut i32 s) { s[0] = 1; }
+fn take_nested([&][2]i32 s) -> usize => s.len;
+fn make() -> [3]i32 => [1, 2, 3];
+
+fn fine() {
+    [3]i32 a = [1, 2, 3];
+    [3]i32 mut ma = [1, 2, 3];
+    [2][2]i32 aa = [[1, 2], [3, 4]];
+    [&]i32 _0 = a;
+    [&] mut i32 _1 = ma;
+    [&]i32 _2 = ma; // mut elems may be viewed as immut
+    [&mut]i32 _3 = a; // rebindable slice of immut elems
+    [&]i32 _4 = [4, 5, 6]; // compt list literals have static storage
+    usize _5 = take(a) + take(ma) + take_nested(aa);
+    take_mut(ma);
+    _3 = ma;
+}
+
+fn returns_param_slice([&]i32 s) -> [&]i32 => s;
+
+fn oops() {
+    [3]i32 a = [1, 2, 3];
+    mut [3]i32 ra = [1, 2, 3];
+    [&] mut i32 _0 = a; // oops, adds mut to the elements
+    [&] mut i32 _1 = ra; // oops, a rebindable array still has immut elems
+    take_mut(a); // oops
+    [&]i32 _2 = make(); // oops, slicing a temporary array
+    [&]u8 _3 = a; // oops, elem type mismatch
+    [&] mut i32 _4 = [4, 5, 6]; // oops, compt list literals are immut
+    ra = [4, 5, 6];
+}
+
+fn returns_local_slice() -> [&]i32 {
+    [3]i32 a = [1, 2, 3];
+    return a; // oops, a dies at the end of the function
+}
+
+fn returns_param_arr_slice([3]i32 a) -> [&]i32 => a; // oops, a is a by-value param
+
+fn main() {;}

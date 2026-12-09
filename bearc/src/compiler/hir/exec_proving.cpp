@@ -344,6 +344,19 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
             return equivalent_exec_impl<E>(ctx, o.base, t.base)
                    && equivalent_exec_impl<E>(ctx, t.base, o.base);
         },
+        [&ctx, &other](const ExecSlice& t) -> bool {
+            if (!other.holds<ExecSlice>()) {
+                return false;
+            }
+            const auto o = other.as<ExecSlice>();
+            if (o.range.has_value() != t.range.has_value()
+                || !ctx.equivalent_type(o.slice_tid, t.slice_tid)
+                || !equivalent_exec_impl<E>(ctx, o.base, t.base)) {
+                return false;
+            }
+            return !t.range.has_value()
+                   || equivalent_exec_impl<E>(ctx, o.range.as_id(), t.range.as_id());
+        },
         [&ctx, &other](const ExecFnCall& t) -> bool {
             if (!other.holds<ExecFnCall>()) {
                 return false;
@@ -490,6 +503,7 @@ template <equivalence E> size_t hash_exec_impl(const Context& ctx, ExecId eid) {
         [](const ExecBinary&) -> size_t { return {}; },
         [](const ExecCast&) -> size_t { return {}; },
         [](const ExecSubscript&) -> size_t { return {}; },
+        [](const ExecSlice&) -> size_t { return {}; },
         [](const ExecFnCall&) -> size_t { return {}; },
         [](const ExecBorrow&) -> size_t { return {}; },
         [](const ExecAddrOf&) -> size_t { return {}; },
@@ -661,6 +675,7 @@ bool possibly_equivalent_exec(const Context& ctx, ExecId eid1, ExecId eid2) {
         [](const ExecBinary&) -> bool { return false; },
         [](const ExecCast&) -> bool { return false; },
         [](const ExecSubscript&) -> bool { return false; },
+        [](const ExecSlice&) -> bool { return false; },
         [](const ExecFnCall&) -> bool { return false; },
         [](const ExecYield&) -> bool { return false; },
         [](const ExecBorrow&) -> bool { return false; },
@@ -725,6 +740,7 @@ bool definitely_returns_yields_impl(const Context& ctx, ExecId eid) {
         [](const ExecBinary&) -> bool { return {}; },
         [](const ExecCast&) -> bool { return {}; },
         [](const ExecSubscript&) -> bool { return {}; },
+        [](const ExecSlice&) -> bool { return {}; },
         [](const ExecFnCall&) -> bool { return {}; },
         [](const ExecBorrow&) -> bool { return {}; },
         [](const ExecAddrOf&) -> bool { return {}; },
@@ -816,6 +832,7 @@ template <bool count_yields> static bool definitely_diverges_impl(const Context&
         [](const ExecBinary&) -> bool { return {}; },
         [](const ExecCast&) -> bool { return {}; },
         [](const ExecSubscript&) -> bool { return {}; },
+        [](const ExecSlice&) -> bool { return {}; },
         [](const ExecFnCall&) -> bool { return {}; },
         [](const ExecBorrow&) -> bool { return {}; },
         [](const ExecAddrOf&) -> bool { return {}; },
@@ -908,6 +925,10 @@ template <effect E> static bool may_have_side_effects_impl(const Context& ctx, E
         [&ctx](const ExecSubscript& d) -> bool {
             return may_have_side_effects_impl<E>(ctx, d.base)
                    || may_have_side_effects_impl<E>(ctx, d.index);
+        },
+        [&ctx](const ExecSlice& d) -> bool {
+            return may_have_side_effects_impl<E>(ctx, d.base)
+                   || (d.range.has_value() && may_have_side_effects_impl<E>(ctx, d.range.as_id()));
         },
         [](const ExecFnCall&) -> bool {
             return true;

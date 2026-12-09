@@ -289,6 +289,16 @@ class RuntimeSolver {
     [[nodiscard]] OptId<ExecId> handle_as(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_subscript(FileId fid, LexicalCtx lctx,
                                                  const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> handle_slice_subscript(FileId fid, LexicalCtx lctx,
+                                                       const ast_expr_t* expr, ExecId base_eid,
+                                                       TypeId base_tid,
+                                                       const ast_expr_t* range_expr);
+    [[nodiscard]] OptId<ExecId> handle_str_slice_subscript(FileId fid, LexicalCtx lctx,
+                                                           const ast_expr_t* expr, ExecId base_eid,
+                                                           const ast_expr_t* range_expr);
+    [[nodiscard]] OptId<TypeId> array_to_slice_tid(TypeId from_tid, TypeId into_tid);
+    [[nodiscard]] OptId<ExecId> emplace_slice(ExecId base_eid, OptId<ExecId> maybe_range_eid,
+                                              TypeId slice_tid, Span span);
     [[nodiscard]] OptId<ExecId> handle_access(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                               access_op op);
     [[nodiscard]] OptId<ExecId> scale_ptr_offset(TypeId ptr_tid, ExecId offset_eid);

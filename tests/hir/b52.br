@@ -32,8 +32,8 @@ fn compt_list_assignments() {
     compt [&]var _ = ["i"];
     compt [2]var _ = ["i"]; // oops
     [1]var _ = ["i"];
-    [&]var _ = ["i"]; // oops
+    [&]var _ = ["i"]; // fine, implicit array to slice
     [5]var _ = ["i"]; // oops
-    [&]str _ = ["i"]; // oops
+    [&]str _ = ["i"]; // fine, implicit array to slice
     compt [&]i32 _ = ["i"]; // oops
 }

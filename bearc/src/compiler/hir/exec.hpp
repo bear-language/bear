@@ -482,6 +482,13 @@ struct ExecSubscript {
     ExecId index;
 };
 
+/// a view into an array or a slice, `range` is an ExecRange (none means the whole base)
+struct ExecSlice {
+    ExecId base;
+    OptId<ExecId> range;
+    TypeId slice_tid;
+};
+
 struct ExecFnCall {
     ExecId callee;
     IdSlice<ExecId> args;
@@ -599,8 +606,8 @@ using ExecValue = std::variant<
     // expressions
     ExecUnionInit, ExecVariantInit, ExecStructInit, ExecVariable, ExecComptConstant,
     ExecListLiteral, ExecAssignment, ExecMemberAccess, ExecBinary, ExecCast, ExecSubscript,
-    ExecFnCall, ExecBorrow, ExecAddrOf, ExecDeref, ExecMatch, ExecMatchBranch, ExecTernaryIf,
-    ExecFnPtr, ExecVariantFieldInit, ExecRange, ExecCompoundAssignment, ExecUnary,
+    ExecSlice, ExecFnCall, ExecBorrow, ExecAddrOf, ExecDeref, ExecMatch, ExecMatchBranch,
+    ExecTernaryIf, ExecFnPtr, ExecVariantFieldInit, ExecRange, ExecCompoundAssignment, ExecUnary,
     ExecBuiltinAccess, ExecMove>;
 
 /// main exec structure, corresponds to an hir::ExecId

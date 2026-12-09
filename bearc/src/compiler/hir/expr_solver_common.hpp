@@ -2046,6 +2046,65 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     return context.emplace_exec(ExecConst{sv.at(idx)}, expr_span, true);
 }
 
+/// the range of a `foo[start...end]` or `foo[start...=end]` subscript, or null for a plain index
+[[nodiscard]] inline const ast_expr_t* slice_range_expr(const ast_expr_t* subexpr) {
+    while (subexpr->type == AST_EXPR_GROUPING) {
+        subexpr = subexpr->expr.grouping.expr;
+    }
+    if (subexpr->type == AST_EXPR_BINARY
+        && (subexpr->expr.binary.op->type == TOK_ELLIPSE
+            || subexpr->expr.binary.op->type == TOK_ELLIPSE_EQ)) {
+        return subexpr;
+    }
+    return nullptr;
+}
+
+/// checks a compt slice range against itself and, when known, the sliced length; returns whether
+/// the range is valid
+[[nodiscard]] inline bool check_compt_slice_range(Context& context, usize start, usize end,
+                                                  bool inclusive, std::optional<size_t> len,
+                                                  Span start_span, Span end_span) {
+    if (inclusive ? (start != 0 && start - 1 > end) : start > end) {
+        context.emplace_diagnostic(Span::combine(start_span, end_span),
+                                   diag_code::slice_range_starts_after_it_ends, diag_type::error);
+        return false;
+    }
+    if (len.has_value() && (inclusive ? end >= *len : end > *len)) {
+        context.emplace_diagnostic_with_message_value(
+            end_span, diag_code::only_message_value_is_meaningful, diag_type::error,
+            DiagnosticIdxOutOfBounds{.idx_sid = context.symbol_id(std::to_string(end)),
+                                     .length_sid = context.symbol_id(std::to_string(*len))});
+        return false;
+    }
+    return true;
+}
+
+/// folds a checked compt slice range [start, end_exclusive) of a compt list literal
+[[nodiscard]] inline ExecId fold_compt_list_slice(Context& context, ExecId list_eid, usize start,
+                                                  usize end_exclusive, Span span) {
+    const ExecListLiteral list = context.exec(list_eid).as<ExecListLiteral>();
+    return context.emplace_compt_exec(
+        ExecListLiteral{.elems = IdSlice<ExecId>{list.elems.get(static_cast<HirSize>(start)),
+                                                 static_cast<HirSize>(end_exclusive - start)},
+                        .elem_type_id = list.elem_type_id},
+        span);
+}
+
+/// folds a checked compt slice range [start, end_exclusive) of a compt str into a new interned str,
+/// which codegen emits as its own NUL-terminated global
+[[nodiscard]] inline ExecId fold_compt_str_slice(Context& context, ExecId str_eid, usize start,
+                                                 usize end_exclusive, Span span) {
+    const SymbolId sid = context.exec(str_eid).as<ExecConst>().as<SymbolId>();
+    std::string sub{context.symbol(sid).substr(start, end_exclusive - start)};
+    return context.emplace_compt_exec(ExecConst{context.symbol_id(sub)}, span);
+}
+
+/// true when eid is a compt str constant
+[[nodiscard]] inline bool is_compt_str_const(Context& context, ExecId eid) {
+    const Exec& exec = context.exec(eid);
+    return exec.compt && exec.holds<ExecConst>() && exec.as<ExecConst>().holds<SymbolId>();
+}
+
 /// true when bt is an unsigned integral type (u8, u16, u32, u64)
 [[nodiscard]] inline bool is_unsigned_builtin(builtin_type bt) {
     return bt == builtin_type::u8 || bt == builtin_type::u16 || bt == builtin_type::u32
