@@ -1,0 +1,279 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+#include "compiler/codegen/llvm/debug_info.hpp"
+#include "compiler/codegen/llvm/codegen.hpp"
+#include "compiler/codegen/llvm/value.hpp"
+#include "compiler/hir/context.hpp"
+#include "compiler/hir/def.hpp"
+#include "compiler/hir/type.hpp"
+#include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/IR/DIBuilder.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/Module.h"
+#include <cstdint>
+#include <filesystem>
+
+namespace codegen {
+
+using namespace hir;
+
+namespace {
+
+uint32_t dwarf_line(Span span) { return span.is_generated() ? 0 : span.line + 1; }
+
+uint32_t dwarf_col(Span span) { return span.is_generated() ? 0 : span.col + 1; }
+
+llvm::DIFile* di_file_for(CodeGen& cg, FileId fid) {
+    DebugInfoState& di = cg.get_debug_info();
+    auto [it, inserted] = di.files.try_emplace(fid.raw(), nullptr);
+    if (!inserted) {
+        return it->second;
+    }
+    std::filesystem::path path{cg.get_hir_context().file_name(fid)};
+    std::error_code ec;
+    if (const auto absolute = std::filesystem::absolute(path, ec); !ec) {
+        path = absolute;
+    }
+    it->second = di.builder->createFile(path.filename().string(), path.parent_path().string());
+    return it->second;
+}
+
+llvm::DIFile* di_file_for_span(CodeGen& cg, Span span) {
+    return span.is_generated() ? nullptr : di_file_for(cg, span.file_id);
+}
+
+uint64_t size_in_bits(CodeGen& cg, llvm::Type* ty) {
+    return cg.get_llvm_mod().getDataLayout().getTypeAllocSizeInBits(ty);
+}
+
+llvm::DIType* di_str_type(CodeGen& cg) {
+    DebugInfoState& di = cg.get_debug_info();
+    llvm::StructType* str_ty = cg.str_type();
+    const llvm::StructLayout* layout = cg.get_llvm_mod().getDataLayout().getStructLayout(str_ty);
+    const uint64_t ptr_bits = size_in_bits(cg, str_ty->getElementType(0));
+    const uint64_t len_bits = size_in_bits(cg, str_ty->getElementType(1));
+
+    llvm::DICompositeType* di_str
+        = di.builder->createStructType(di.cu, "str", nullptr, 0, layout->getSizeInBits(), 0,
+                                       llvm::DINode::FlagZero, nullptr, nullptr);
+    llvm::DIType* byte = di.builder->createBasicType("u8", 8, llvm::dwarf::DW_ATE_unsigned_char);
+    llvm::Metadata* members[] = {
+        di.builder->createMemberType(di_str, "ptr", nullptr, 0, ptr_bits, 0,
+                                     layout->getElementOffsetInBits(0), llvm::DINode::FlagZero,
+                                     di.builder->createPointerType(byte, ptr_bits)),
+        di.builder->createMemberType(
+            di_str, "len", nullptr, 0, len_bits, 0, layout->getElementOffsetInBits(1),
+            llvm::DINode::FlagZero,
+            di.builder->createBasicType("usize", len_bits, llvm::dwarf::DW_ATE_unsigned)),
+    };
+    di.builder->replaceArrays(di_str, di.builder->getOrCreateArray(members));
+    return di_str;
+}
+
+llvm::DIType* di_builtin_type(CodeGen& cg, builtin_type bt) {
+    DebugInfoState& di = cg.get_debug_info();
+    uint32_t encoding = 0;
+    switch (bt) {
+    case builtin_type::u8:
+    case builtin_type::u16:
+    case builtin_type::u32:
+    case builtin_type::u64:
+        encoding = llvm::dwarf::DW_ATE_unsigned;
+        break;
+    case builtin_type::i8:
+    case builtin_type::i16:
+    case builtin_type::i32:
+    case builtin_type::i64:
+        encoding = llvm::dwarf::DW_ATE_signed;
+        break;
+    case builtin_type::charr:
+        encoding = llvm::dwarf::DW_ATE_unsigned_char;
+        break;
+    case builtin_type::f32:
+    case builtin_type::f64:
+        encoding = llvm::dwarf::DW_ATE_float;
+        break;
+    case builtin_type::boolean:
+        encoding = llvm::dwarf::DW_ATE_boolean;
+        break;
+    case builtin_type::str:
+        return di_str_type(cg);
+    case builtin_type::nullpointer:
+        return di.builder->createNullPtrType();
+    case builtin_type::voidd:
+        return nullptr;
+    }
+    return di.builder->createBasicType(builtin_type_to_cstr(bt),
+                                       size_in_bits(cg, lower_builtin_type(cg, bt)), encoding);
+}
+
+llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
+    DebugInfoState& di = cg.get_debug_info();
+    if (const auto it = di.types.find(tid.raw()); it != di.types.end()) {
+        return it->second;
+    }
+
+    Context& ctx = cg.get_hir_context();
+    const Type& type = ctx.type(tid);
+    llvm::DIType* result = nullptr;
+    if (type.holds<TypeBuiltin>()) {
+        result = di_builtin_type(cg, type.as<TypeBuiltin>().type);
+    } else if (type.holds<TypeDeftype>()) {
+        const TypeDeftype deftype = type.as<TypeDeftype>();
+        if (llvm::DIType* base = di_type_for(cg, deftype.true_type)) {
+            const Def& def = ctx.def(deftype.definition);
+            result = di.builder->createTypedef(base, cg.symbol_ref(def.name),
+                                               di_file_for_span(cg, def.span), dwarf_line(def.span),
+                                               di.cu);
+        }
+    } else if (type.holds<TypePtr>()) {
+        llvm::Type* ptr_ty = llvm::PointerType::getUnqual(cg.get_llvm_context());
+        result = di.builder->createPointerType(di_type_for(cg, type.as<TypePtr>().inner),
+                                               size_in_bits(cg, ptr_ty));
+    }
+
+    di.types[tid.raw()] = result;
+    return result;
+}
+
+void declare_variable(CodeGen& cg, llvm::DILocalVariable* var, llvm::AllocaInst* slot, Span span,
+                      llvm::DIScope* scope) {
+    DebugInfoState& di = cg.get_debug_info();
+    di.builder->insertDeclare(
+        slot, var, di.builder->createExpression(),
+        llvm::DILocation::get(cg.get_llvm_context(), dwarf_line(span), dwarf_col(span), scope),
+        cg.get_builder().GetInsertBlock());
+}
+
+} // namespace
+
+void init_debug_info(CodeGen& cg) {
+    Context& ctx = cg.get_hir_context();
+    if (!ctx.is_debug_build()) {
+        return;
+    }
+    DebugInfoState& di = cg.get_debug_info();
+    llvm::Module& mod = cg.get_llvm_mod();
+    di.builder = std::make_unique<llvm::DIBuilder>(mod);
+    di.cu = di.builder->createCompileUnit(
+        llvm::DISourceLanguageName{llvm::dwarf::DW_LANG_C}, di_file_for(cg, Context::root_file()),
+        "bearc", false, "", 0, {}, llvm::DICompileUnit::DebugEmissionKind::FullDebug, 0, true,
+        false, llvm::DICompileUnit::DebugNameTableKind::None);
+
+    mod.addModuleFlag(llvm::Module::Warning, "Debug Info Version", llvm::DEBUG_METADATA_VERSION);
+    if (mod.getTargetTriple().isKnownWindowsMSVCEnvironment()) {
+        mod.addModuleFlag(llvm::Module::Warning, "CodeView", 1);
+    } else {
+        mod.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 5);
+    }
+}
+
+void finalize_debug_info(CodeGen& cg) {
+    if (cg.emitting_debug_info()) {
+        cg.get_debug_info().builder->finalize();
+    }
+}
+
+void begin_fn_debug_info(CodeGen& cg, DefId did, llvm::Function* fn) {
+    if (!cg.emitting_debug_info()) {
+        return;
+    }
+    Context& ctx = cg.get_hir_context();
+    DebugInfoState& di = cg.get_debug_info();
+    const Def& def = ctx.def(did);
+    const DefFunction& fn_def = def.as<DefFunction>();
+
+    llvm::SmallVector<llvm::Metadata*, 8> signature;
+    signature.push_back(fn_def.return_type.has_value() ? di_type_for(cg, fn_def.return_type.as_id())
+                                                       : nullptr);
+    for (const auto tidx : fn_def.param_types) {
+        signature.push_back(di_type_for(cg, ctx.type_id(tidx)));
+    }
+
+    const llvm::StringRef name = cg.symbol_ref(def.name);
+    llvm::DIFile* file = di_file_for(cg, def.span.file_id);
+    const uint32_t line = dwarf_line(def.span);
+    llvm::DISubprogram* sp = di.builder->createFunction(
+        file, name, fn->getName() == name ? llvm::StringRef{} : fn->getName(), file, line,
+        di.builder->createSubroutineType(di.builder->getOrCreateTypeArray(signature)), line,
+        llvm::DINode::FlagPrototyped,
+        llvm::DISubprogram::SPFlagDefinition
+            | (fn->hasLocalLinkage() ? llvm::DISubprogram::SPFlagLocalToUnit
+                                     : llvm::DISubprogram::SPFlagZero));
+    fn->setSubprogram(sp);
+    cg.get_fn_state().di_scopes.push_back(sp);
+    cg.get_builder().SetCurrentDebugLocation(llvm::DebugLoc{});
+}
+
+void declare_param_debug_info(CodeGen& cg, DefId param_did, uint32_t arg_no,
+                              llvm::AllocaInst* slot) {
+    if (!cg.emitting_debug_info()) {
+        return;
+    }
+    const Def& def = cg.get_hir_context().def(param_did);
+    llvm::DIType* type = di_type_for(cg, def.as<DefVariable>().type_id);
+    if (!type) {
+        return;
+    }
+    llvm::DIScope* scope = cg.get_fn_state().di_scopes.back();
+    llvm::DILocalVariable* var = cg.get_debug_info().builder->createParameterVariable(
+        scope, cg.symbol_ref(def.name), arg_no, di_file_for_span(cg, def.span),
+        dwarf_line(def.span), type);
+    declare_variable(cg, var, slot, def.span, scope);
+}
+
+void push_debug_scope(CodeGen& cg, Span span, IdSlice<DefId> defs) {
+    if (!cg.emitting_debug_info()) {
+        return;
+    }
+    Context& ctx = cg.get_hir_context();
+    DebugInfoState& di = cg.get_debug_info();
+    FnState& state = cg.get_fn_state();
+
+    llvm::DIScope* scope = state.di_scopes.back();
+    if (!span.is_generated()) {
+        scope = di.builder->createLexicalBlock(scope, di_file_for(cg, span.file_id),
+                                               dwarf_line(span), dwarf_col(span));
+    }
+    state.di_scopes.push_back(scope);
+
+    for (const auto didx : defs) {
+        const DefId did = ctx.def_id(didx);
+        const Def& def = ctx.def(did);
+        const auto it = state.local_slots.find(did.raw());
+        if (it == state.local_slots.end() || def.span.is_generated()) {
+            continue;
+        }
+        llvm::DIType* type = di_type_for(cg, def.as<DefVariable>().type_id);
+        if (!type) {
+            continue;
+        }
+        llvm::DILocalVariable* var = di.builder->createAutoVariable(
+            scope, cg.symbol_ref(def.name), di_file_for(cg, def.span.file_id), dwarf_line(def.span),
+            type);
+        declare_variable(cg, var, it->second, def.span, scope);
+    }
+}
+
+void pop_debug_scope(CodeGen& cg) {
+    if (cg.emitting_debug_info()) {
+        cg.get_fn_state().di_scopes.pop_back();
+    }
+}
+
+void set_debug_loc(CodeGen& cg, Span span) {
+    if (!cg.emitting_debug_info() || span.is_generated()) {
+        return;
+    }
+    cg.get_builder().SetCurrentDebugLocation(
+        llvm::DILocation::get(cg.get_llvm_context(), dwarf_line(span), dwarf_col(span),
+                              cg.get_fn_state().di_scopes.back()));
+}
+
+} // namespace codegen

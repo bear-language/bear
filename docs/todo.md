@@ -16,6 +16,12 @@
         - [ ] checking discrim
         - [ ] match 
     - [ ] static var decls
+    - [ ] debug info (`-g`)
+        - [x] line tables, subprograms, lexical blocks, per-trap locations
+        - [x] locals + params w/ builtin, `str`, ptr
+        - [ ] aggregates: structs/unions/arrays/slices as composite types (offsets from `layout_for_type` / `offset_slice_for_type`), modules as `DINamespace`
+        - [ ] variants: `DW_TAG_variant_part` w/ the discriminant (see how rustc does it)
+        - [ ] generics: readable, distinct names for instantiated types and functions
 
 #### function body resolution / runtime eval:
 - [ ] see `TODO`s

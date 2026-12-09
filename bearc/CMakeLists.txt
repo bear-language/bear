@@ -95,6 +95,7 @@ set(SRC
     src/compiler/codegen/llvm/codegen.cpp
     src/compiler/codegen/llvm/value.cpp
     src/compiler/codegen/llvm/exec.cpp
+    src/compiler/codegen/llvm/debug_info.cpp
 )
 
 set(TEST_SRC

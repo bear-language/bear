@@ -10,6 +10,7 @@
 #include "compiler/hir/context.hpp"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
@@ -34,11 +35,19 @@ struct LoopTargets {
     llvm::BasicBlock* break_bb;
 };
 
+struct DebugInfoState {
+    std::unique_ptr<llvm::DIBuilder> builder;
+    llvm::DICompileUnit* cu{};
+    llvm::DenseMap<hir::HirId, llvm::DIFile*> files;
+    llvm::DenseMap<hir::HirId, llvm::DIType*> types;
+};
+
 struct FnState {
     llvm::Function* fn{};
     llvm::BasicBlock* trap_bb{};
     LocalSlotMap local_slots;
     llvm::SmallVector<LoopTargets> loops;
+    llvm::SmallVector<llvm::DIScope*> di_scopes;
     bool is_entry_main{};
 
     void reset(llvm::Function* new_fn, bool new_is_entry_main, unsigned slot_cnt) {
@@ -48,6 +57,7 @@ struct FnState {
         local_slots.clear();
         local_slots.reserve(slot_cnt);
         loops.clear();
+        di_scopes.clear();
     }
 };
 
@@ -60,6 +70,7 @@ class CodeGen {
     StrGlobalCache str_globals;
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
+    DebugInfoState debug_info;
     bool lowering_failed{};
 
     void report_unsupported_at(hir::Span span, std::string_view what);
@@ -103,9 +114,18 @@ class CodeGen {
     // gets the `str` corresponding to this sid
     [[nodiscard]] llvm::GlobalVariable* str_global_for(hir::SymbolId sid);
 
+    [[nodiscard]] llvm::StringRef symbol_ref(hir::SymbolId sid) const {
+        const std::string_view sv = ctx.symbol(sid);
+        return llvm::StringRef{sv.data(), sv.size()};
+    }
+
     [[nodiscard]] llvm::IRBuilder<>& get_builder() { return builder; }
 
     [[nodiscard]] FnState& get_fn_state() { return fn_state; }
+
+    [[nodiscard]] DebugInfoState& get_debug_info() { return debug_info; }
+
+    [[nodiscard]] bool emitting_debug_info() const { return debug_info.builder != nullptr; }
 
     [[nodiscard]] bool building_lib() const { return args.flags[CLI_FLAG_LIB]; }
 

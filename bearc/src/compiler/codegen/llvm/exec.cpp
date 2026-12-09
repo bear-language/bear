@@ -8,6 +8,7 @@
 
 #include "compiler/codegen/llvm/exec.hpp"
 #include "compiler/codegen/llvm/codegen.hpp"
+#include "compiler/codegen/llvm/debug_info.hpp"
 #include "compiler/codegen/llvm/value.hpp"
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
@@ -44,11 +45,6 @@ struct WriteResult {
 llvm::Value* lower_value(CodeGen& cg, ExecId eid);
 
 std::optional<Place> lower_place(CodeGen& cg, ExecId eid);
-
-llvm::StringRef sym_ref(CodeGen& cg, SymbolId sid) {
-    const std::string_view sv = cg.get_hir_context().symbol(sid);
-    return llvm::StringRef{sv.data(), sv.size()};
-}
 
 llvm::BasicBlock* detached_block(CodeGen& cg, const char* name) {
     return llvm::BasicBlock::Create(cg.get_llvm_context(), name);
@@ -457,14 +453,17 @@ llvm::Value* lower_ternary(CodeGen& cg, ExecId eid, const ExecTernaryIf& ternary
     return result;
 }
 
-llvm::Value* lower_block(CodeGen& cg, const ExecBlock& block) {
+llvm::Value* lower_block(CodeGen& cg, ExecId eid, const ExecBlock& block) {
     Context& ctx = cg.get_hir_context();
-    for (const auto eidx : ctx.block(block.block_id).execs) {
+    const Block& hir_block = ctx.block(block.block_id);
+    push_debug_scope(cg, ctx.exec(eid).span, hir_block.defs);
+    for (const auto eidx : hir_block.execs) {
         lower_value(cg, ctx.exec_id(eidx));
         if (cg.failed()) {
             break;
         }
     }
+    pop_debug_scope(cg);
     return nullptr;
 }
 
@@ -583,7 +582,7 @@ llvm::Value* lower_builtin_access(CodeGen& cg, ExecId eid, const ExecBuiltinAcce
                                                access.kind == builtin_access::str_ptr ? 0 : 1);
 }
 
-llvm::Value* lower_value(CodeGen& cg, ExecId eid) {
+llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
     const auto unsupported = [&cg, eid](std::string_view what) -> llvm::Value* {
         cg.report_unsupported(eid, what);
         return nullptr;
@@ -607,7 +606,7 @@ llvm::Value* lower_value(CodeGen& cg, ExecId eid) {
         [&](const ExecUnary& t) -> llvm::Value* { return lower_unary(cg, eid, t); },
         [&](const ExecCast& t) -> llvm::Value* { return lower_cast(cg, eid, t); },
         [&](const ExecTernaryIf& t) -> llvm::Value* { return lower_ternary(cg, eid, t); },
-        [&](const ExecBlock& t) -> llvm::Value* { return lower_block(cg, t); },
+        [&](const ExecBlock& t) -> llvm::Value* { return lower_block(cg, eid, t); },
         [&](const ExecBranch& t) -> llvm::Value* { return lower_branch(cg, t); },
         [&](const ExecLoop& t) -> llvm::Value* { return lower_loop(cg, eid, t); },
         [&](const ExecJump& t) -> llvm::Value* { return lower_jump(cg, eid, t); },
@@ -635,6 +634,18 @@ llvm::Value* lower_value(CodeGen& cg, ExecId eid) {
         [&](const ExecRange&) -> llvm::Value* { return unsupported("ranges"); },
     };
     return cg.get_hir_context().exec(eid).visit(vs);
+}
+
+llvm::Value* lower_value(CodeGen& cg, ExecId eid) {
+    if (!cg.emitting_debug_info()) {
+        return lower_value_impl(cg, eid);
+    }
+    auto& b = cg.get_builder();
+    const llvm::DebugLoc outer_loc = b.getCurrentDebugLocation();
+    set_debug_loc(cg, cg.get_hir_context().exec(eid).span);
+    llvm::Value* value = lower_value_impl(cg, eid);
+    b.SetCurrentDebugLocation(outer_loc);
+    return value;
 }
 
 } // namespace
@@ -679,19 +690,21 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
     auto* fn = llvm::Function::Create(llvm::FunctionType::get(ret_ty, param_tys, false),
                                       is_entry_main || def.pub ? llvm::Function::ExternalLinkage
                                                                : llvm::Function::InternalLinkage,
-                                      sym_ref(cg, def.name), cg.get_llvm_mod());
+                                      cg.symbol_ref(def.name), cg.get_llvm_mod());
 
     FnState& state = cg.get_fn_state();
     state.reset(fn, is_entry_main, fn_def.params.len() + fn_def.locals.len());
+    begin_fn_debug_info(cg, did, fn);
     enter_block(cg, llvm::BasicBlock::Create(cg.get_llvm_context(), "entry", fn));
 
     for (auto i = 0u; i < fn_def.params.len(); ++i) {
         const DefId param_did = ctx.def_id(fn_def.params.get(i));
         llvm::Argument* arg = fn->getArg(i);
-        arg->setName(sym_ref(cg, ctx.def(param_did).name));
+        arg->setName(cg.symbol_ref(ctx.def(param_did).name));
         llvm::AllocaInst* slot = b.CreateAlloca(arg->getType(), nullptr, arg->getName() + ".addr");
         b.CreateStore(arg, slot);
         state.local_slots[param_did.raw()] = slot;
+        declare_param_debug_info(cg, param_did, i + 1, slot);
     }
 
     for (const auto lidx : fn_def.locals) {
@@ -707,7 +720,7 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         if (!ty->isVoidTy()) {
             state.local_slots[local_did.raw()]
-                = b.CreateAlloca(ty, nullptr, sym_ref(cg, local.name));
+                = b.CreateAlloca(ty, nullptr, cg.symbol_ref(local.name));
         }
     }
 

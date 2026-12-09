@@ -7,6 +7,7 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "compiler/codegen/llvm/codegen.hpp"
+#include "compiler/codegen/llvm/debug_info.hpp"
 #include "compiler/codegen/llvm/exec.hpp"
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
@@ -111,10 +112,13 @@ void CodeGen::emit_trap_if(llvm::Value* cond) {
     if (!trap_bb) {
         trap_bb = llvm::BasicBlock::Create(llvm_ctx, "trap", fn_state.fn);
         llvm::IRBuilder<> trap_builder{trap_bb};
-        trap_builder.CreateIntrinsic(llvm::Intrinsic::trap, llvm::ArrayRef<llvm::Type*>{},
-                                     llvm::ArrayRef<llvm::Value*>{});
+        auto* trap = llvm::cast<llvm::CallInst>(trap_builder.CreateIntrinsic(
+            llvm::Intrinsic::trap, llvm::ArrayRef<llvm::Type*>{}, llvm::ArrayRef<llvm::Value*>{}));
         trap_builder.CreateUnreachable();
-        if (!ctx.is_debug_build()) {
+        if (ctx.is_debug_build()) {
+            trap->setDebugLoc(builder.getCurrentDebugLocation());
+            trap->addFnAttr(llvm::Attribute::NoMerge);
+        } else {
             fn_state.trap_bb = trap_bb;
         }
     }
@@ -287,12 +291,14 @@ bool CodeGen::emit() {
         return true;
     }
 
+    init_debug_info(*this);
     const hir::DiagnosticId hir_diags_end = ctx.diagnostics_end_id();
     lower_functions();
     ctx.print_diagnostics_from(hir_diags_end);
     if (lowering_failed) {
         return true;
     }
+    finalize_debug_info(*this);
 
     if (llvm::verifyModule(*mod, &llvm::errs())) {
         return true;
