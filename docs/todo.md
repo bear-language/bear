@@ -15,7 +15,7 @@
         - [ ] init 
         - [ ] checking discrim
         - [ ] match 
-    - [ ] static var decls
+    - [x] static var decls (globals, struct statics, local statics)
     - [ ] debug info (`-g`)
         - [x] line tables, subprograms, lexical blocks, per-trap locations
         - [x] locals + params w/ builtin, `str`, ptr

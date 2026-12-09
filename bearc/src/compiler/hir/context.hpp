@@ -900,6 +900,8 @@ class Context {
     void record_function_def(DefId def_id);
 
     [[nodiscard]] const std::vector<DefId>& function_defs() const { return all_function_dids; }
+    void record_static_var_def(DefId def_id);
+    [[nodiscard]] const std::vector<DefId>& static_var_defs() const { return all_static_var_dids; }
 
     void record_static_struct_member_def(DefId def_id);
 
@@ -1110,6 +1112,7 @@ class Context {
 
     // for tracking all functions (which are rather important)
     std::vector<DefId> all_function_dids;
+    std::vector<DefId> all_static_var_dids;
     std::vector<DefId> static_struct_member_dids;
 
     // ~~~~~~~~~~~~~~~~~~~~~ scopes ~~~~~~~~~~~~~~~~~~~~~~~

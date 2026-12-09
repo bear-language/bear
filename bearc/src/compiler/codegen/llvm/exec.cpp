@@ -24,7 +24,9 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include <optional>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 namespace codegen {
 
@@ -386,6 +388,20 @@ std::optional<Place> lower_deref_place(CodeGen& cg, ExecId eid, const ExecDeref&
     return Place{.addr = addr, .type = pointee_ty};
 }
 
+llvm::GlobalVariable* global_for(CodeGen& cg, DefId did);
+
+bool has_static_storage(CodeGen& cg, DefId did) {
+    Context& ctx = cg.get_hir_context();
+    const Def& def = ctx.def(did);
+    if (!def.holds<DefVariable>() || def.compt || def.generic) {
+        return false;
+    }
+    if (def.statik) {
+        return true;
+    }
+    return def.top_level && (def.parent.empty() || ctx.def(def.parent.as_id()).holds<DefModule>());
+}
+
 std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
     const auto vs = Ovld{
         [&](const ExecVariable& t) -> std::optional<Place> {
@@ -401,8 +417,15 @@ std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
             const LocalSlotMap& slots = cg.get_fn_state().local_slots;
             const auto it = slots.find(t.def_id.raw());
             if (it == slots.end()) {
-                cg.report_unsupported(eid, "non-local variables");
-                return {};
+                if (!has_static_storage(cg, t.def_id)) {
+                    cg.report_unsupported(eid, "variables with this storage");
+                    return {};
+                }
+                llvm::GlobalVariable* global = global_for(cg, t.def_id);
+                if (!global) {
+                    return {};
+                }
+                return Place{.addr = global, .type = global->getValueType()};
             }
             return Place{.addr = it->second, .type = it->second->getAllocatedType()};
         },
@@ -701,6 +724,83 @@ llvm::Function* function_for(CodeGen& cg, DefId did) {
     return create_function(cg, did, false);
 }
 
+llvm::Constant* lower_static_init(CodeGen& cg, ExecId eid) {
+    const Exec& exec = cg.get_hir_context().exec(eid);
+    if (exec.holds<ExecComptConstant>()) {
+        return lower_compt_constant(cg, exec.as<ExecComptConstant>());
+    }
+    if (exec.holds<ExecFnPtr>()) {
+        llvm::Function* fn = function_for(cg, exec.as<ExecFnPtr>().func_def_id);
+        if (fn && fn->isVarArg()) {
+            cg.report_unsupported(eid, "pointers to variadic functions");
+            return nullptr;
+        }
+        if (!fn && !cg.failed()) {
+            cg.report_unsupported(eid, "references to this function");
+        }
+        return fn;
+    }
+    cg.report_unsupported(eid, "static initializers of this kind");
+    return nullptr;
+}
+
+std::string static_global_name(CodeGen& cg, DefId did) {
+    Context& ctx = cg.get_hir_context();
+    const Def& def = ctx.def(did);
+    std::string name{ctx.symbol(def.name)};
+    if (!def.top_level && cg.get_fn_state().fn) {
+        return (cg.get_fn_state().fn->getName() + "." + name).str();
+    }
+    for (OptId<DefId> parent = def.parent; parent.has_value();
+         parent = ctx.def(parent.as_id()).parent) {
+        const Def& parent_def = ctx.def(parent.as_id());
+        name.insert(0, "..");
+        name.insert(0, ctx.symbol(parent_def.name));
+    }
+    return name;
+}
+
+llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
+    StaticGlobalMap& globals = cg.get_static_globals();
+    if (const auto it = globals.find(did.raw()); it != globals.end()) {
+        return it->second;
+    }
+    Context& ctx = cg.get_hir_context();
+    const Def& def = ctx.def(did);
+    const DefVariable& var = def.as<DefVariable>();
+
+    llvm::Type* ty = lower_type(cg, var.type_id);
+    if (!ty || ty->isVoidTy()) {
+        cg.report_unsupported_def(did, "statics of this type");
+        return nullptr;
+    }
+
+    if (var.compt_value.empty()) {
+        cg.report_unsupported_def(did, "statics without a constant initializer");
+        return nullptr;
+    }
+    llvm::Constant* init = lower_static_init(cg, var.compt_value.as_id());
+    if (!init) {
+        return nullptr;
+    }
+    if (init->getType() != ty) {
+        cg.report_unsupported_def(did, "static initializers of this type");
+        return nullptr;
+    }
+
+    auto* global
+        = new llvm::GlobalVariable(cg.get_llvm_mod(), ty, !ctx.type(var.type_id).mut,
+                                   def.pub && def.top_level ? llvm::GlobalValue::ExternalLinkage
+                                                            : llvm::GlobalValue::InternalLinkage,
+                                   init, static_global_name(cg, did));
+    if (def.alignment_preference != 0) {
+        global->setAlignment(llvm::Align{def.alignment_preference});
+    }
+    globals[did.raw()] = global;
+    declare_global_debug_info(cg, did, global);
+    return global;
+}
+
 llvm::Value* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr) {
     llvm::Function* fn = function_for(cg, fn_ptr.func_def_id);
     if (!fn && !cg.failed()) {
@@ -859,6 +959,18 @@ llvm::Value* lower_value(CodeGen& cg, ExecId eid) {
 }
 
 } // namespace
+
+void lower_exported_globals(CodeGen& cg) {
+    Context& ctx = cg.get_hir_context();
+    for (const DefId did : ctx.static_var_defs()) {
+        if (cg.failed()) {
+            return;
+        }
+        if (ctx.def(did).pub && has_static_storage(cg, did)) {
+            std::ignore = global_for(cg, did);
+        }
+    }
+}
 
 void declare_function(CodeGen& cg, DefId did, bool is_entry_main) {
     if (is_runtime_function(cg, did)

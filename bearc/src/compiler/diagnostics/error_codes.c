@@ -78,6 +78,8 @@ static const char* error_messages[ERR__COUNT] = {
     [HELP_USE_ELLIPSE_EQ_FOR_AN_INCLUSIVE_RANGE] = "use `...=` for an inclusive range",
     [ERR_EXPECTED_FN_BODY] = "expected function body",
     [ERR_VARIADIC_MUST_BE_LAST_PARAMETER] = "`...` must be the last parameter",
+    [ERR_ONLY_FUNCTIONS_ARE_ALLOWED_IN_EXTERN_AND_EXPORT_BLOCKS]
+    = "only functions can be declared in `extern` and `export` blocks",
     [NOTE_EXPECTED_FN_PROTOTPE_WITHOUT_BODY]
     = "expected a function prototype, which should not have a body"};
 

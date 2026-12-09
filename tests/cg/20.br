@@ -1,0 +1,66 @@
+// tests/cg/20.br
+
+mut i32 total = 10;
+i32 LIMIT = 3;
+static mut u64 ticks = 0;
+str GREETING = "hey";
+
+struct Counter {
+    i32 unused = 0;
+    static mut i32 made = 0;
+    static i32 START = 100;
+}
+
+mod inner {
+    mut i32 hits = 1;
+}
+
+fn twice(i32 x) -> i32 => x * 2;
+
+*fn(i32) -> i32 OP = twice;
+
+fn next_id() -> i32 {
+    static mut i32 id = 0;
+    id += 1;
+    return id;
+}
+
+fn other_next() -> i32 {
+    static mut i32 id = 50;
+    id += 1;
+    return id;
+}
+
+hid mut i32 private_count = 0;
+hid i32 unused_hidden = 6;
+
+fn bump() -> i32 {
+    static mut i32 calls = 0;
+    calls += 1;
+    private_count += 10;
+    return calls;
+}
+
+fn main() -> i32 {
+    mut i32 errs = 0;
+    total += LIMIT;
+    ticks += 5;
+    if total != 13 || ticks != 5 { errs += 1; }
+    var _ = next_id();
+    var _ = next_id();
+    if next_id() != 3 || other_next() != 51 { errs += 2; }
+    Counter..made += 1;
+    Counter..made += 1;
+    if Counter..made != 2 || Counter..START != 100 { errs += 4; }
+    inner..hits *= 7;
+    if inner..hits != 7 { errs += 8; }
+    if OP(21) != 42 { errs += 16; }
+    if GREETING.len != 3 { errs += 32; }
+    *i32 mut p = ^total;
+    p.* = 99;
+    if total != 99 { errs += 64; }
+    var _ = bump();
+    var _ = bump();
+    if private_count + bump() != 23 { errs += 128; }
+    return errs;
+}

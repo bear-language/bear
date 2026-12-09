@@ -4351,6 +4351,8 @@ Span Context::span_for_gen_args(GenericArgIdSliceId gen_arg_slice) const {
 
 void Context::record_function_def(DefId def_id) { all_function_dids.push_back(def_id); }
 
+void Context::record_static_var_def(DefId def_id) { all_static_var_dids.push_back(def_id); }
+
 void Context::record_static_struct_member_def(DefId def_id) {
     static_struct_member_dids.push_back(def_id);
 }

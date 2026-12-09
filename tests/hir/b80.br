@@ -1,0 +1,16 @@
+// tests/hir/b80.br
+
+extern C {
+    **char environ; // oops
+    fn strlen(*char s) -> usize;
+    struct Nope { i32 a; i32 b; } // oops
+    fn abs(i32 x) -> i32;
+    extern C { fn inner(); } // oops
+}
+
+export {
+    i32 bad = 3; // oops
+    fn ok() -> i32 => 1;
+}
+
+fn main() -> i32 => abs(-2) + ok() + (strlen("ab") as i32);

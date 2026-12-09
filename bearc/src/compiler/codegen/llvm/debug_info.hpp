@@ -23,6 +23,8 @@ void begin_fn_debug_info(CodeGen& cg, hir::DefId did, llvm::Function* fn);
 void declare_param_debug_info(CodeGen& cg, hir::DefId param_did, uint32_t arg_no,
                               llvm::AllocaInst* slot);
 
+void declare_global_debug_info(CodeGen& cg, hir::DefId did, llvm::GlobalVariable* global);
+
 void push_debug_scope(CodeGen& cg, hir::Span span, hir::IdSlice<hir::DefId> defs);
 
 void pop_debug_scope(CodeGen& cg);

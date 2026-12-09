@@ -246,6 +246,24 @@ void declare_param_debug_info(CodeGen& cg, DefId param_did, uint32_t arg_no,
     declare_variable(cg, var, slot, def.span, scope);
 }
 
+void declare_global_debug_info(CodeGen& cg, DefId did, llvm::GlobalVariable* global) {
+    if (!cg.emitting_debug_info()) {
+        return;
+    }
+    const Def& def = cg.get_hir_context().def(did);
+    llvm::DIType* type = di_type_for(cg, def.as<DefVariable>().type_id);
+    if (!type) {
+        return;
+    }
+    DebugInfoState& di = cg.get_debug_info();
+    const FnState& state = cg.get_fn_state();
+    llvm::DIScope* scope
+        = !def.top_level && !state.di_scopes.empty() ? state.di_scopes.front() : di.cu;
+    global->addDebugInfo(di.builder->createGlobalVariableExpression(
+        scope, def.top_level ? global->getName() : cg.symbol_ref(def.name), {},
+        di_file_for_span(cg, def.span), dwarf_line(def.span), type, global->hasLocalLinkage()));
+}
+
 void push_debug_scope(CodeGen& cg, Span span, IdSlice<DefId> defs) {
     if (!cg.emitting_debug_info()) {
         return;

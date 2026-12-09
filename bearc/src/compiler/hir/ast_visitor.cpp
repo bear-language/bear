@@ -359,6 +359,11 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     if (stmt->type == AST_STMT_FN_DECL || stmt->type == AST_STMT_FN_PROTOTYPE) {
         context.record_function_def(did); // record this function to ensure it gets lowered
     }
+    if (info.is_orderable_var && !compt
+        && (statik || parent.empty()
+            || context.def_ast_node(parent.as_id())->type == AST_STMT_MODULE)) {
+        context.record_static_var_def(did);
+    }
 
     // register into a scope
     if (!info.do_not_insert_in_scope) {

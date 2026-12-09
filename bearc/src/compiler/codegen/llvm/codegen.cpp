@@ -81,6 +81,7 @@ void CodeGen::lower_functions() {
     for (const hir::DefId did : ctx.function_defs()) {
         declare_function(*this, did, is_entry_main(did));
     }
+    lower_exported_globals(*this);
     for (const hir::DefId did : ctx.function_defs()) {
         if (lowering_failed) {
             return;
