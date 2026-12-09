@@ -892,6 +892,8 @@ class Context {
     /// adds a function to the vector acting as a list of all functions
     void record_function_def(DefId def_id);
 
+    [[nodiscard]] const std::vector<DefId>& function_defs() const { return all_function_dids; }
+
     void record_static_struct_member_def(DefId def_id);
 
     void register_gen_args_for_def(DefId did, GenericArgIdSliceId gen_args_id);

@@ -17,6 +17,7 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
+#include <optional>
 
 namespace codegen {
 
@@ -27,6 +28,26 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 }
 
 [[nodiscard]] llvm::Type* lower_builtin_type(CodeGen& cg, hir::builtin_type type);
+
+[[nodiscard]] std::optional<hir::builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid);
+
+[[nodiscard]] llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid);
+
+[[nodiscard]] constexpr bool builtin_is_signed_int(hir::builtin_type type) {
+    switch (type) {
+    case hir::builtin_type::i8:
+    case hir::builtin_type::i16:
+    case hir::builtin_type::i32:
+    case hir::builtin_type::i64:
+        return true;
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] constexpr bool builtin_is_float(hir::builtin_type type) {
+    return type == hir::builtin_type::f32 || type == hir::builtin_type::f64;
+}
 
 [[nodiscard]] llvm::Constant* lower_compt_constant(CodeGen& cg, hir::ExecComptConstant constant);
 

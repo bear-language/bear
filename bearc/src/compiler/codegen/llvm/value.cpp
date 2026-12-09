@@ -54,6 +54,33 @@ llvm::Type* lower_builtin_type(CodeGen& cg, builtin_type type) {
     std::unreachable();
 }
 
+std::optional<builtin_type> builtin_of(CodeGen& cg, hir::TypeId tid) {
+    const hir::Context& ctx = cg.get_hir_context();
+    const hir::Type* type = &ctx.type(tid);
+    while (type->holds<hir::TypeDeftype>()) {
+        type = &ctx.type(type->as<hir::TypeDeftype>().true_type);
+    }
+    if (type->holds<hir::TypeBuiltin>()) {
+        return type->as<hir::TypeBuiltin>().type;
+    }
+    return std::nullopt;
+}
+
+llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
+    const hir::Context& ctx = cg.get_hir_context();
+    const hir::Type* type = &ctx.type(tid);
+    while (type->holds<hir::TypeDeftype>()) {
+        type = &ctx.type(type->as<hir::TypeDeftype>().true_type);
+    }
+    if (type->holds<hir::TypeBuiltin>()) {
+        return lower_builtin_type(cg, type->as<hir::TypeBuiltin>().type);
+    }
+    if (type->holds<hir::TypePtr>()) {
+        return llvm::PointerType::getUnqual(cg.get_llvm_context());
+    }
+    return nullptr;
+}
+
 llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant constant) {
     auto& mod = cg.get_llvm_mod();
     llvm::LLVMContext& lctx = mod.getContext();

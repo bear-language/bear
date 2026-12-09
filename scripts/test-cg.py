@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,9 @@ TIMEOUT_S = 10
 WORKERS = os.cpu_count() or 1
 BUILD_TYPE = "RelWithDebInfo"
 
+TRAP = "trap"
+TRAP_SIGNALS = (signal.SIGILL, signal.SIGTRAP)
+
 TESTS = [
     (["cg/00.br"], 0),
     (["cg/01.br"], 42),
@@ -25,6 +29,13 @@ TESTS = [
     (["cg/04.br"], 0),
     (["cg/05.br"], 9),
     (["cg/01.br", "--emit-obj"], 42),
+    (["cg/06.br"], 255),
+    (["cg/07.br"], 255),
+    (["cg/08.br"], 255),
+    (["cg/09.br"], 255),
+    (["cg/10.br"], 255),
+    (["cg/11.br"], TRAP),
+    (["cg/12.br"], 255),
 ]
 
 
@@ -69,6 +80,10 @@ def run(index, args, expected, tmp):
     res = step([exe])
     if res is None:
         return f"{name}: executable timed out"
+    if expected == TRAP:
+        if -res.returncode in TRAP_SIGNALS:
+            return None
+        return f"{name}: expected a trap, got exit code {res.returncode}"
     if res.returncode < 0:
         return f"{name}: something funky happended with signal {-res.returncode}"
     if res.returncode != expected:

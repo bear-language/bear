@@ -7,7 +7,7 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "compiler/codegen/llvm/codegen.hpp"
-#include "compiler/codegen/llvm/value.hpp"
+#include "compiler/codegen/llvm/exec.hpp"
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/exec.hpp"
@@ -16,7 +16,9 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Object/Archive.h"
@@ -48,50 +50,67 @@ CodeGen::CodeGen(hir::Context& ctx, const bearc_args_t& args)
     mod->setTargetTriple(llvm::Triple{llvm::sys::getDefaultTargetTriple()});
 }
 
-llvm::Value* CodeGen::main_return_value() {
-    const auto maybe_main = ctx.find_main_function();
-    if (maybe_main.empty()) {
-        return builder.getInt32(0);
+bool CodeGen::init_target() {
+    llvm::InitializeNativeTarget();
+    llvm::InitializeNativeTargetAsmPrinter();
+
+    const llvm::Triple& triple = mod->getTargetTriple();
+
+    std::string err;
+    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
+    if (!target) {
+        llvm::errs() << "error: " << err << "\n";
+        return true;
     }
 
-    const auto& main_def = ctx.def(maybe_main.as_id()).as<hir::DefFunction>();
-    if (main_def.body.empty()) {
-        return builder.getInt32(0);
-    }
-
-    const hir::Exec& body = ctx.exec(main_def.body.as_id());
-    if (!body.holds<hir::ExecBlock>()) {
-        return builder.getInt32(0);
-    }
-
-    for (const auto eidx : ctx.block(body.as<hir::ExecBlock>().block_id).execs) {
-        const hir::Exec& exec = ctx.exec(eidx);
-        if (!exec.holds<hir::ExecReturn>()) {
-            continue;
-        }
-        const auto ret_val = exec.as<hir::ExecReturn>().return_value;
-        if (ret_val.empty()) {
-            break;
-        }
-        const hir::Exec& ret_exec = ctx.exec(ret_val.as_id());
-        if (ret_exec.holds<hir::ExecComptConstant>()) {
-            return lower_compt_constant(*this, ret_exec.as<hir::ExecComptConstant>());
-        }
-        break;
-    }
-
-    return builder.getInt32(0);
+    const llvm::TargetOptions opts;
+    target_machine.reset(
+        target->createTargetMachine(triple, "generic", "", opts, llvm::Reloc::PIC_));
+    mod->setDataLayout(target_machine->createDataLayout());
+    return false;
 }
 
-void CodeGen::build_main() {
-    auto* i32 = builder.getInt32Ty();
-    auto* main_ty = llvm::FunctionType::get(i32, false);
-    auto* main_fn
-        = llvm::Function::Create(main_ty, llvm::Function::ExternalLinkage, "main", mod.get());
+void CodeGen::lower_functions() {
+    for (const hir::DefId did : ctx.function_defs()) {
+        lower_function(*this, did);
+        if (lowering_failed) {
+            return;
+        }
+    }
+}
 
-    auto* entry = llvm::BasicBlock::Create(llvm_ctx, "entry", main_fn);
-    builder.SetInsertPoint(entry);
-    builder.CreateRet(main_return_value());
+void CodeGen::report_unsupported(hir::ExecId eid, std::string_view what) {
+    lowering_failed = true;
+    llvm::errs() << "error: codegen does not support " << what << " yet";
+    const hir::Span span = ctx.exec(eid).span;
+    if (span.file_id.raw() != hir::HIR_ID_NONE) {
+        llvm::errs() << ": `" << span.as_sv(ctx) << '`';
+    }
+    llvm::errs() << "\n";
+}
+
+void CodeGen::report_unsupported_fn(hir::DefId did, std::string_view what) {
+    lowering_failed = true;
+    llvm::errs() << "error: codegen does not support " << what << " yet, in function `"
+                 << ctx.symbol(ctx.def(did).name) << "`\n";
+}
+
+llvm::FunctionCallee CodeGen::memcmp_fn() {
+    auto* ptr = llvm::PointerType::getUnqual(llvm_ctx);
+    return mod->getOrInsertFunction(
+        "memcmp", llvm::FunctionType::get(builder.getInt32Ty(), {ptr, ptr, usize_type()}, false));
+}
+
+void CodeGen::emit_trap_if(llvm::Value* cond) {
+    auto* trap_bb = llvm::BasicBlock::Create(llvm_ctx, "trap", fn_state.fn);
+    auto* cont_bb = llvm::BasicBlock::Create(llvm_ctx, "cont", fn_state.fn);
+    builder.CreateCondBr(cond, trap_bb, cont_bb,
+                         llvm::MDBuilder{llvm_ctx}.createUnlikelyBranchWeights());
+    builder.SetInsertPoint(trap_bb);
+    builder.CreateIntrinsic(llvm::Intrinsic::trap, llvm::ArrayRef<llvm::Type*>{},
+                            llvm::ArrayRef<llvm::Value*>{});
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(cont_bb);
 }
 
 static std::string input_derived_name(const char* input_file_name, std::string_view prefix,
@@ -156,7 +175,7 @@ bool CodeGen::link(llvm::StringRef obj_path, llvm::StringRef out_path) const {
     if (mod->getTargetTriple().isWindowsGNUEnvironment()) {
         argv.append({"-static", "-static-libgcc"});
     }
-    argv.append({"-o", out_path});
+    argv.append({"-lm", "-o", out_path});
 
     std::string err;
     const int rc = llvm::sys::ExecuteAndWait(*driver, argv, std::nullopt, {}, 0, 0, &err);
@@ -172,31 +191,30 @@ bool CodeGen::link(llvm::StringRef obj_path, llvm::StringRef out_path) const {
 }
 
 bool CodeGen::emit_object_to(llvm::raw_pwrite_stream& out) {
-    llvm::InitializeNativeTarget();
-    llvm::InitializeNativeTargetAsmPrinter();
-
-    const llvm::Triple& triple = mod->getTargetTriple();
-
-    std::string err;
-    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
-    if (!target) {
-        llvm::errs() << "error: " << err << "\n";
-        return true;
-    }
-
-    const llvm::TargetOptions opts;
-    const std::unique_ptr<llvm::TargetMachine> tm{
-        target->createTargetMachine(triple, "generic", "", opts, llvm::Reloc::PIC_)};
-    mod->setDataLayout(tm->createDataLayout());
-
     llvm::legacy::PassManager pm;
-    if (tm->addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
+    if (target_machine->addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
         llvm::errs() << "error: target cannot emit an object file\n";
         return true;
     }
 
     pm.run(*mod);
     out.flush();
+    return false;
+}
+
+bool CodeGen::emit_llvm_ir(llvm::StringRef path) {
+    if (ensure_parent_dirs(path)) {
+        return true;
+    }
+
+    std::error_code ec;
+    llvm::raw_fd_ostream out{path, ec, llvm::sys::fs::OF_Text};
+    if (ec) {
+        llvm::errs() << "error: could not open '" << path << "': " << ec.message() << "\n";
+        return true;
+    }
+
+    mod->print(out, nullptr);
     return false;
 }
 
@@ -254,17 +272,24 @@ bool CodeGen::emit_executable() {
 }
 
 bool CodeGen::emit() {
-    const bool lib = args.flags[CLI_FLAG_LIB];
-    if (!lib) {
-        build_main();
+    if (init_target()) {
+        return true;
+    }
+
+    lower_functions();
+    if (lowering_failed) {
+        return true;
     }
 
     if (llvm::verifyModule(*mod, &llvm::errs())) {
         return true;
     }
 
+    const bool lib = args.flags[CLI_FLAG_LIB];
     bool failed{};
-    if (args.flags[CLI_FLAG_EMIT_OBJ]) {
+    if (args.flags[CLI_FLAG_EMIT_LLVM]) {
+        failed = emit_llvm_ir(output_path("", ".ll"));
+    } else if (args.flags[CLI_FLAG_EMIT_OBJ]) {
         failed = emit_object(output_path("", ".o"));
     } else if (lib) {
         failed = emit_archive(output_path("lib", ".a"));

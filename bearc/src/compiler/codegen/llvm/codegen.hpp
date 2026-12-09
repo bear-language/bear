@@ -8,10 +8,14 @@
 
 #include "cli/args.h"
 #include "compiler/hir/context.hpp"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Target/TargetMachine.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -22,6 +26,21 @@
 namespace codegen {
 
 using StrGlobalCache = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
+using LocalSlotMap = llvm::DenseMap<hir::HirId, llvm::AllocaInst*>;
+
+struct LoopTargets {
+    hir::ExecId loop;
+    llvm::BasicBlock* continue_bb;
+    llvm::BasicBlock* break_bb;
+};
+
+struct FnState {
+    llvm::Function* fn{};
+    hir::OptId<hir::TypeId> return_tid{};
+    bool is_entry_main{};
+    LocalSlotMap local_slots;
+    llvm::SmallVector<LoopTargets> loops;
+};
 
 class CodeGen {
     hir::Context& ctx;
@@ -30,11 +49,14 @@ class CodeGen {
     std::unique_ptr<llvm::Module> mod;
     llvm::IRBuilder<> builder;
     StrGlobalCache str_globals;
+    std::unique_ptr<llvm::TargetMachine> target_machine;
+    FnState fn_state;
+    bool lowering_failed{};
 
-    void build_main();
-    // TODO: this is a placeholder
-    llvm::Value* main_return_value();
+    bool init_target();
+    void lower_functions();
     std::string output_path(std::string_view default_prefix, std::string_view default_ext) const;
+    bool emit_llvm_ir(llvm::StringRef path);
     bool emit_object_to(llvm::raw_pwrite_stream& out);
     bool emit_object(llvm::StringRef path);
     bool emit_archive(llvm::StringRef path);
@@ -70,6 +92,22 @@ class CodeGen {
 
     // gets the `str` corresponding to this sid
     [[nodiscard]] llvm::GlobalVariable* str_global_for(hir::SymbolId sid);
+
+    [[nodiscard]] llvm::IRBuilder<>& get_builder() { return builder; }
+
+    [[nodiscard]] FnState& get_fn_state() { return fn_state; }
+
+    [[nodiscard]] bool building_lib() const { return args.flags[CLI_FLAG_LIB]; }
+
+    void report_unsupported(hir::ExecId eid, std::string_view what);
+
+    void report_unsupported_fn(hir::DefId did, std::string_view what);
+
+    [[nodiscard]] bool failed() const { return lowering_failed; }
+
+    [[nodiscard]] llvm::FunctionCallee memcmp_fn();
+
+    void emit_trap_if(llvm::Value* cond);
 };
 
 } // namespace codegen

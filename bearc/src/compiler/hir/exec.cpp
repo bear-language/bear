@@ -1432,10 +1432,14 @@ template <typename T> std::optional<EConst> e_divide(Context& ctx, Span span, EC
 }
 
 template <typename T> EConst e_mod(EConst l, EConst r) {
-    if (e_is_min_by_neg_one<T>(l, r)) {
-        return EConst{T{0}}; // mathematically 0, but UB in C++
+    if constexpr (std::is_floating_point_v<T>) {
+        return EConst{static_cast<T>(std::fmod(l.as<T>(), r.as<T>()))};
+    } else {
+        if (e_is_min_by_neg_one<T>(l, r)) {
+            return EConst{T{0}}; // mathematically 0, but UB in C++
+        }
+        return EConst{static_cast<T>(l.as<T>() % r.as<T>())};
     }
-    return EConst{static_cast<T>(l.as<T>() % r.as<T>())};
 }
 
 template <typename T> EConst e_bit_or(EConst l, EConst r) {
@@ -1679,7 +1683,9 @@ std::optional<ExecConst> ExecConst::mod(ExecConst lhs, ExecConst rhs) {
     case builtin_type::i64:
         return e_mod<i64>(lhs, rhs);
     case builtin_type::f32:
+        return e_mod<f32>(lhs, rhs);
     case builtin_type::f64:
+        return e_mod<f64>(lhs, rhs);
     case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
