@@ -486,6 +486,7 @@ br_test_result_t test_cg(void) {
     ASSERT_EQ_ERR("cg/19", 0);
     ASSERT_EQ_ERR("cg/20", 0);
     ASSERT_EQ_ERR("cg/21", 0);
+    ASSERT_EQ_ERR("cg/22", 0);
 
     return TEST_RESULT;
 }

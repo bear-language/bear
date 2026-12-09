@@ -1,0 +1,16 @@
+// tests/cg/22.br
+
+extern C {
+    fn printf(*char s, ...);
+    fn malloc(usize sz) -> *void;
+    fn free(*void p);
+}
+
+fn main() {
+    for var i in 0...2 {
+        var junk  = malloc(1);
+        free(junk);
+        printf("freed junk #%d", i);
+    }
+    printf("\n");
+}

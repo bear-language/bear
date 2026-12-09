@@ -47,6 +47,7 @@ TESTS = [
     (["cg/20.br"], 0),
     (["cg/20.br", "-g"], 0),
     (["cg/21.br"], 0, "hello\nworld\nlang\n"),
+    (["cg/22.br"], 0, "freed junk #0freed junk #1\n"),
     (["cg/06.br", "-g"], 255),
     (["cg/11.br", "--debug"], TRAP),
     (["cg/10.br", "-g"], 255),
