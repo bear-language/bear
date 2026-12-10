@@ -3,11 +3,11 @@
 struct FILE;
 
 extern C {
-    *mut FILE stdout;
+    mut *FILE stdout;
     mut i32 optind;
-    fn fwrite(*void buf, usize size, usize n, *mut FILE stream) ~> usize;
-    fn fputs(*char s, *mut FILE stream) ~> i32;
-    fn fflush(*mut FILE stream) ~> i32;
+    fn fwrite(*void buf, usize size, usize n, mut *FILE stream) ~> usize;
+    fn fputs(*char s, mut *FILE stream) ~> i32;
+    fn fflush(mut *FILE stream) ~> i32;
 }
 
 fn main() -> i32 {

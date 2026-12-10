@@ -35,7 +35,7 @@ static const char* error_messages[ERR__COUNT] = {
     [ERR_EXPECTED_BASE_TYPE_IN_GENERIC] = "generic template can only be applied to base types",
     [ERR_REDUNDANT_MUT] = "redundant 'mut' qualifier",
     [ERR_MUT_CANNOT_BIND_TO_ARRAYS] = "'mut' qualifier cannot bind to arrays",
-    [ERR_NO_LEADING_MUT_FOR_SLICES] = "'mut' qualifier should be: [&mut] for slices",
+    [ERR_SLICE_MUT_GOES_BEFORE_BRACKETS] = "'mut' goes before the brackets for slices: mut [&]",
     [ERR_EXPECTED_DECLARTION] = "expected variable or function declaration",
     [ERR_EXPECTED_DELIM_IN_MODULE_DECL] = "expected '{' or ';' in module declaration",
     [ERR_INVALID_MODULE_NAME] = "invalid module name",
@@ -83,6 +83,8 @@ static const char* error_messages[ERR__COUNT] = {
     [ERR_ONLY_FUNCTIONS_AND_VARIABLES_ARE_ALLOWED_IN_EXTERN_BLOCKS]
     = "only functions and variables can be declared in `extern` blocks",
     [ERR_EXTERN_VARIABLES_CANNOT_HAVE_INITIALIZERS] = "`extern` variables cannot have initializers",
+    [ERR_FN_PTR_MUT_GOES_BEFORE_STAR]
+    = "'mut' goes before the '*' for function pointers: mut *fn(...)",
     [NOTE_EXPECTED_FN_PROTOTPE_WITHOUT_BODY]
     = "expected a function prototype, which should not have a body"};
 

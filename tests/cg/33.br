@@ -3,8 +3,8 @@
 struct FILE;
 
 extern C {
-    *mut FILE stdout;
-    fn fwrite(*void buf, usize size, usize n, *mut FILE stream) ~> usize;
+    mut *FILE stdout;
+    fn fwrite(*void buf, usize size, usize n, mut *FILE stream) ~> usize;
 }
 
 compt str NUL_MID = "x\0y";

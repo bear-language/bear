@@ -37,7 +37,7 @@ struct G {
     D..T<i32,i32> a; // oops tried to use raw T
     D..E<i32,i32> b; // fine
     D..Foo<i32> c;
-    D..Foo<i32, u8, u8, u32, u64, [&][&][&mut]u8> d; // oops
+    D..Foo<i32, u8, u8, u32, u64, [&][&]mut [&]u8> d; // oops
     D..E..F<u8,u8,u8> e;
     D..E..F<u8> f; //oops
     D..E..F<u8,u8> g; //oops

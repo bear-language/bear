@@ -8,7 +8,7 @@ decay(&i32) c;
 
 decay(&i64) d;
 
-decay([&mut] u64) f; // mut slice 
+decay(mut [&] u64) f; // mut slice 
 
 decay([&] u64) g; // immut slice
 

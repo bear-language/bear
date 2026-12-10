@@ -54,7 +54,7 @@ fn ranges(Des r, u64 n) {
     }
 }
 
-fn slices([&]i32 s, [&mut]i32 rs, [&] mut i32 ms) {
+fn slices([&]i32 s, mut [&]i32 rs, [&] mut i32 ms) {
     rs = s;
     rs[0] = 1; // oops
     ms[0] = 1;

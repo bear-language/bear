@@ -35,7 +35,7 @@ fn size_matches() {
 
 fn mut_printing() {
     mut [3]i32 outer = [1, 2, 3];
-    var _ = @static_assert @type_to_str(typeof outer) == "[3]mut i32";
+    var _ = @static_assert @type_to_str(typeof outer) == "mut [3]i32";
     [3]i32 mut inner = [1, 2, 3];
     var _ = @static_assert @type_to_str(typeof inner) == "[3]i32 mut";
 }

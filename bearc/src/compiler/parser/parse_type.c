@@ -194,17 +194,12 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
         token_type_e t1 = parser_peek_n(p, 1)->type;
         token_type_e t2 = parser_peek_n(p, 2)->type;
         if (t1 == TOK_LBRACK && t2 == TOK_AMPER) {
-            compiler_error_list_emplace(p->error_list, first_tkn, ERR_NO_LEADING_MUT_FOR_SLICES);
-            return parser_sync_type(p);
-        }
-        if (t1 == TOK_LBRACK) {
-            return parse_type_arr(p);
-        }
-        if (t1 == TOK_STRUCT) {
-            return parse_type_anon_struct(p);
-        }
-        // try function ptr (effectively a special case)
-        if (t1 == TOK_STAR && t2 == TOK_FN) {
+            inner = parse_type_slice(p);
+        } else if (t1 == TOK_LBRACK) {
+            inner = parse_type_arr(p);
+        } else if (t1 == TOK_STRUCT) {
+            inner = parse_type_anon_struct(p);
+        } else if (t1 == TOK_STAR && t2 == TOK_FN) {
             inner = parse_type_fn_ptr(p);
         } else if (t1 == TOK_STAR) {
             inner = parse_type_ptr_with_leading_mut(p);
@@ -278,7 +273,7 @@ ast_type_t* parse_type_ref_ptr(parser_t* p) {
     token_t* modifier = parser_eat(p); // definitely fine because we know to be in this func
 
     outer->type.ptr_ref.modifier = modifier;
-    outer->type.ptr_ref.mut = parser_match_token(p, TOK_MUT);
+    outer->type.ptr_ref.mut = modifier->type == TOK_AMPER && parser_match_token(p, TOK_MUT);
 
     ast_type_t* inner = parse_type(p);
 
@@ -301,14 +296,9 @@ static ast_type_t* parse_type_ptr_with_leading_mut(parser_t* p) {
     if (!mut_tkn) {
         return parser_sync_type(p);
     }
-    token_t* redundant_mut_tkn = parser_peek_n(p, 1)->type == TOK_MUT ? parser_peek_n(p, 1) : NULL;
     ast_type_t* outer = parse_type_ref_ptr(p);
     if (outer->tag != AST_TYPE_REF_PTR) {
         return outer;
-    }
-    if (redundant_mut_tkn) {
-        compiler_error_list_emplace(p->error_list, redundant_mut_tkn, ERR_REDUNDANT_MUT);
-        compiler_error_list_emplace(p->error_list, redundant_mut_tkn, HELP_REMOVE);
     }
     outer->type.ptr_ref.mut = true;
     outer->first = mut_tkn;
@@ -382,12 +372,6 @@ ast_type_t* parse_type_arr(parser_t* p) {
     if (!rbrack) {
         return parser_sync_type(p);
     }
-    while (parser_match_token(p, TOK_MUT)) {
-        if (mut) {
-            compiler_error_list_emplace(p->error_list, parser_prev(p), ERR_REDUNDANT_MUT);
-        }
-        mut = true;
-    }
     ast_type_t* inner = parse_type(p);
     if (inner->tag == AST_TYPE_INVALID) {
         return parser_sync_type(p);
@@ -404,8 +388,8 @@ ast_type_t* parse_type_arr(parser_t* p) {
 ast_type_t* parse_type_slice(parser_t* p) {
     ast_type_t* outer = parser_alloc_type(p);
     outer->tag = AST_TYPE_SLICE;
-    // handle [&]
-    // should be fine because we know to be in this func
+    token_t* first = parser_peek(p);
+    outer->type.slice.mut = parser_match_token(p, TOK_MUT);
     token_t* lbrack = parser_expect_token(p, TOK_LBRACK);
     if (!lbrack) {
         return parser_sync_type(p);
@@ -413,7 +397,11 @@ ast_type_t* parse_type_slice(parser_t* p) {
     if (!parser_expect_token(p, TOK_AMPER)) {
         return parser_sync_type(p);
     }
-    outer->type.slice.mut = parser_match_token(p, TOK_MUT); // match into bool
+    if (parser_match_token(p, TOK_MUT)) {
+        compiler_error_list_emplace(p->error_list, parser_prev(p),
+                                    ERR_SLICE_MUT_GOES_BEFORE_BRACKETS);
+        outer->type.slice.mut = true;
+    }
     if (!parser_expect_token(p, TOK_RBRACK)) {
         return parser_sync_type(p);
     }
@@ -424,7 +412,7 @@ ast_type_t* parse_type_slice(parser_t* p) {
     // handle canonical base
     outer->type.slice.inner = inner;
     outer->canonical_base = inner->canonical_base;
-    outer->first = lbrack;
+    outer->first = first;
     outer->last = inner->last;
     return outer;
 }
@@ -574,13 +562,9 @@ ast_type_t* parse_type_fn_ptr(parser_t* p) {
     if (!parser_expect_token(p, TOK_FN)) {
         return parser_sync_type(p);
     }
-    if (!leading_mut) {
-        fnp->type.fn_ptr.mut = parser_match_token(p, TOK_MUT);
-    }
-    // shed redundant muts
     while (parser_match_token(p, TOK_MUT)) {
-        compiler_error_list_emplace(p->error_list, parser_prev(p), ERR_REDUNDANT_MUT);
-        compiler_error_list_emplace(p->error_list, parser_prev(p), HELP_REMOVE);
+        compiler_error_list_emplace(p->error_list, parser_prev(p), ERR_FN_PTR_MUT_GOES_BEFORE_STAR);
+        fnp->type.fn_ptr.mut = true;
     }
 
     if (!parser_expect_token(p, TOK_LPAREN)) {

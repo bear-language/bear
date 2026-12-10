@@ -2,7 +2,7 @@ fn foo<T has(Sizable), var N>() -> DynArr<T, N> {
     compt var a = get_sixteen();
     Bar<T, N> bar = make_bar::<T, N>(); 
     var b2 = bar.clone();
-    [&mut]T slice = b2.to_slice_mut();
+    mut [&]T slice = b2.to_slice_mut();
     [&]T view = slice[0...(N/2)];
     DynArr<T, N> dyn_arr = make_dyn_arr::<T, N>();
     return dyn_arr;

@@ -5,7 +5,7 @@ extern C {
     struct NotAllowed; // oops
     compt i32 no_compt; // oops
     var untyped; // oops
-    *mut i32 fine;
+    mut *i32 fine;
     fn also_fine();
 }
 

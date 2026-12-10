@@ -19,7 +19,7 @@ fn arith(i32 a, i32 b, u8 c, f64 x, mut i32 m) {
     u8 _9 = c + 'a' as u8;
 }
 
-fn cmp(i32 a, i32 b, bool p, bool q, str s, str t, *i32 pa, *mut i32 pb, Foo f, &Foo g) {
+fn cmp(i32 a, i32 b, bool p, bool q, str s, str t, *i32 pa, mut *i32 pb, Foo f, &Foo g) {
     bool _0 = a < b;
     bool _1 = a >= 3;
     bool _2 = a == 3 && p || !q;
@@ -34,12 +34,12 @@ fn cmp(i32 a, i32 b, bool p, bool q, str s, str t, *i32 pa, *mut i32 pb, Foo f, 
     bool _11 = p || 1;
 }
 
-fn ptr_arith(*i32 p, *u8 q, *mut i32 pm, u64 n) {
+fn ptr_arith(*i32 p, *u8 q, mut *i32 pm, u64 n) {
     *i32 _0 = p + 2;
     *i32 _1 = p - n;
     *u8 _2 = q + n;
     *i32 _3 = p + n * 2;
-    *mut i32 _4 = pm + 1;
+    mut *i32 _4 = pm + 1;
 }
 
 fn compt_operands(i32 a, u8 c, f64 x) {

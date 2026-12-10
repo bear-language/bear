@@ -2,16 +2,16 @@
 
 // testing runtime mutability conversions for values, references, pointers, and slices
 
-fn fine(i32 v, &mut i32 mr, *mut i32 mp, *i32 mut pm, [&mut]i32 ms, [&] mut i32 ims, [&]i32 s) {
+fn fine(i32 v, &mut i32 mr, mut *i32 mp, *i32 mut pm, mut [&]i32 ms, [&] mut i32 ims, [&]i32 s) {
     mut i32 _0 = v;
     i32 _1 = _0;
     &i32 _2 = &mr;
     &mut i32 _3 = &mut mr;
     *i32 _4 = pm;
     *i32 _5 = mp;
-    *mut i32 _6 = mp;
+    mut *i32 _6 = mp;
     [&]i32 _7 = ms;
-    [&mut]i32 _8 = s; // rebindable
+    mut [&]i32 _8 = s; // rebindable
     [&]i32 _9 = ims;
 }
 

@@ -10,8 +10,8 @@ compt [&]i32 _d; // oops
 
 [&]i32 _e;
 
-[&mut]i32 mut _f;
+mut [&]i32 mut _f;
 
-compt [&mut]i32 mut _g;
+compt mut [&]i32 mut _g;
 
-compt [&mut]i32 mut _h = [];
+compt mut [&]i32 mut _h = [];

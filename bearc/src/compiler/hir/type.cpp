@@ -271,24 +271,22 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
             }
         },
         [&](const TypeArr& t) {
-            str += '[';
-            str += std::to_string(t.canonical_size);
-            str += ']';
             if constexpr (considers_mut()) {
                 if (t1.mut) {
                     str += "mut ";
                 }
             }
+            str += '[';
+            str += std::to_string(t.canonical_size);
+            str += ']';
         },
         [&](const TypeSlice&) {
-            str += '[';
-            str += '&';
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += "mut";
+                    str += "mut ";
                 }
             }
-            str += ']';
+            str += "[&]";
         },
         [&](const TypeRef&) {
             str += '&';
@@ -299,21 +297,20 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
             }
         },
         [&](const TypePtr&) {
-            str += '*';
             if constexpr (considers_mut()) {
                 if (t1.mut) {
                     str += "mut ";
                 }
             }
+            str += '*';
         },
         [&](const TypeFnPtr& t) {
-            str += "*fn";
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += " mut";
+                    str += "mut ";
                 }
             }
-            str += '(';
+            str += "*fn(";
             for (auto tidx = t.param_types.begin(); tidx != t.param_types.end(); tidx++) {
                 auto tid = context.type_id(tidx);
                 str += nested(tid);

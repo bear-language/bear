@@ -6,8 +6,10 @@
 
 #### Types
 - Type: 
-    - Mut Rule: general form is `mut`? Type `mut`? *** `mut`s bind leftward, unless nothing is to the left, where they will then bind rightward
-    - | FnPtr: `*` `fn` `mut`? `(` Parameter(s) `)` `->` ReturnType
+    - Mut Rule: general form is `mut`? Type `mut`? *** `mut`s bind rightward to the type that follows, unless nothing is to the right, where they then bind leftward to the nearest type
+        - e.g. `mut *i32` (mutable ptr), `*mut i32` == `*i32 mut` (ptr to mutable i32), `mut [3]i32` (mutable array), `[3]mut i32` == `[3]i32 mut` (array of mutable i32s)
+        - references are the exception: `&mut T` is a mutable borrow
+    - | FnPtr: `mut`? `*` `fn` `(` Parameter(s) `)` `->` ReturnType
     - | BaseType:
         - Signed integers: `i8, i16, i32, i64`
         - | Unsigned integers: `u8, u16, u32, u64, usize`
@@ -18,10 +20,10 @@
         - | Struct: (implicit: `struct`) Identifier
         - | Union: (implicit: `union`) Identifier
     - | Generic: \[BaseType `::`? `<` GenericParam(s) `>`] | BaseType `::` GenericParam
-    - | Array: `[` CompileTimeExpression `]` `mut`? Type 
-    - | Slice: `[` `&` `mut`? `]` Type
+    - | Array: `mut`? `[` CompileTimeExpression `]` Type 
+    - | Slice: `mut`? `[` `&` `]` Type
     - | Reference: `&` `mut`? Type
-    - | Pointer: `*` `mut`? Type
+    - | Pointer: `mut`? `*` Type
     - | TypeOf: `typeof` Expression 
     - | Decay: `decay` Type
     - | Anonymous Struct (aka Tuple): `struct` `(` Type(s) `)` 

@@ -16,7 +16,7 @@ fn fine() {
     [&]i32 _0 = a;
     [&] mut i32 _1 = ma;
     [&]i32 _2 = ma; // mut elems may be viewed as immut
-    [&mut]i32 _3 = a; // rebindable slice of immut elems
+    mut [&]i32 _3 = a; // rebindable slice of immut elems
     [&]i32 _4 = [4, 5, 6]; // compt list literals have static storage
     usize _5 = take(a) + take(ma) + take_nested(aa);
     take_mut(ma);

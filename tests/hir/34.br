@@ -19,4 +19,4 @@ compt [3]str s0 = ["1", "2", "3"];
 
 compt [3]&str s1 = s0; // oops
 
-&([3] mut str) s2 = s0; // oops
+&(mut [3]str) s2 = s0; // oops
