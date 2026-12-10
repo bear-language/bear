@@ -84,7 +84,7 @@
 
 - [ ] add `@in_compt` builtin which is true during compt-eval, else false
 
-- [ ] cache results of `@members_of` / `@statics_of`
+- [ ] add `@panic` / `@panic(some_str)` which just assigns zero bytes to any value and instantly panics (w/ uri)
 
 - [ ] reflection improvements
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
