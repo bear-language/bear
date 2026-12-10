@@ -133,6 +133,12 @@ static ast_type_t* parse_type_base_impl(parser_t* p, bool pre_mut, token_ptr_sli
         }
         // parse base type
         base->type.base.id = parse_id_token_slice(p, TOK_SCOPE_RES);
+        if (base->type.base.id.len == 0) {
+            base->tag = AST_TYPE_INVALID;
+            base->first = pre_mut_tkn;
+            base->last = parser_prev(p);
+            return base;
+        }
     } else {
         // base id must already be parsed and passed in
         base->type.base.id = id_slice;
