@@ -46,7 +46,7 @@
 - [ ] finish runtime (and some compt) solving 
     - `RuntimeSolver` 
         - [ ] closures (rust-like capture semantics): delayable until after backend
-        - [ ] `ExecMatchBranch` patterns keep their solved type (e.g. `i32` literal patterns on a `u8` scrutinee): convert them in HIR or cast when lowering the `switch`
+        - [x] `ExecMatchBranch` patterns keep their solved type (e.g. `i32` literal patterns on a `u8` scrutinee): convert them in HIR or cast when lowering the `switch`
         - [x] allow implicit array to slice conversions for runtime solving
         - [x] allow slicing into arrays with the `foo[start...end]` syntax (at both compt at runtime) to produce slices
     - [ ] replace `dt self()` with a builtin `Destruct` contract w/ `mt mut destruct()`

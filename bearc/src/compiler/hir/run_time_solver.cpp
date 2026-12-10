@@ -1687,6 +1687,23 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
             scrutinee_span);
     }
 
+    const TypeId pattern_tid = context.try_decay(scrutinee_tid);
+    const auto convert_value = [this, pattern_tid](ExecId eid) {
+        const auto maybe_converted = context.try_convert_to(eid, pattern_tid);
+        return maybe_converted.has_value() ? maybe_converted.as_id() : eid;
+    };
+    const auto convert_pattern = [&](ExecId eid) {
+        if (!context.exec(eid).holds<ExecRange>()) {
+            return convert_value(eid);
+        }
+        const ExecRange range = context.exec(eid).as<ExecRange>();
+        const Span range_span = context.exec(eid).span;
+        return context.emplace_compt_exec(ExecRange{.start = convert_value(range.start),
+                                                    .end = convert_value(range.end),
+                                                    .inclusive = range.inclusive},
+                                          range_span);
+    };
+
     MatchCtx match_ctx{
         .result_tid = maybe_into_tid, .base_map = lctx.map, .exit_maps = {}, .poisoned = false};
     MatchCtx* const outer_match = current_match;
@@ -1712,7 +1729,7 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                 if (maybe_pattern_eid.empty()) {
                     return {};
                 }
-                pattern_eids.push_back(maybe_pattern_eid.as_id());
+                pattern_eids.push_back(convert_pattern(maybe_pattern_eid.as_id()));
                 continue;
             }
             const auto maybe_field_did = field_for_pattern(pattern);
