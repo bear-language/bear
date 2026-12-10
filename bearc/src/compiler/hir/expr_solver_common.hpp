@@ -1921,6 +1921,15 @@ template <IsExprSolver Solver>
     return true;
 }
 
+[[nodiscard]] inline ExecId auto_deref_ref_call(Context& context, ExecId call_eid, Span span) {
+    const auto maybe_tid = context.infer_type_from_exec(call_eid);
+    if (maybe_tid.empty() || !context.type(maybe_tid.as_id()).holds<TypeRef>()) {
+        return call_eid;
+    }
+    return context.emplace_exec(
+        ExecDeref{.dereferenced = call_eid, .mut = context.type(maybe_tid.as_id()).mut}, span);
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_indirect_fn_call_impl(Solver& solver, FileId fid, ScopeId scope,
                                                         OptId<MoveMapId> maybe_move_map,
@@ -1969,9 +1978,14 @@ template <IsExprSolver Solver>
         return {};
     }
 
-    return context.emplace_exec(
-        ExecFnCall{.callee = callee_eid, .args = context.freeze_id_vec(arg_vec)},
-        Span{context, fid, expr});
+    const Span span{context, fid, expr};
+    const ExecId call_eid = context.emplace_exec(
+        ExecFnCall{.callee = callee_eid, .args = context.freeze_id_vec(arg_vec)}, span);
+    if constexpr (std::same_as<Solver, ComptExprSolver>) {
+        return call_eid;
+    } else {
+        return auto_deref_ref_call(context, call_eid, span);
+    }
 }
 
 template <IsExprSolver Solver>
@@ -2045,8 +2059,11 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     } else {
         const ExecId callee_eid = emplace_fn_ptr_exec(
             context, func_did, Span{context, fid, expr->expr.fn_call.left_expr});
-        return context.emplace_exec(
-            ExecFnCall{.callee = callee_eid, .args = context.freeze_id_vec(arg_vec)}, span);
+        return auto_deref_ref_call(
+            context,
+            context.emplace_exec(
+                ExecFnCall{.callee = callee_eid, .args = context.freeze_id_vec(arg_vec)}, span),
+            span);
     }
 }
 

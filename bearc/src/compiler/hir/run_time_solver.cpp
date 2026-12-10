@@ -1031,6 +1031,16 @@ OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InPro
     if (maybe_eid.empty()) {
         return {};
     }
+    if (const Exec& exec = context.exec(maybe_eid.as_id());
+        exec.holds<ExecDeref>() && !exec.as<ExecDeref>().read) {
+        const ExecId inner = exec.as<ExecDeref>().dereferenced;
+        if (context.exec(inner).holds<ExecFnCall>()) {
+            const auto inner_tid = infer_type_from_exec(inner);
+            if (inner_tid && context.type(inner_tid.as_id()).holds<TypeRef>()) {
+                maybe_eid = inner;
+            }
+        }
+    }
     if (!context.exec(maybe_eid.as_id()).holds<ExecAssignment>()) {
         maybe_eid = consume(lctx, maybe_eid.as_id());
         if (maybe_eid.empty()) {
