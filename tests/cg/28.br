@@ -1,0 +1,90 @@
+// tests/cg/28.br
+
+struct Vec2 {
+    i32 x;
+    i32 y;
+
+    mt len_sq() -> i32 => self.x * self.x + self.y * self.y
+    mt mut scale(i32 k) {
+        self.x *= k;
+        self.y *= k;
+    }
+    fn new(i32 x, i32 y) -> Self => Self{.x = x, .y = y}
+}
+
+struct Mixed {
+    u8 tag;
+    i64 big;
+    bool flag;
+    [3]i16 small;
+    Vec2 v;
+}
+
+struct Empty {}
+
+var _anon_size = @static_assert @sizeof(struct(u8, i32, u8)) == 12;
+
+struct Wrapper<T> {
+    T inner;
+}
+
+compt Vec2 ORIGIN = Vec2{.x = 0, .y = 0};
+static mut Vec2 counter = Vec2{.x = 1, .y = 2};
+
+fn sum(Vec2 a, Vec2 b) -> Vec2 => Vec2{.x = a.x + b.x, .y = a.y + b.y}
+
+fn bump(&mut Vec2 v) {
+    v.x += 1;
+}
+
+fn by_value_is_a_copy(Vec2 v) -> i32 {
+    mut Vec2 local = v;
+    local.x = 100;
+    return v.x;
+}
+
+fn pick(bool c, Vec2 a, Vec2 b) -> Vec2 => a if c else b
+
+fn main() -> i32 {
+    mut Vec2 a = Vec2..new(3, 4);
+    if a.len_sq() != 25 {
+        return 1;
+    }
+    a.scale(2);
+    if a.x != 6 || a.y != 8 {
+        return 2;
+    }
+    var b = sum(a, Vec2{.x = 1, .y = 1});
+    if b.x != 7 || b.y != 9 {
+        return 3;
+    }
+    bump(&mut a);
+    if a.x != 7 {
+        return 4;
+    }
+    if by_value_is_a_copy(a) != 7 || a.x != 7 {
+        return 5;
+    }
+    mut Mixed m = Mixed{.tag = 1, .big = (1 as i64) << 40, .flag = true, .small = [1, 2, 3], .v = b};
+    m.v.y += 1;
+    if m.tag != 1 || m.big != (1 as i64) << 40 || !m.flag || m.small[2] != 3 || m.v.y != 10 {
+        return 6;
+    }
+    var _e = Empty{};
+    var w = Wrapper::<i64>{.inner = 5};
+    var t = (a.x, 2, true);
+    if w.inner != 5 || t.0 != 7 || !t.2 {
+        return 7;
+    }
+    if ORIGIN.x != 0 || pick(false, a, b).y != 9 {
+        return 8;
+    }
+    counter.y += 40;
+    mut Vec2 c = a;
+    c = b;
+    c.x = 0;
+    if b.x != 7 {
+        return 9;
+    }
+    return counter.y;
+}

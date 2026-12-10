@@ -1,0 +1,36 @@
+// tests/hir/b92.br
+
+// testing that runtime == / != on aggregates is banned while compt comparisons still fold
+
+struct P {
+    i32 x;
+}
+
+union U {
+    i32 a;
+    f32 b;
+}
+
+variant V {
+    A(i32 n),
+    B,
+}
+
+compt P A = P{.x = 1};
+compt P B = P{.x = 2};
+
+fn compare(P a, P b, U u, U w, V v, [2]i32 arr, i32 n) -> bool {
+    var t = (n, 2);
+    bool s0 = a == b; // oops
+    bool s1 = a != b; // oops
+    bool s2 = t == (n, 3); // oops
+    bool s3 = u == w; // oops
+    bool s4 = v != V..B; // oops
+    bool s5 = arr == [n, 2]; // oops
+    return s0 || s1 || s2 || s3 || s4 || s5;
+}
+
+fn main() {
+    var _ = @static_assert A != B;
+    var _c = compare(A, B, U{.a = 1}, U{.a = 2}, V..B, [1, 2], 3);
+}

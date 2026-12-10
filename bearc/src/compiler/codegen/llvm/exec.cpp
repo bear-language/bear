@@ -82,8 +82,28 @@ llvm::ArrayType* array_type_of(CodeGen& cg, ExecId eid) {
                : nullptr;
 }
 
+std::optional<LoweredStruct> struct_of(CodeGen& cg, ExecId eid) {
+    Context& ctx = cg.get_hir_context();
+    const auto maybe_tid = ctx.infer_type_from_exec(eid);
+    const LoweredStruct* lowered
+        = maybe_tid.has_value() && ctx.type(maybe_tid.as_id()).holds<TypeStruct>()
+              ? lower_struct(cg, maybe_tid.as_id())
+              : nullptr;
+    if (!lowered) {
+        cg.report_unsupported(eid, "structs of this type");
+        return {};
+    }
+    return *lowered;
+}
+
+llvm::Type* mem_type_of(CodeGen& cg, ExecId eid) {
+    const auto maybe_tid = cg.get_hir_context().infer_type_from_exec(eid);
+    llvm::Type* ty = maybe_tid.has_value() ? lower_type(cg, maybe_tid.as_id()) : nullptr;
+    return ty && is_mem_type(ty) ? ty : nullptr;
+}
+
 void store_value(CodeGen& cg, llvm::Value* value, Place place) {
-    if (!place.type->isArrayTy()) {
+    if (!is_mem_type(place.type)) {
         cg.get_builder().CreateStore(value, place.addr);
         return;
     }
@@ -330,6 +350,40 @@ llvm::Value* lower_unary(CodeGen& cg, ExecId eid, const ExecUnary& unary) {
     return nullptr;
 }
 
+llvm::Function* function_for(CodeGen& cg, DefId did);
+
+void store_drop_flag(CodeGen& cg, OptId<DefId> flag, bool value) {
+    if (flag.has_value()) {
+        cg.get_builder().CreateStore(
+            cg.get_builder().getInt1(value),
+            cg.get_fn_state().local_slots.find(flag.as_id().raw())->second.addr);
+    }
+}
+
+bool lower_drop_old(CodeGen& cg, const ExecAssignment& assign, llvm::Value* addr) {
+    auto& b = cg.get_builder();
+    llvm::Function* glue = function_for(cg, assign.drop_old_glue.as_id());
+    if (!glue) {
+        return false;
+    }
+    if (assign.drop_flag.empty()) {
+        b.CreateCall(glue, {addr});
+        return true;
+    }
+    llvm::BasicBlock* drop_bb = detached_block(cg, "drop.old");
+    llvm::BasicBlock* end_bb = detached_block(cg, "drop.end");
+    b.CreateCondBr(
+        b.CreateLoad(
+            b.getInt1Ty(),
+            cg.get_fn_state().local_slots.find(assign.drop_flag.as_id().raw())->second.addr),
+        drop_bb, end_bb);
+    enter_block(cg, drop_bb);
+    b.CreateCall(glue, {addr});
+    b.CreateBr(end_bb);
+    enter_block(cg, end_bb);
+    return true;
+}
+
 std::optional<WriteResult> lower_assignment(CodeGen& cg, const ExecAssignment& assign) {
     llvm::Value* rhs = lower_operand(cg, assign.rhs);
     if (!rhs) {
@@ -339,9 +393,13 @@ std::optional<WriteResult> lower_assignment(CodeGen& cg, const ExecAssignment& a
     if (!place.has_value()) {
         return {};
     }
+    if (assign.drop_old_glue.has_value() && !lower_drop_old(cg, assign, place->addr)) {
+        return {};
+    }
     store_value(cg, rhs, place.value());
+    store_drop_flag(cg, assign.drop_flag, true);
     return WriteResult{.place = place.value(),
-                       .value = place->type->isArrayTy() ? place->addr : rhs};
+                       .value = is_mem_type(place->type) ? place->addr : rhs};
 }
 
 std::optional<WriteResult> lower_compound_assignment(CodeGen& cg, ExecId eid,
@@ -476,6 +534,25 @@ std::optional<Place> lower_subscript_place(CodeGen& cg, ExecId eid, const ExecSu
     return Place{.addr = b.CreateInBoundsGEP(elem_ty, ptr, idx), .type = elem_ty};
 }
 
+llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut);
+
+std::optional<Place> lower_member_place(CodeGen& cg, const ExecMemberAccess& access) {
+    Context& ctx = cg.get_hir_context();
+    const auto lowered = struct_of(cg, access.owner);
+    if (!lowered.has_value()) {
+        return {};
+    }
+    llvm::StructType* struct_ty = lowered->type;
+    const unsigned field = lowered->fields[ctx.def(access.member).member_idx];
+    llvm::Value* owner = ctx.is_lvalue(access.owner) ? lower_address_of(cg, access.owner, false)
+                                                     : lower_operand(cg, access.owner);
+    if (!owner) {
+        return {};
+    }
+    return Place{.addr = cg.get_builder().CreateStructGEP(struct_ty, owner, field),
+                 .type = struct_ty->getElementType(field)};
+}
+
 std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
     const auto vs = Ovld{
         [&](const ExecVariable& t) -> std::optional<Place> {
@@ -503,8 +580,15 @@ std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
             }
             return it->second;
         },
-        [&](const ExecMove& t) -> std::optional<Place> { return lower_place(cg, t.exec); },
+        [&](const ExecMove& t) -> std::optional<Place> {
+            const auto place = lower_place(cg, t.exec);
+            store_drop_flag(cg, t.drop_flag, false);
+            return place;
+        },
         [&](const ExecDeref& t) -> std::optional<Place> { return lower_deref_place(cg, eid, t); },
+        [&](const ExecMemberAccess& t) -> std::optional<Place> {
+            return lower_member_place(cg, t);
+        },
         [&](const ExecSubscript& t) -> std::optional<Place> {
             return lower_subscript_place(cg, eid, t);
         },
@@ -586,7 +670,7 @@ llvm::Value* lower_ternary(CodeGen& cg, ExecId eid, const ExecTernaryIf& ternary
         }
         if (result_ty->isVoidTy()) {
             result_ty = nullptr;
-        } else if (result_ty->isArrayTy()) {
+        } else if (is_mem_type(result_ty)) {
             result_ty = b.getPtrTy();
         }
     }
@@ -718,7 +802,7 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
     if (value && cg.get_fn_state().sret) {
         store_value(cg, value,
                     Place{.addr = cg.get_fn_state().sret,
-                          .type = array_type_of(cg, ret.return_value.as_id())});
+                          .type = mem_type_of(cg, ret.return_value.as_id())});
         value = nullptr;
     }
     if (!value && cg.get_fn_state().is_entry_main) {
@@ -738,7 +822,7 @@ llvm::Value* load_place(CodeGen& cg, ExecId eid) {
     if (!place.has_value()) {
         return nullptr;
     }
-    return place->type->isArrayTy() ? place->addr
+    return is_mem_type(place->type) ? place->addr
                                     : cg.get_builder().CreateLoad(place->type, place->addr);
 }
 
@@ -761,11 +845,11 @@ llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut) {
     if (!value) {
         return nullptr;
     }
-    llvm::ArrayType* arr_ty = array_type_of(cg, inner);
-    if (arr_ty && !cg.get_hir_context().exec(inner).compt) {
+    llvm::Type* mem_ty = mem_type_of(cg, inner);
+    if (mem_ty && !cg.get_hir_context().exec(inner).compt) {
         return value;
     }
-    return materialize(cg, value, arr_ty ? arr_ty : value->getType());
+    return materialize(cg, value, mem_ty ? mem_ty : value->getType());
 }
 
 llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
@@ -787,6 +871,17 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         return nullptr;
     }
+    if (fn_def.body.empty()) {
+        bool crosses_c_abi = fn_def.return_type.has_value()
+                             && ctx.type(fn_def.return_type.as_id()).holds<TypeStruct>();
+        for (const auto tidx : fn_def.param_types) {
+            crosses_c_abi |= ctx.type(ctx.type_id(tidx)).holds<TypeStruct>();
+        }
+        if (crosses_c_abi) {
+            cg.report_unsupported_def(did, "structs crossing the C ABI");
+            return nullptr;
+        }
+    }
     const bool args_main = is_entry_main && fn_def.params.len();
     const bool external = (is_entry_main && !args_main) || def.pub || fn_def.body.empty();
     auto* fn = llvm::Function::Create(
@@ -806,7 +901,7 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     }
     for (auto i = 0u; i < fn_def.param_types.len(); ++i) {
         if (llvm::Type* ty = lower_type(cg, ctx.type_id(fn_def.param_types.get(i)));
-            ty->isArrayTy()) {
+            is_mem_type(ty)) {
             fn->addParamAttr(i + sret, llvm::Attribute::NoAlias);
             fn->addDereferenceableParamAttr(i + sret, dl.getTypeAllocSize(ty));
         }
@@ -861,6 +956,25 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
     }
     if (exec.holds<ExecComptConstant>()) {
         return lower_compt_constant(cg, exec.as<ExecComptConstant>());
+    }
+    if (exec.holds<ExecStructInit>()) {
+        const auto lowered = struct_of(cg, eid);
+        if (!lowered.has_value()) {
+            return nullptr;
+        }
+        llvm::SmallVector<llvm::Constant*, 8> elems;
+        for (llvm::Type* elem_ty : lowered->type->elements()) {
+            elems.push_back(llvm::Constant::getNullValue(elem_ty));
+        }
+        const auto inits = exec.as<ExecStructInit>().member_inits;
+        for (HirSize i = 0; i < inits.len(); ++i) {
+            llvm::Constant* elem = lower_constant(cg, ctx.exec_id(inits.get(i)));
+            if (!elem) {
+                return nullptr;
+            }
+            elems[lowered->fields[i]] = elem;
+        }
+        return llvm::ConstantStruct::get(lowered->type, elems);
     }
     if (exec.holds<ExecFnPtr>()) {
         llvm::Function* fn = function_for(cg, exec.as<ExecFnPtr>().func_def_id);
@@ -924,7 +1038,12 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         cg.report_unsupported_def(did, "statics without a constant initializer");
         return nullptr;
     }
-    llvm::Constant* init = lower_constant(cg, var.compt_value.as_id());
+    llvm::Constant* init
+        = ctx.type(var.type_id).holds<TypeRef>()
+                  && !ctx.type(ctx.infer_type_from_exec(var.compt_value.as_id()).as_id())
+                          .holds<TypeRef>()
+              ? const_global_for(cg, var.compt_value.as_id(), {})
+              : lower_constant(cg, var.compt_value.as_id());
     if (!init) {
         return nullptr;
     }
@@ -995,8 +1114,7 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         }
     }
     llvm::SmallVector<llvm::Value*, 8> args;
-    llvm::ArrayType* sret_ty
-        = fn_ty->getReturnType()->isVoidTy() ? array_type_of(cg, eid) : nullptr;
+    llvm::Type* sret_ty = fn_ty->getReturnType()->isVoidTy() ? mem_type_of(cg, eid) : nullptr;
     if (sret_ty) {
         args.push_back(materialize(cg, nullptr, sret_ty));
     }
@@ -1007,16 +1125,17 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
             return nullptr;
         }
         const bool fixed = args.size() < fn_ty->getNumParams();
-        llvm::ArrayType* arr_ty = array_type_of(cg, arg_eid);
+        llvm::Type* mem_ty = mem_type_of(cg, arg_eid);
         if ((fixed && arg->getType() != fn_ty->getParamType(args.size()))
-            || (!fixed && (!fn_ty->isVarArg() || arg->getType()->isAggregateType() || arr_ty))) {
+            || (!fixed && (!fn_ty->isVarArg() || arg->getType()->isAggregateType() || mem_ty))) {
             cg.report_unsupported(arg_eid, "arguments of this type");
             return nullptr;
         }
         const Exec& arg_exec = ctx.exec(arg_eid);
-        const bool fresh = arg_exec.holds<ExecFnCall>()
-                           || (arg_exec.holds<ExecListLiteral>() && !arg_exec.compt);
-        args.push_back(arr_ty && !fresh ? materialize(cg, arg, arr_ty) : arg);
+        const bool fresh
+            = arg_exec.holds<ExecFnCall>()
+              || (arg_exec.holds_any_of<ExecListLiteral, ExecStructInit>() && !arg_exec.compt);
+        args.push_back(mem_ty && !fresh ? materialize(cg, arg, mem_ty) : arg);
     }
     if (args.size() < fn_ty->getNumParams()) {
         cg.report_unsupported(eid, "calls with this many arguments");
@@ -1064,6 +1183,29 @@ llvm::Value* lower_list_literal(CodeGen& cg, ExecId eid, const ExecListLiteral& 
         store_value(cg, elem,
                     Place{.addr = cg.get_builder().CreateConstInBoundsGEP2_64(ty, slot, 0, i++),
                           .type = ty->getElementType()});
+    }
+    return slot;
+}
+
+llvm::Value* lower_struct_init(CodeGen& cg, ExecId eid, const ExecStructInit& init) {
+    Context& ctx = cg.get_hir_context();
+    if (ctx.exec(eid).compt) {
+        return const_global_for(cg, eid, {});
+    }
+    const auto lowered = struct_of(cg, eid);
+    if (!lowered.has_value()) {
+        return nullptr;
+    }
+    llvm::AllocaInst* slot = materialize(cg, nullptr, lowered->type);
+    for (HirSize i = 0; i < init.member_inits.len(); ++i) {
+        llvm::Value* member = lower_operand(cg, ctx.exec_id(init.member_inits.get(i)));
+        if (!member) {
+            return nullptr;
+        }
+        const unsigned field = lowered->fields[i];
+        store_value(cg, member,
+                    Place{.addr = cg.get_builder().CreateStructGEP(lowered->type, slot, field),
+                          .type = lowered->type->getElementType(field)});
     }
     return slot;
 }
@@ -1131,7 +1273,11 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
             return t.type_builtin() == builtin_type::voidd ? nullptr : lower_compt_constant(cg, t);
         },
         [&](const ExecVariable& t) -> llvm::Value* { return lower_variable(cg, eid, t); },
-        [&](const ExecMove& t) -> llvm::Value* { return lower_value(cg, t.exec); },
+        [&](const ExecMove& t) -> llvm::Value* {
+            llvm::Value* value = lower_value(cg, t.exec);
+            store_drop_flag(cg, t.drop_flag, false);
+            return value;
+        },
         [&](const ExecAssignment& t) -> llvm::Value* {
             const auto result = lower_assignment(cg, t);
             return result.has_value() ? result->value : nullptr;
@@ -1165,7 +1311,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         [&](const ExecListLiteral& t) -> llvm::Value* { return lower_list_literal(cg, eid, t); },
         [&](const ExecSubscript&) -> llvm::Value* { return load_place(cg, eid); },
         [&](const ExecRange& t) -> llvm::Value* { return lower_range(cg, t); },
-        [&](const ExecStructInit&) -> llvm::Value* { return unsupported("struct inits"); },
+        [&](const ExecStructInit& t) -> llvm::Value* { return lower_struct_init(cg, eid, t); },
         [&](const ExecYield&) -> llvm::Value* { return unsupported("`yield`"); },
         [&](const ExecUnionInit&) -> llvm::Value* { return unsupported("union inits"); },
         [&](const ExecVariantInit&) -> llvm::Value* { return unsupported("variant inits"); },
@@ -1173,7 +1319,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
             return unsupported("variant field inits");
         },
         [&](const ExecSlice& t) -> llvm::Value* { return lower_slice(cg, eid, t); },
-        [&](const ExecMemberAccess&) -> llvm::Value* { return unsupported("member access"); },
+        [&](const ExecMemberAccess&) -> llvm::Value* { return load_place(cg, eid); },
         [&](const ExecMatch&) -> llvm::Value* { return unsupported("`match`"); },
         [&](const ExecMatchBranch&) -> llvm::Value* { return unsupported("`match` branches"); },
     };
@@ -1305,7 +1451,7 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
         arg->setName(cg.symbol_ref(ctx.def(param_did).name));
         llvm::Type* ty = lower_type(cg, ctx.def(param_did).as<DefVariable>().type_id);
         llvm::Value* slot = arg;
-        if (!ty->isArrayTy()) {
+        if (!is_mem_type(ty)) {
             slot = b.CreateAlloca(ty, nullptr, arg->getName() + ".addr");
             b.CreateStore(arg, slot);
         }

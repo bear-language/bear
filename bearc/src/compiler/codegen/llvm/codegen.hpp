@@ -41,6 +41,13 @@ using FunctionMap = llvm::DenseMap<hir::HirId, llvm::Function*>;
 using ConstGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 using StaticGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 
+struct LoweredStruct {
+    llvm::StructType* type;
+    llvm::SmallVector<unsigned, 8> fields;
+};
+
+using StructTypeMap = llvm::DenseMap<hir::HirId, LoweredStruct>;
+
 struct LoopTargets {
     hir::ExecId loop;
     llvm::BasicBlock* continue_bb;
@@ -85,6 +92,7 @@ class CodeGen {
     FunctionMap functions;
     ConstGlobalMap const_globals;
     StaticGlobalMap static_globals;
+    StructTypeMap struct_types;
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
     DebugInfoState debug_info;
@@ -151,6 +159,8 @@ class CodeGen {
     [[nodiscard]] ConstGlobalMap& get_const_globals() { return const_globals; }
 
     [[nodiscard]] StaticGlobalMap& get_static_globals() { return static_globals; }
+
+    [[nodiscard]] StructTypeMap& get_struct_types() { return struct_types; }
 
     [[nodiscard]] DebugInfoState& get_debug_info() { return debug_info; }
 

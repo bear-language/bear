@@ -29,8 +29,8 @@ fn cmp(i32 a, i32 b, bool p, bool q, str s, str t, *i32 pa, *mut i32 pb, Foo f, 
     bool _6 = pa == pb;
     bool _7 = pa != null;
     bool _8 = null == pb;
-    bool _9 = f == g;
-    bool _10 = f != Foo{.a = 1};
+    bool _9 = f == g; // oops, no runtime aggregate comparisons
+    bool _10 = f != Foo{.a = 1}; // oops
     bool _11 = p || 1;
 }
 

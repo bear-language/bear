@@ -65,6 +65,12 @@ TESTS = [
     (["cg/27.br", "--", "foo", "bar baz"], 3, "foo\nbar baz\n"),
     (["cg/27.br", "--", *map(str, range(299))], 300 & 0xFF),
     (["cg/26.br", "-g"], PANIC, ("index out of bounds: the len is 2 but the index is 5", "cg/26.br:12:12")),
+    (["cg/28.br"], 42),
+    (["cg/30.br"], 44),
+    (["cg/30.br", "-g"], 44),
+    (["cg/28.br", "-g"], 42),
+    (["cg/29.br"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
+    (["cg/29.br", "-g"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
 ]
 
 

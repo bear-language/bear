@@ -48,15 +48,15 @@ fn warn(u32 mut a) {
         a += 42;
     }
 
-    while (Foo..D(a) != Foo..D(a)) { // warn
+    while (Foo..D(a) != Foo..D(a)) { // oops, no runtime aggregate comparisons
         a += 42;
     }
 
-    while (Foo..D(a++) != Foo..D(a)) { // fine
+    while (Foo..D(a++) != Foo..D(a)) { // oops
         a += 42;
     }
 
-    if (Foo..D(a) != Foo..D(a)) { // warn
+    if (Foo..D(a) != Foo..D(a)) { // oops
         a++;
     }
 

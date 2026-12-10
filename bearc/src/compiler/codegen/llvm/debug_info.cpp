@@ -128,6 +128,37 @@ llvm::DISubroutineType* di_subroutine_type(CodeGen& cg, IdSlice<TypeId> param_ty
     return di.builder->createSubroutineType(di.builder->getOrCreateTypeArray(signature));
 }
 
+llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
+    DebugInfoState& di = cg.get_debug_info();
+    Context& ctx = cg.get_hir_context();
+    const LoweredStruct* lowered = lower_struct(cg, tid);
+    if (!lowered) {
+        return nullptr;
+    }
+    llvm::StructType* struct_ty = lowered->type;
+    const llvm::SmallVector<unsigned, 8> fields = lowered->fields;
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    const llvm::StructLayout* layout = dl.getStructLayout(struct_ty);
+    const Def& def = ctx.def(ctx.type(tid).as<TypeStruct>().def_id);
+    llvm::DICompositeType* di_struct = di.builder->createStructType(
+        di.cu, struct_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),
+        layout->getSizeInBits(), dl.getABITypeAlign(struct_ty).value() * 8, llvm::DINode::FlagZero,
+        nullptr, nullptr);
+    di.types[tid.raw()] = di_struct;
+    llvm::SmallVector<llvm::Metadata*, 8> members;
+    const auto member_dids = ctx.ordered_defs_for(ctx.type(tid).as<TypeStruct>().def_id);
+    for (HirSize i = 0; i < member_dids.len(); ++i) {
+        const Def& member = ctx.def(member_dids.get(i));
+        members.push_back(di.builder->createMemberType(
+            di_struct, cg.symbol_ref(member.name), di_file_for_span(cg, member.span),
+            dwarf_line(member.span), size_in_bits(cg, struct_ty->getElementType(fields[i])), 0,
+            layout->getElementOffsetInBits(fields[i]), llvm::DINode::FlagZero,
+            di_type_for(cg, member.as<DefVariable>().type_id)));
+    }
+    di.builder->replaceArrays(di_struct, di.builder->getOrCreateArray(members));
+    return di_struct;
+}
+
 llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
     DebugInfoState& di = cg.get_debug_info();
     if (const auto it = di.types.find(tid.raw()); it != di.types.end()) {
@@ -162,6 +193,8 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
             result = di.builder->createPointerType(
                 di_subroutine_type(cg, fn_ptr.param_types, fn_ptr.return_type), ptr_bits);
         }
+    } else if (type.holds<TypeStruct>()) {
+        return di_struct_type(cg, tid);
     } else if (type.holds<TypeSlice>()) {
         if (llvm::DIType* elem = di_type_for(cg, type.as<TypeSlice>().inner)) {
             result = di_fat_ptr_type(cg, ("[&]" + elem->getName()).str(), elem);

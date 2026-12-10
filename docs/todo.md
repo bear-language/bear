@@ -9,15 +9,17 @@
     - [x] function calls (direct, indirect via fn ptrs, extern C)
     - [x] ptrs/refs (borrow, addr-of, deref; null-deref traps in debug)
     - [x] arrays + slices (by-value arrays, debug bounds panics)
-    - [ ] structs 
+    - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
+        - [ ] structs crossing the C ABI (SysV/Win64 classification)
     - [ ] unions
     - [ ] variants
         - [ ] init 
         - [ ] checking discrim
         - [ ] match 
         - [ ] `ExecMatch::scrutinee` is now the temp's init assignment
-    - [ ] lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`
+    - [x] lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`
     - [x] static var decls (globals, struct statics, local statics)
+        - [ ] statics initialized w/ the address of another static (`&i32 r = &S;`): needs a compt "address of static" value
     - [ ] debug info (`-g`)
         - [x] line tables, subprograms, lexical blocks, per-trap locations
         - [x] locals + params w/ builtin, `str`, ptr

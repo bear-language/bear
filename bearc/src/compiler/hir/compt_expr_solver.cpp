@@ -62,13 +62,14 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     const TypeId into_tid = context.try_decay(maybe_into_tid.as_id());
     const Type& into_type = context.type(into_tid);
 
+    if (orig_which_can_be_ref.holds<TypeRef>() && expr->type == AST_EXPR_BORROW) {
+        return solve_expr_borrow(fid, scope, expr,
+                                 into_type.holds<TypeVar>() ? OptId<TypeId>{} : into_tid);
+    }
+
     // `var` provided as type, so try to infer
     if (into_type.holds<TypeVar>()) {
         return handle_any_typed_expr(fid, scope, expr);
-    }
-
-    if (orig_which_can_be_ref.holds<TypeRef>() && expr->type == AST_EXPR_BORROW) {
-        return solve_expr_borrow(fid, scope, expr, into_tid);
     }
 
     if (into_type.holds<TypePtr>()) {

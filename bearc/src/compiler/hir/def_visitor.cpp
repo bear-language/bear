@@ -204,9 +204,27 @@ DefId DefVisitor::resolve_def(DefId did) {
                 goto cleanup;
             }
         } else {
-            maybe_compt_eid = ComptExprSolver(context, *this)
-                                  .solve_expr(span.file_id, scope, stmt->stmt.var_init_decl.rhs,
-                                              maybe_tid.as_id());
+            ComptExprSolver solver{context, *this};
+            maybe_compt_eid = solver.solve_expr(span.file_id, scope, stmt->stmt.var_init_decl.rhs,
+                                                maybe_tid.as_id());
+            if (type_contains_var && maybe_compt_eid.has_value()
+                && (def.statik
+                    || (!parent_is_struct(context, def) && !parent_is_union(context, def)))) {
+                if (auto maybe_inferred_tid
+                    = solver.infer_type_from_exec(maybe_compt_eid.as_id())) {
+                    if (ty.holds<TypeRef>()
+                        && !context.type(maybe_inferred_tid.as_id()).holds<TypeRef>()) {
+                        maybe_inferred_tid = context.emplace_type(
+                            TypeRef{.inner = maybe_inferred_tid.as_id()}, ty.span, false);
+                    }
+                    context.guard_non_assignable_inferred_type(
+                        maybe_inferred_tid.as_id(), maybe_tid.as_id(),
+                        context.exec(maybe_compt_eid.as_id()).span);
+                    maybe_tid = context.emplace_type(context.type(maybe_inferred_tid.as_id()).value,
+                                                     context.type(maybe_inferred_tid.as_id()).span,
+                                                     ty.mut);
+                }
+            }
         }
 
         if (def.compt && ty.holds<TypeRef>()) {

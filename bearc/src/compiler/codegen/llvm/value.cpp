@@ -87,7 +87,56 @@ llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
                    ? llvm::ArrayType::get(inner, type.as<hir::TypeArr>().canonical_size)
                    : nullptr;
     }
+    if (type.holds<hir::TypeStruct>()) {
+        const LoweredStruct* lowered = lower_struct(cg, tid);
+        return lowered ? lowered->type : nullptr;
+    }
     return nullptr;
+}
+
+const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {
+    hir::Context& ctx = cg.get_hir_context();
+    const hir::TypeStruct struct_ty = ctx.type(tid).as<hir::TypeStruct>();
+    StructTypeMap& structs = cg.get_struct_types();
+    if (const auto it = structs.find(struct_ty.def_id.raw()); it != structs.end()) {
+        return &it->second;
+    }
+    const hir::Layout layout = ctx.layout_for_type(tid);
+    const auto offsets = ctx.offset_slice(ctx.offset_slice_for_type(tid).as_id());
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    llvm::Type* byte = llvm::Type::getInt8Ty(cg.get_llvm_context());
+
+    LoweredStruct lowered{};
+    llvm::SmallVector<llvm::Type*, 8> elems;
+    uint64_t end = 0;
+    const auto pad_to = [&](uint64_t offset) {
+        elems.push_back(llvm::ArrayType::get(byte, offset - end));
+        end = offset;
+    };
+    const auto members = ctx.ordered_defs_for(struct_ty.def_id);
+    for (hir::HirSize i = 0; i < members.len(); ++i) {
+        const auto maybe_var = ctx.def(members.get(i)).try_as<hir::DefVariable>();
+        llvm::Type* member_ty = maybe_var ? lower_type(cg, maybe_var.value().type_id) : nullptr;
+        if (!member_ty || member_ty->isVoidTy()) {
+            return nullptr;
+        }
+        const uint64_t offset = ctx.offset(offsets.get(i)).raw();
+        if (llvm::alignTo(end, dl.getABITypeAlign(member_ty)) != offset) {
+            pad_to(offset);
+        }
+        lowered.fields.push_back(elems.size());
+        elems.push_back(member_ty);
+        end = offset + dl.getTypeAllocSize(member_ty);
+    }
+    const std::string_view name
+        = struct_ty.anonymous ? "anon" : ctx.symbol(ctx.def(struct_ty.def_id).name);
+    lowered.type = llvm::StructType::create(cg.get_llvm_context(), elems,
+                                            llvm::StringRef{name.data(), name.size()});
+    if (dl.getTypeAllocSize(lowered.type) != layout.width) {
+        pad_to(layout.width);
+        lowered.type->setBody(elems);
+    }
+    return &(structs[struct_ty.def_id.raw()] = std::move(lowered));
 }
 
 llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
@@ -101,7 +150,7 @@ llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_t
         if (!ty || ty->isVoidTy()) {
             return nullptr;
         }
-        param_tys.push_back(ty->isArrayTy() ? llvm::PointerType::getUnqual(cg.get_llvm_context())
+        param_tys.push_back(is_mem_type(ty) ? llvm::PointerType::getUnqual(cg.get_llvm_context())
                                             : ty);
     }
     llvm::Type* ret_ty
@@ -109,7 +158,7 @@ llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_t
     if (!ret_ty) {
         return nullptr;
     }
-    if (ret_ty->isArrayTy()) {
+    if (is_mem_type(ret_ty)) {
         param_tys.insert(param_tys.begin(), llvm::PointerType::getUnqual(cg.get_llvm_context()));
         ret_ty = llvm::Type::getVoidTy(cg.get_llvm_context());
     }

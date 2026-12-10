@@ -37,6 +37,12 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 
 [[nodiscard]] llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid);
 
+[[nodiscard]] const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid);
+
+[[nodiscard]] inline bool is_mem_type(llvm::Type* ty) {
+    return ty->isArrayTy() || (ty->isStructTy() && !llvm::cast<llvm::StructType>(ty)->isLiteral());
+}
+
 [[nodiscard]] llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_types,
                                                 hir::OptId<hir::TypeId> return_type,
                                                 llvm::SmallVectorImpl<llvm::Type*>& param_tys,

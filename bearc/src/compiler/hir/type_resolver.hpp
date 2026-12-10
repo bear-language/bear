@@ -502,6 +502,7 @@ class TypeResolver {
             const auto sid = context.symbol_id(std::to_string(accum)); // fine cuz sso
             mem_vec.push_back(context.register_compt_def(sid, context.type(tid).span, {},
                                                          DefVariable{.type_id = tid}));
+            context.def(mem_vec.back()).member_idx = accum;
             ++accum;
         }
 
@@ -513,6 +514,7 @@ class TypeResolver {
                       .orginal = {},
                       .maybe_generic_args = {},
                       .anonymous = true});
+        context.register_ordered_defs(did, mem_vec);
 
         def_visitor.visit_as_transparent(did);
 

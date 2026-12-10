@@ -1,0 +1,19 @@
+// tests/cg/30.br
+
+struct P {
+    i32 x;
+    i32 y;
+}
+
+compt i32 K = 7;
+
+var answer = 30;
+&var r_lit = &5;
+&i32 r_named = &K;
+&var r_struct = &P{.x = 1, .y = 2};
+&var r_str = &"four";
+
+fn main() -> i32 {
+    var _sa = @static_assert @type_to_str(typeof r_lit) == "&i32";
+    return answer + r_lit + r_named + r_struct.y + r_str.len as i32 - 4;
+}

@@ -3644,7 +3644,11 @@ OptId<ExecId> RuntimeSolver::solve_binary_exec(ExecId lhs_eid, binary_op op, Exe
     }
 
     if (!lhs_ty.holds<TypeBuiltin>() || !rhs_ty.holds<TypeBuiltin>()) {
-        if (bin_op_is_eq_neq(op)
+        const bool runtime_aggregate
+            = (!context.exec(lhs_eid).compt || !context.exec(rhs_eid).compt)
+              && (lhs_ty.holds_any_of<TypeStruct, TypeUnion, TypeVariant, TypeArr>()
+                  || rhs_ty.holds_any_of<TypeStruct, TypeUnion, TypeVariant, TypeArr>());
+        if (bin_op_is_eq_neq(op) && !runtime_aggregate
             && (context.assignable_from_type_to(rhs_tid, lhs_tid)
                 || context.assignable_from_type_to(lhs_tid, rhs_tid))) {
             if (is_always_true_or_always_false_bool_eq_neq()) {

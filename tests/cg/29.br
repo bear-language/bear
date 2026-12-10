@@ -1,0 +1,40 @@
+// tests/cg/29.br
+
+extern C {
+    fn printf(*char s, ...);
+}
+
+struct Guard has Destruct {
+    i32 id;
+    mt mut destruct() {
+        printf("drop %d\n", self.id);
+    }
+}
+
+struct Pair {
+    Guard a;
+    i32 n;
+    Guard b;
+}
+
+fn make(i32 id) -> Guard => Guard{.id = id}
+
+fn take(Guard r) {
+    printf("take %d\n", r.id);
+}
+
+fn main() {
+    Guard one = make(1);
+    {
+        Pair _p = Pair{.a = make(2), .n = 0, .b = make(3)};
+    }
+    mut Guard re = make(4);
+    re = make(5);
+    take(re);
+    re = make(6);
+    for (mut i32 i = 0; i < 2; i++) {
+        Guard _inner = make(10 + i);
+    }
+    i32 _x = make(7).id;
+    printf("end %d\n", one.id);
+}
