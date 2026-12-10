@@ -25,16 +25,45 @@ mod std {
         }
     }
 
+    hid compt usize LINE_BUF_LEN = 1024;
+
+    hid compt fn is_c_str<T>() -> bool => @same_type(T, CStr) || @same_type(T, *char mut)
+
+    hid compt fn is_printable<T>() -> bool => @same_type(T, str) || is_c_str::<T>()
+
+    hid fn write_line(i32 fd, *char buf, usize len) {
+        *char nl = ^"\n"[0];
+        if len >= LINE_BUF_LEN {
+            write_all(fd, buf, len);
+            write_all(fd, nl, 1);
+            return;
+        }
+        [LINE_BUF_LEN]char mut line;
+        memcpy(^mut line[0] as *mut void, buf as *void, len);
+        line[len] = '\n';
+        write_all(fd, ^line[0], len + 1);
+    }
+
     fn print<T>(T val) {
-        compt var _ = @err(!(@same_type(T, str) || @same_type(T, CStr)),
-                           "`" + @type_to_str(decay T) + "` is not printable");
+        compt var _ = @err(!is_printable::<T>(), "`" + @type_to_str(decay T) + "` is not printable");
         if compt @same_type(T, str) {
             if val.len != 0 {
                 write_all(1, ^val[0], val.len);
             }
         } else {
-            if compt @same_type(T, CStr) {
+            if compt is_c_str::<T>() {
                 write_all(1, val, strlen(val));
+            }
+        }
+    }
+
+    fn println<T>(T val) {
+        compt var _ = @err(!is_printable::<T>(), "`" + @type_to_str(decay T) + "` is not printable");
+        if compt @same_type(T, str) {
+            write_line(1, ^val[0] if val.len != 0 else ^"\n"[0], val.len);
+        } else {
+            if compt is_c_str::<T>() {
+                write_line(1, val, strlen(val));
             }
         }
     }
