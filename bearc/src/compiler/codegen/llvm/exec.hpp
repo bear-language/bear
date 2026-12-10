@@ -19,6 +19,8 @@ void lower_exported_globals(CodeGen& cg);
 
 void lower_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
 
+void lower_entry_wrapper(CodeGen& cg, hir::DefId main_did);
+
 } // namespace codegen
 
 #endif

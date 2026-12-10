@@ -96,6 +96,9 @@ void CodeGen::lower_functions() {
         }
         lower_function(*this, did, is_entry_main(did));
     }
+    if (maybe_main.has_value() && !lowering_failed) {
+        lower_entry_wrapper(*this, maybe_main.as_id());
+    }
 }
 
 void CodeGen::report_unsupported(hir::ExecId eid, std::string_view what) {

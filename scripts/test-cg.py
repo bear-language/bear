@@ -62,6 +62,8 @@ TESTS = [
     (["cg/23.br", "-g"], 0),
     (["cg/24.br", "-g"], PANIC, ("index out of bounds: the len is 3 but the index is 3", "cg/24.br:3:36")),
     (["cg/25.br", "-g"], PANIC, ("slice range 2...=4 is invalid for len 4", "cg/25.br:3:44")),
+    (["cg/27.br", "--", "foo", "bar baz"], 3, "foo\nbar baz\n"),
+    (["cg/27.br", "--", *map(str, range(299))], 300 & 0xFF),
     (["cg/26.br", "-g"], PANIC, ("index out of bounds: the len is 2 but the index is 5", "cg/26.br:12:12")),
 ]
 
@@ -86,6 +88,9 @@ def step(cmd, **kwargs):
 
 def run(index, args, expected, tmp, expected_stdout=None):
     name = " ".join(args)
+    exe_args = []
+    if "--" in args:
+        args, exe_args = args[: args.index("--")], args[args.index("--") + 1 :]
     obj = Path(tmp) / f"{index}.o"
     exe = Path(tmp) / f"{index}"
 
@@ -104,7 +109,7 @@ def run(index, args, expected, tmp, expected_stdout=None):
         if res.returncode != 0:
             return f"{name}: link failed\n{res.stderr}"
 
-    res = step([exe])
+    res = step([exe, *exe_args])
     if res is None:
         return f"{name}: executable timed out"
     if expected == PANIC:
@@ -134,7 +139,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
         cases = [
-            ([*args, *opt], expected, *stdout)
+            ([*opt, *args], expected, *stdout)
             for opt in OPT_LEVELS
             for args, expected, *stdout in TESTS
         ]

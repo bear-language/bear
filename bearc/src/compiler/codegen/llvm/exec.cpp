@@ -23,6 +23,7 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/MDBuilder.h"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -108,12 +109,15 @@ llvm::Value* make_pair(CodeGen& cg, llvm::Value* first, llvm::Value* second) {
                                1);
 }
 
-void emit_null_check(CodeGen& cg, ExecId eid, llvm::Value* ptr) {
-    static constexpr std::string_view msg = "null pointer dereference";
-    Context& ctx = cg.get_hir_context();
+void emit_null_panic(CodeGen& cg, llvm::Value* ptr, std::string_view msg, Span span) {
     cg.emit_panic_if(cg.get_builder().CreateIsNull(ptr), rt_panic::msg,
-                     {cg.get_builder().getInt32(msg.size()), cg.str_global_for(ctx.symbol_id(msg))},
-                     ctx.exec(eid).span);
+                     {cg.get_builder().getInt32(msg.size()),
+                      cg.str_global_for(cg.get_hir_context().symbol_id(msg))},
+                     span);
+}
+
+void emit_null_check(CodeGen& cg, ExecId eid, llvm::Value* ptr) {
+    emit_null_panic(cg, ptr, "null pointer dereference", cg.get_hir_context().exec(eid).span);
 }
 
 llvm::Value* lower_operand(CodeGen& cg, ExecId eid) {
@@ -783,10 +787,11 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         return nullptr;
     }
-    const bool external = is_entry_main || def.pub || fn_def.body.empty();
+    const bool args_main = is_entry_main && fn_def.params.len();
+    const bool external = (is_entry_main && !args_main) || def.pub || fn_def.body.empty();
     auto* fn = llvm::Function::Create(
         fn_ty, external ? llvm::Function::ExternalLinkage : llvm::Function::InternalLinkage,
-        cg.symbol_ref(def.name), cg.get_llvm_mod());
+        args_main ? "bear.main" : cg.symbol_ref(def.name), cg.get_llvm_mod());
     // like clang at -O0, keep every definition out of the optimizer
     if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
         fn->addFnAttr(llvm::Attribute::NoInline);
@@ -1199,6 +1204,70 @@ void lower_exported_globals(CodeGen& cg) {
             std::ignore = global_for(cg, did);
         }
     }
+}
+
+void lower_entry_wrapper(CodeGen& cg, DefId main_did) {
+    static constexpr uint64_t stack_args = 256;
+    Context& ctx = cg.get_hir_context();
+    const auto it = cg.get_functions().find(main_did.raw());
+    if (it == cg.get_functions().end() || ctx.def(main_did).as<DefFunction>().params.is_empty()) {
+        return;
+    }
+    auto& b = cg.get_builder();
+    llvm::Module& mod = cg.get_llvm_mod();
+    llvm::Type* ptr = b.getPtrTy();
+    llvm::IntegerType* usize = cg.usize_type();
+    llvm::StructType* str_ty = cg.fat_ptr_type();
+    auto* fn = llvm::Function::Create(
+        llvm::FunctionType::get(b.getInt32Ty(), {b.getInt32Ty(), ptr}, false),
+        llvm::Function::ExternalLinkage, "main", mod);
+    cg.get_fn_state().reset(fn, true, 0);
+    b.SetCurrentDebugLocation(llvm::DebugLoc{});
+    enter_block(cg, llvm::BasicBlock::Create(cg.get_llvm_context(), "entry", fn));
+
+    llvm::Value* stack_buf = b.CreateAlloca(llvm::ArrayType::get(str_ty, stack_args));
+    llvm::Value* argc = b.CreateZExt(fn->getArg(0), usize);
+    llvm::Value* on_heap = b.CreateICmpUGT(argc, llvm::ConstantInt::get(usize, stack_args));
+    llvm::BasicBlock* entry_bb = b.GetInsertBlock();
+    llvm::BasicBlock* malloc_bb = detached_block(cg, "args.malloc");
+    llvm::BasicBlock* cond_bb = detached_block(cg, "args.cond");
+    llvm::BasicBlock* body_bb = detached_block(cg, "args.body");
+    llvm::BasicBlock* done_bb = detached_block(cg, "args.done");
+    b.CreateCondBr(on_heap, malloc_bb, cond_bb,
+                   llvm::MDBuilder{cg.get_llvm_context()}.createUnlikelyBranchWeights());
+
+    enter_block(cg, malloc_bb);
+    llvm::Value* heap_buf = b.CreateCall(
+        mod.getOrInsertFunction("malloc", ptr, usize),
+        b.CreateMul(argc,
+                    llvm::ConstantInt::get(usize, mod.getDataLayout().getTypeAllocSize(str_ty))));
+    emit_null_panic(cg, heap_buf, "out of memory", ctx.def(main_did).span);
+    llvm::BasicBlock* malloc_end_bb = b.GetInsertBlock();
+    b.CreateBr(cond_bb);
+
+    enter_block(cg, cond_bb);
+    llvm::PHINode* buf = b.CreatePHI(ptr, 3);
+    llvm::PHINode* i = b.CreatePHI(usize, 3);
+    buf->addIncoming(stack_buf, entry_bb);
+    buf->addIncoming(heap_buf, malloc_end_bb);
+    i->addIncoming(llvm::ConstantInt::get(usize, 0), entry_bb);
+    i->addIncoming(llvm::ConstantInt::get(usize, 0), malloc_end_bb);
+    b.CreateCondBr(b.CreateICmpULT(i, argc), body_bb, done_bb);
+
+    enter_block(cg, body_bb);
+    llvm::Value* arg = b.CreateLoad(ptr, b.CreateInBoundsGEP(ptr, fn->getArg(1), i));
+    b.CreateStore(
+        make_pair(cg, arg, b.CreateCall(mod.getOrInsertFunction("strlen", usize, ptr), arg)),
+        b.CreateInBoundsGEP(str_ty, buf, i));
+    buf->addIncoming(buf, body_bb);
+    i->addIncoming(b.CreateNUWAdd(i, llvm::ConstantInt::get(usize, 1)), body_bb);
+    b.CreateBr(cond_bb);
+
+    enter_block(cg, done_bb);
+    llvm::Value* result = b.CreateCall(it->second, make_pair(cg, buf, argc));
+    b.CreateCall(mod.getOrInsertFunction("free", b.getVoidTy(), ptr),
+                 b.CreateSelect(on_heap, buf, llvm::ConstantPointerNull::get(b.getPtrTy())));
+    b.CreateRet(result);
 }
 
 void declare_function(CodeGen& cg, DefId did, bool is_entry_main) {

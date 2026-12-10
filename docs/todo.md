@@ -72,7 +72,8 @@
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
 - [ ] better main 
-    - [ ] resolve empty args vs. `[&]str args` or something similar
+    - [x] resolve empty args vs. `[&]str args` or something similar
+    - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
     - [ ] juicy? or maybe just a bit juicy
 
 - [x] handle debug-build dependent panicking on array/slice out-of-boundss 

@@ -1,0 +1,5 @@
+// tests/hir/b86.br
+
+// main's only allowed parameter is a `[&]str`
+
+fn main([&]i32 args) -> i32 => args[0]; // oops, not a `[&]str`

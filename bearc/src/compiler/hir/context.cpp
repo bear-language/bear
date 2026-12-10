@@ -5241,7 +5241,16 @@ bool Context::ensure_has_main_if_exe_build() {
             const auto& func = main_def.as<DefFunction>();
             DiagLinker dl{*this};
             bool cooked = false;
-            if (func.params.len()) {
+            const auto is_args_param = [this, &func] {
+                const Type& ty = type(try_decay(type_id(func.param_types.get(0))));
+                if (!ty.holds<TypeSlice>()) {
+                    return false;
+                }
+                const Type& inner = type(try_decay(ty.as<TypeSlice>().inner));
+                return inner.holds<TypeBuiltin>()
+                       && inner.as<TypeBuiltin>().type == builtin_type::str;
+            };
+            if (func.params.len() > 1 || (func.params.len() == 1 && !is_args_param())) {
                 Span span = Span::combine(def(func.params.first()).span,
                                           def(func.params.last_elem()).span);
                 dl.link(emplace_diagnostic(name_span_for_def(maybe_main.as_id()),

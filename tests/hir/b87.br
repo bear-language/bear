@@ -1,0 +1,3 @@
+// tests/hir/b87.br
+
+fn main([&]str args, i32 argc) -> i32 => argc + args.len as i32; // oops, too many params

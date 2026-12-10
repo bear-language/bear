@@ -1,0 +1,12 @@
+// tests/cg/27.br
+
+extern C {
+    fn puts(*char s) ~> i32;
+}
+
+fn main([&]str args) -> i32 {
+    for (mut usize i = 1; i < args.len; i++) {
+        puts(args[i]);
+    }
+    return args.len as i32;
+}

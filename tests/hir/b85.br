@@ -1,0 +1,7 @@
+// tests/hir/b85.br
+
+// main may take its cli args as a `[&]str`, deftypes included
+
+deftype Args = [&]str;
+
+fn main(Args args) -> i32 => args.len as i32; // fine

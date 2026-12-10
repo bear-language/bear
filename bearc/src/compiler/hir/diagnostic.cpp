@@ -642,7 +642,7 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
     case diag_code::pass_a_pointer_to_the_first_element_instead:
         return "pass a pointer to the first element instead";
     case diag_code::expected_main_have_no_parameters:
-        return "expected main to have no parameters";
+        return "expected main to have no parameters or a single `[&]str` parameter";
     case diag_code::expected_main_to_return_i32_or_nothing:
         return "expected main to have return type `i32` or nothing";
     case diag_code::nothing:

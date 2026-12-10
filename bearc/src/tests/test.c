@@ -458,6 +458,12 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b82", 23);
     ASSERT_EQ_ERR("hir/b83", 8);
     ASSERT_EQ_ERR("hir/b84", 0);
+    char* args_b85[] = {"bearc", "tests/hir/b85.br", "--check"};
+    ASSERT_EQ_ERR_FROM_ARGS(args_b85, 0);
+    char* args_b86[] = {"bearc", "tests/hir/b86.br", "--check"};
+    ASSERT_EQ_ERR_FROM_ARGS(args_b86, 2);
+    char* args_b87[] = {"bearc", "tests/hir/b87.br", "--check"};
+    ASSERT_EQ_ERR_FROM_ARGS(args_b87, 2);
 
     return TEST_RESULT;
 }
@@ -493,6 +499,7 @@ br_test_result_t test_cg(void) {
     ASSERT_EQ_ERR("cg/24", 0);
     ASSERT_EQ_ERR("cg/25", 0);
     ASSERT_EQ_ERR("cg/26", 0);
+    ASSERT_EQ_ERR("cg/27", 0);
 
     return TEST_RESULT;
 }
