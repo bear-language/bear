@@ -3523,6 +3523,8 @@ OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
         return def_to_non_copyable_cause.at(did);
     }
 
+    def_to_non_copyable_cause.insert(did, DefId{});
+
     DefVisitor def_visitor{*this};
     const DefId resolved_did = def_visitor.visit_and_resolve_if_needed(did);
 
@@ -5394,9 +5396,11 @@ OptId<DefId> Context::drop_glue_for(TypeId tid) {
             const auto maybe_destruct = look_up_local_variable(
                 def(struct_did).as<DefStruct>().scope, symbol_id<"destruct">());
             if (maybe_destruct) {
-                execs.push_back(call(
-                    try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_destruct.as_id())),
-                    self_var()));
+                const DefId destruct_did
+                    = try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_destruct.as_id()));
+                if (def(destruct_did).holds<DefFunction>()) {
+                    execs.push_back(call(destruct_did, self_var()));
+                }
             }
         }
         drop_members(def(struct_did).as<DefStruct>().ordered_members, execs);
