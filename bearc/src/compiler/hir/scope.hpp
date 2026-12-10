@@ -22,17 +22,23 @@ namespace hir {
 
 class None {};
 
-using MoveResultValue = std::variant<ExecId, ExecIdSliceId, None>;
+class Reinit {};
+
+using MoveResultValue = std::variant<ExecId, ExecIdSliceId, None, Reinit>;
 
 struct MoveResult : NodeWithVariantValue<MoveResult> {
     MoveResultValue value;
     [[nodiscard]] constexpr MoveResult(ExecId eid) : value{eid} {}
     [[nodiscard]] constexpr MoveResult(ExecIdSliceId esid) : value{esid} {}
     [[nodiscard]] constexpr MoveResult(None none) : value{none} {}
+    [[nodiscard]] constexpr MoveResult(Reinit reinit) : value{reinit} {}
     [[nodiscard]] constexpr MoveResult() : value{None{}} {}
-    constexpr explicit operator bool() const { return !this->holds<None>(); }
-    [[nodiscard]] constexpr bool has_value() const { return !this->holds<None>(); }
-    [[nodiscard]] constexpr bool empty() const { return this->holds<None>(); }
+    constexpr explicit operator bool() const { return has_value(); }
+    [[nodiscard]] constexpr bool has_value() const {
+        return this->holds<ExecId>() || this->holds<ExecIdSliceId>();
+    }
+    [[nodiscard]] constexpr bool empty() const { return !has_value(); }
+    [[nodiscard]] constexpr bool is_reinit() const { return this->holds<Reinit>(); }
 };
 
 class MoveMap {
@@ -41,6 +47,9 @@ class MoveMap {
     OptId<MoveMapId> parent;
 
     static constexpr size_t DEFAULT_CAP = 0x4;
+    static MoveResult as_result(OptTombId<ExecId> eid) {
+        return eid.is_tomb() ? MoveResult{Reinit{}} : MoveResult{eid.as_id()};
+    }
 
   public:
     using id_type = MoveMapId;
@@ -48,13 +57,29 @@ class MoveMap {
         : defs_to_execs{arena, DEFAULT_CAP}, defs_to_exec_slices{arena, DEFAULT_CAP},
           parent{parent} {}
     /// inserts a move for a given def to be moved at a given exec
-    void insert(DefId did, ExecId eid) { defs_to_execs.insert(did, eid); }
-    void insert(DefId did, ExecIdSliceId esid) { defs_to_exec_slices.insert(did, esid); }
+    void insert(DefId did, ExecId eid) {
+        defs_to_exec_slices.remove(did);
+        defs_to_execs.insert(did, eid);
+    }
+    void insert(DefId did, ExecIdSliceId esid) {
+        defs_to_execs.remove(did);
+        defs_to_exec_slices.insert(did, esid);
+    }
+    void reinit(DefId did) { insert(did, ExecId{HIR_ID_TOMB}); }
+    void insert(DefId did, MoveResult res) {
+        if (res.is_reinit()) {
+            reinit(did);
+        } else if (res.holds<ExecId>()) {
+            insert(did, res.as<ExecId>());
+        } else if (res.holds<ExecIdSliceId>()) {
+            insert(did, res.as<ExecIdSliceId>());
+        }
+    }
     /// check for a move in the current lexical scope for the given def
     [[nodiscard]] MoveResult local_move_for(DefId did) const {
-        const auto maybe_eid = defs_to_execs.at(did);
-        if (maybe_eid) {
-            return maybe_eid.as_id();
+        const OptTombId<ExecId> maybe_eid = defs_to_execs.at(did);
+        if (maybe_eid || maybe_eid.is_tomb()) {
+            return as_result(maybe_eid);
         }
         const auto maybe_s = defs_to_exec_slices.at(did);
         if (maybe_s) {
@@ -64,7 +89,7 @@ class MoveMap {
     }
     template <class F> void for_each_local_move(F&& f) const {
         for (const auto entry : defs_to_execs) {
-            f(entry.key(), MoveResult{entry.val()});
+            f(entry.key(), as_result(OptId{entry.val()}));
         }
         for (const auto entry : defs_to_exec_slices) {
             f(entry.key(), MoveResult{entry.val()});

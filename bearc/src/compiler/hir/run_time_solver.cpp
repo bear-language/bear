@@ -33,43 +33,6 @@ struct MoveExit {
     OptId<ExecId> body;
 };
 
-static void write_back_moves(Context& context, MoveMapId parent,
-                             llvm::ArrayRef<MoveExit> children) {
-    llvm::SmallVector<std::pair<DefId, llvm::SmallVector<ExecId>>> moves{};
-    for (const MoveExit child : children) {
-        if (child.body.has_value() && definitely_diverges(context, child.body.as_id())) {
-            continue;
-        }
-        context.move_map(child.map).for_each_local_move([&](DefId did, MoveResult res) {
-            auto* it = std::ranges::find(moves, did, &decltype(moves)::value_type::first);
-            if (it == moves.end()) {
-                it = &moves.emplace_back(did, llvm::SmallVector<ExecId>{});
-            }
-            const auto push_unique = [&it](ExecId eid) {
-                if (std::ranges::find(it->second, eid) == it->second.end()) {
-                    it->second.push_back(eid);
-                }
-            };
-            if (res.holds<ExecId>()) {
-                push_unique(res.as<ExecId>());
-                return;
-            }
-            const IdSlice<ExecId> slice = context.exec_id_slice(res.as<ExecIdSliceId>());
-            for (auto eidx : slice) {
-                push_unique(context.exec_id(eidx));
-            }
-        });
-    }
-    for (const auto& [did, eids] : moves) {
-        if (eids.size() == 1) {
-            context.move_map(parent).insert(did, eids.front());
-        } else {
-            const auto esid = context.emplace_exec_id_slice(context.freeze_id_vec(eids));
-            context.move_map(parent).insert(did, esid);
-        }
-    }
-}
-
 template <class F> static void for_each_move_eid(const Context& context, MoveResult res, F&& f) {
     if (res.holds<ExecId>()) {
         f(res.as<ExecId>());
@@ -82,16 +45,58 @@ template <class F> static void for_each_move_eid(const Context& context, MoveRes
     }
 }
 
+static void write_back_moves(Context& context, MoveMapId parent, llvm::ArrayRef<MoveExit> children,
+                             bool has_unchanged_path = false) {
+    struct Merge {
+        DefId did;
+        llvm::SmallVector<ExecId> eids;
+        HirSize reinits;
+    };
+    llvm::SmallVector<Merge> merges{};
+    HirSize reaching = has_unchanged_path;
+    for (const MoveExit child : children) {
+        if (child.body.has_value() && definitely_diverges(context, child.body.as_id())) {
+            continue;
+        }
+        ++reaching;
+        context.move_map(child.map).for_each_local_move([&](DefId did, MoveResult res) {
+            auto* it = std::ranges::find(merges, did, &Merge::did);
+            if (it == merges.end()) {
+                it = &merges.emplace_back(did, llvm::SmallVector<ExecId>{}, 0);
+            }
+            it->reinits += res.is_reinit();
+            for_each_move_eid(context, res, [&it](ExecId eid) {
+                if (std::ranges::find(it->eids, eid) == it->eids.end()) {
+                    it->eids.push_back(eid);
+                }
+            });
+        });
+    }
+    for (const auto& [did, eids, reinits] : merges) {
+        if (eids.size() == 1) {
+            context.move_map(parent).insert(did, eids.front());
+        } else if (!eids.empty()) {
+            const auto esid = context.emplace_exec_id_slice(context.freeze_id_vec(eids));
+            context.move_map(parent).insert(did, esid);
+        } else if (reinits == reaching) {
+            context.move_map(parent).reinit(did);
+        }
+    }
+}
+
 static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId until) {
-    llvm::SmallVector<MoveExit> chain{};
+    const MoveMapId snapshot = context.make_persistent_move_map(until);
     OptId<MoveMapId> curr = from;
     while (curr.has_value() && curr.as_id() != until) {
-        chain.push_back(MoveExit{.map = curr.as_id(), .body = {}});
+        context.move_map(curr.as_id()).for_each_local_move([&](DefId did, MoveResult res) {
+            MoveMap& snap = context.move_map(snapshot);
+            if (snap.local_move_for(did).holds<None>()) {
+                snap.insert(did, res);
+            }
+        });
         curr = context.move_map(curr.as_id()).parent_map();
     }
     assert(curr.has_value());
-    const MoveMapId snapshot = context.make_persistent_move_map(until);
-    write_back_moves(context, snapshot, chain);
     return snapshot;
 }
 
@@ -941,9 +946,15 @@ OptId<ExecId> RuntimeSolver::handle_block(FileId fid, LexicalCtx lctx, InProgres
 OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                               const ast_stmt_t* stmt) {
     assert(stmt->type == AST_STMT_EXPR);
-    const auto maybe_eid = solve_expr(fid, lctx, stmt->stmt.stmt_expr.expr);
+    auto maybe_eid = handle_any_typed_expr(fid, lctx, stmt->stmt.stmt_expr.expr);
     if (maybe_eid.empty()) {
         return {};
+    }
+    if (!context.exec(maybe_eid.as_id()).holds<ExecAssignment>()) {
+        maybe_eid = consume(lctx, maybe_eid.as_id());
+        if (maybe_eid.empty()) {
+            return {};
+        }
     }
     DiagLinker dl{context};
     // guard unused expr result
@@ -1104,12 +1115,8 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
                                              const ast_expr_t* update_expr,
                                              const ast_stmt_t* body_stmt, LoopPrelude prelude,
                                              bool cond_reruns_in_lctx_map) {
-    OptId<MoveMapId> maybe_cond_moves{};
-    if (cond_reruns_in_lctx_map) {
-        maybe_cond_moves = context.make_persistent_move_map();
-        write_back_moves(context, maybe_cond_moves.as_id(),
-                         {MoveExit{.map = lctx.map, .body = {}}});
-    }
+    const MoveMapId iter_base
+        = cond_reruns_in_lctx_map ? context.move_map(lctx.map).parent_map().as_id() : lctx.map;
     const bool outer_inside_loop_header = inside_loop_header;
     const bool outer_inside_compt_for = inside_compt_for;
 
@@ -1124,7 +1131,7 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
     llvm::SmallVector<MoveMapId> loop_back_edge_maps{};
     current_loop_block_eid = loop_eid;
     current_loop_has_break = false;
-    current_loop_base_map = lctx.map;
+    current_loop_base_map = iter_base;
     current_loop_exit_maps = &loop_exit_maps;
     current_loop_back_edge_maps = &loop_back_edge_maps;
     inside_loop_header = false;
@@ -1162,22 +1169,22 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
     }
     inside_loop_header = outer_inside_loop_header;
 
-    llvm::SmallVector<MoveExit> loop_exits{MoveExit{.map = body_lctx.map, .body = maybe_body_eid},
-                                           MoveExit{.map = update_map, .body = {}}};
+    const MoveExit iter_exit{.map = snapshot_moves(context, update_map, iter_base),
+                             .body = maybe_body_eid};
+    const bool cond_can_fail
+        = maybe_cond_eid.empty() || try_compt_bool(maybe_cond_eid.as_id()) != std::optional{true};
+    llvm::SmallVector<MoveExit> loop_exits{};
+    if (cond_can_fail) {
+        loop_exits.push_back(iter_exit);
+    }
     for (const MoveMapId exit_map : loop_exit_maps) {
         loop_exits.push_back(MoveExit{.map = exit_map, .body = {}});
     }
-    write_back_moves(context, lctx.map, loop_exits);
+    write_back_moves(context, lctx.map, loop_exits, cond_can_fail);
 
-    llvm::SmallVector<MoveExit> back_edges{MoveExit{.map = body_lctx.map, .body = maybe_body_eid},
-                                           MoveExit{.map = update_map, .body = {}}};
+    llvm::SmallVector<MoveExit> back_edges{iter_exit};
     for (const MoveMapId back_edge_map : loop_back_edge_maps) {
         back_edges.push_back(MoveExit{.map = back_edge_map, .body = {}});
-    }
-    if (maybe_cond_moves.has_value()) {
-        back_edges.push_back(
-            MoveExit{.map = maybe_cond_moves.as_id(),
-                     .body = loop_back_edge_maps.empty() ? maybe_body_eid : OptId<ExecId>{}});
     }
     const MoveMapId back_edge_moves = context.make_persistent_move_map(lctx.map);
     write_back_moves(context, back_edge_moves, back_edges);
@@ -1416,7 +1423,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
                           MoveExit{.map = else_lctx.map, .body = maybe_else_eid}});
     } else {
         write_back_moves(context, lctx.map,
-                         {MoveExit{.map = then_lctx.map, .body = maybe_then_eid}});
+                         {MoveExit{.map = then_lctx.map, .body = maybe_then_eid}}, true);
     }
 
     if (cooked) {
@@ -2517,6 +2524,10 @@ OptId<ExecId> RuntimeSolver::handle_assign(FileId fid, LexicalCtx lctx, const as
                                     Span{context, fid, expr});
     }
 
+    if (const auto var = context.exec(maybe_lhs_eid.as_id()).try_as<ExecVariable>();
+        plain_assign && var.has_value() && context.moved(lctx.map, var.value().def_id)) {
+        context.move_map(lctx.map).reinit(var.value().def_id);
+    }
     return context.emplace_exec(
         ExecAssignment{.lhs = maybe_lhs_eid.as_id(), .rhs = maybe_rhs_eid.as_id()},
         Span{context, fid, expr});

@@ -32,11 +32,12 @@
             - [x] after child(ren) are made, iterate through the union of moves (across branches if applicable) and mark as moved in current, pointing to moves
             - [x] skip diverging children in `write_back_moves`, `break`/`continue`/`yield` snapshot their path's moves to where they land
             - [ ] actually record moves
-                - [ ] allow re-initialization: `x = foo()` where `x` is previously moved clears the `MoveMap` entry (consider a tombstone value)
+                - [x] allow re-initialization: `x = foo()` where `x` is previously moved clears the `MoveMap` entry (consider a tombstone value)
                     - [x] lhs of plain `=` isn't checked for use-after-move
-                    - [ ] tombstone has to stop lookup into parent maps
-                    - [ ] merges: only live if every path reaching the join reinits (incl. implicit else / zero-iteration loops)
-                    - [ ] snapshots: inner map wins over outer instead of a union
+                    - [x] tombstone has to stop lookup into parent maps
+                    - [x] merges: only live if every path reaching the join reinits (incl. implicit else / zero-iteration loops)
+                    - [x] snapshots: inner map wins over outer instead of a union
+                    - [x] discarded assignment statements don't consume (move) their lhs
                 - [ ] `x = foo()` where `x` is unmoved must destruct old value first (drop glue call before the store)
                 - [x] ban partial moves of structs / variants / unions / arrays
                 - [x] `match`/`is` on a `Destruct` scrutinee moves it: yes except for refs

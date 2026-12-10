@@ -1,0 +1,129 @@
+// tests/hir/b88.br
+
+// testing re-initialization of moved values
+
+mod hir_b88;
+
+struct Res has Destruct {
+    i32 handle;
+    mt mut destruct() {
+        &var _ = &self;
+        return;
+    }
+}
+
+fn take(Res _r) { return; }
+fn pass(Res r) -> Res => r
+fn make() -> Res => Res{.handle = 1}
+
+fn main() {
+    reinit_then_use(make());
+    reinit_from_self(make());
+    reinit_both_branches(make(), true);
+    reinit_after_move_both_branches(make(), true);
+    reinit_skips_diverging_branch(make(), true);
+    reinit_on_back_edge(make(), true);
+    reinit_before_only_break(make(), true);
+    reinit_inner_snapshot_wins(make(), true, false);
+    reinit_before_continue(make(), true, false);
+    reinit_in_every_yield(make(), 1);
+}
+
+fn reinit_then_use(mut Res r) {
+    take(r);
+    r = make();
+    take(r);
+}
+
+fn reinit_from_self(mut Res r) {
+    r = pass(r);
+    take(r);
+}
+
+fn reinit_both_branches(mut Res r, bool c) {
+    if c {
+        take(r);
+        r = make();
+    } else {
+        take(r);
+        r = make();
+    }
+    take(r);
+}
+
+fn reinit_after_move_both_branches(mut Res r, bool c) {
+    take(r);
+    if c {
+        r = make();
+    } else {
+        r = make();
+    }
+    take(r);
+}
+
+fn reinit_skips_diverging_branch(mut Res r, bool c) {
+    take(r);
+    if c {
+        return;
+    } else {
+        r = make();
+    }
+    take(r);
+}
+
+fn reinit_on_back_edge(mut Res r, bool c) {
+    while c {
+        take(r);
+        r = make();
+    }
+    take(r);
+}
+
+fn reinit_before_only_break(mut Res r, bool c) {
+    take(r);
+    while true {
+        if c {
+            r = make();
+            break;
+        }
+    }
+    take(r);
+}
+
+fn reinit_inner_snapshot_wins(mut Res r, bool c, bool d) {
+    while c {
+        take(r);
+        if d {
+            r = make();
+            break;
+        }
+        r = make();
+    }
+    take(r);
+}
+
+fn reinit_before_continue(mut Res r, bool c, bool d) {
+    while c {
+        take(r);
+        r = make();
+        if d {
+            continue;
+        }
+    }
+    take(r);
+}
+
+fn reinit_in_every_yield(mut Res r, i32 n) {
+    take(r);
+    i32 _0 = match (n) {
+        0 => {
+            r = make();
+            yield 1;
+        },
+        else => {
+            r = make();
+            yield 2;
+        },
+    };
+    take(r);
+}

@@ -27,6 +27,9 @@ namespace hir {
 
 [[nodiscard]] MoveResult MoveMap::move_for(const Context& ctx, DefId did) const {
     const auto res = local_move_for(did);
+    if (res.is_reinit()) {
+        return {};
+    }
     if (res) {
         return res;
     }

@@ -464,6 +464,8 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR_FROM_ARGS(args_b86, 2);
     char* args_b87[] = {"bearc", "tests/hir/b87.br", "--check"};
     ASSERT_EQ_ERR_FROM_ARGS(args_b87, 2);
+    ASSERT_EQ_ERR("hir/b88", 0);
+    ASSERT_EQ_ERR("hir/b89", 19);
 
     return TEST_RESULT;
 }

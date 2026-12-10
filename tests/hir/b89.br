@@ -1,0 +1,94 @@
+// tests/hir/b89.br
+
+// testing re-initialization of moved values that doesn't reach every use
+
+mod hir_b89;
+
+struct Res has Destruct {
+    i32 handle;
+    mt mut destruct() {
+        &var _ = &self;
+        return;
+    }
+}
+
+fn take(Res _r) { return; }
+fn make() -> Res => Res{.handle = 1}
+
+fn main() {
+    oops_reinit_without_else(make(), true);
+    oops_reinit_one_branch(make(), true);
+    oops_reinit_in_loop_body(make(), true);
+    oops_reinit_some_back_edges(make(), true, false);
+    oops_break_before_reinit(make(), true);
+    oops_continue_before_reinit(make(), true, false);
+    oops_reinit_in_one_yield(make(), 1);
+}
+
+fn oops_reinit_without_else(mut Res r, bool c) {
+    take(r);
+    if c {
+        r = make();
+    }
+    take(r); // oops, the implicit else doesn't reinit
+}
+
+fn oops_reinit_one_branch(mut Res r, bool c) {
+    take(r);
+    if c {
+        r = make();
+    } else {
+        take(make());
+    }
+    take(r); // oops
+}
+
+fn oops_reinit_in_loop_body(mut Res r, bool c) {
+    take(r);
+    while c {
+        r = make();
+    }
+    take(r); // oops, the body may never run
+}
+
+fn oops_reinit_some_back_edges(mut Res r, bool c, bool d) {
+    while c {
+        take(r); // oops, not reinit when !d
+        if d {
+            r = make();
+        }
+    }
+}
+
+fn oops_break_before_reinit(mut Res r, bool c) {
+    while true {
+        take(r);
+        if c {
+            break;
+        }
+        r = make();
+    }
+    take(r); // oops, the break path left it moved
+}
+
+fn oops_continue_before_reinit(mut Res r, bool c, bool d) {
+    while c {
+        take(r); // oops, the continue path reaches the next iteration moved
+        if d {
+            continue;
+        }
+        r = make();
+    }
+}
+
+fn oops_reinit_in_one_yield(mut Res r, i32 n) {
+    take(r);
+    i32 _0 = match (n) {
+        0 => {
+            r = make();
+            yield 1;
+        },
+        else => 2,
+    };
+    take(r); // oops
+}
