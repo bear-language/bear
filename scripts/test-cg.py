@@ -23,6 +23,7 @@ OPT_LEVELS = ([], ["-O1"], ["-O2"], ["-O3"])
 
 TRAP = "trap"
 TRAP_SIGNALS = (signal.SIGILL, signal.SIGTRAP)
+PANIC = "panic"
 
 TESTS = [
     (["cg/00.br"], 0),
@@ -56,7 +57,12 @@ TESTS = [
     (["cg/10.br", "-g"], 255),
     (["cg/13.br", "-g"], 223),
     (["cg/14.br", "-g"], 0),
-    (["cg/15.br", "-g"], TRAP),
+    (["cg/15.br", "-g"], PANIC, ("null pointer dereference", "cg/15.br:3:27")),
+    (["cg/23.br"], 0),
+    (["cg/23.br", "-g"], 0),
+    (["cg/24.br", "-g"], PANIC, ("index out of bounds: the len is 3 but the index is 3", "cg/24.br:3:36")),
+    (["cg/25.br", "-g"], PANIC, ("slice range 2...=4 is invalid for len 4", "cg/25.br:3:44")),
+    (["cg/26.br", "-g"], PANIC, ("index out of bounds: the len is 2 but the index is 5", "cg/26.br:12:12")),
 ]
 
 
@@ -101,6 +107,15 @@ def run(index, args, expected, tmp, expected_stdout=None):
     res = step([exe])
     if res is None:
         return f"{name}: executable timed out"
+    if expected == PANIC:
+        msg, loc = expected_stdout
+        if (
+            -res.returncode == signal.SIGABRT
+            and res.stderr.startswith(f"panic: {msg}\n  --> /")
+            and res.stderr.endswith(f"/tests/{loc}\n")
+        ):
+            return None
+        return f"{name}: expected a panic w/ {expected_stdout!r}, got {res.returncode}: {res.stderr!r}"
     if expected == TRAP:
         if -res.returncode in TRAP_SIGNALS:
             return None

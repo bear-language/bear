@@ -2825,6 +2825,18 @@ bool Context::report_invalid_return_type(TypeId return_tid, bool is_compt) {
     return false;
 }
 
+void Context::report_if_c_abi_array(DefId fn_did, TypeId tid) {
+    if (def(fn_did).abi != abi_lang::c || !type(try_decay(tid)).holds<TypeArr>()) {
+        return;
+    }
+    DiagLinker dl{*this};
+    dl.link(emplace_diagnostic(
+        type(tid).span, diag_code::c_abi_functions_cannot_pass_arrays_by_value, diag_type::error));
+    dl.link(emplace_diagnostic(type(tid).span,
+                               diag_code::pass_a_pointer_to_the_first_element_instead,
+                               diag_type::help, DiagnosticInfoNoPreview{}));
+}
+
 DiagRange Context::report_invalid_contract(DefId did, IdSlice<SymbolId> contract_sid,
                                            Span contract_mention_span) {
     DiagLinker dl{*this};

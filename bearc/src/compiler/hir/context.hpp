@@ -684,6 +684,7 @@ class Context {
 
     // returns true on an invalid return type
     bool report_invalid_return_type(TypeId return_tid, bool is_compt);
+    void report_if_c_abi_array(DefId fn_did, TypeId tid);
 
     DiagRange report_invalid_contract(DefId did, IdSlice<SymbolId> contract_sid,
                                       Span contract_mention_span);

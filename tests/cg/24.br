@@ -1,0 +1,8 @@
+// tests/cg/24.br
+
+fn at([3]i32 a, usize i) -> i32 => a[i];
+
+fn main() -> i32 {
+    var a = [1, 2, 3];
+    return at(a, 1) + at(a, 3);
+}

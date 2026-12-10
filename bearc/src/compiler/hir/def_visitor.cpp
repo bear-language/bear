@@ -432,6 +432,7 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         if (return_tid.has_value() && !parent_is_contract(def)) {
             context.report_invalid_return_type(return_tid.as_id(), !func_is_runtime);
+            context.report_if_c_abi_array(did, return_tid.as_id());
         }
 
         if (parent_is_contract(def)) {
@@ -580,6 +581,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                   : std::nullopt;
         if (return_tid.has_value()) {
             context.report_invalid_return_type(return_tid.as_id(), !func_is_runtime);
+            context.report_if_c_abi_array(did, return_tid.as_id());
         }
 
         const HirSize posterior_diag_count = context.diagnostic_count();
@@ -863,6 +865,8 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
             return freeze_params(true); // poisoned
         }
         vec.push_back(maybe_param.as_id());
+        context.report_if_c_abi_array(func_def,
+                                      context.def(maybe_param.as_id()).as<DefVariable>().type_id);
     }
 
     return freeze_params(false); // not poisoned

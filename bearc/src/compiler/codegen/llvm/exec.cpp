@@ -34,11 +34,6 @@ using namespace hir;
 
 namespace {
 
-struct Place {
-    llvm::Value* addr;
-    llvm::Type* type;
-};
-
 struct WriteResult {
     Place place;
     llvm::Value* value;
@@ -77,6 +72,48 @@ std::optional<builtin_type> exec_builtin(CodeGen& cg, ExecId eid) {
         return {};
     }
     return builtin_of(cg, maybe_tid.as_id());
+}
+
+llvm::ArrayType* array_type_of(CodeGen& cg, ExecId eid) {
+    const auto maybe_tid = cg.get_hir_context().infer_type_from_exec(eid);
+    return maybe_tid.has_value()
+               ? llvm::dyn_cast_or_null<llvm::ArrayType>(lower_type(cg, maybe_tid.as_id()))
+               : nullptr;
+}
+
+void store_value(CodeGen& cg, llvm::Value* value, Place place) {
+    if (!place.type->isArrayTy()) {
+        cg.get_builder().CreateStore(value, place.addr);
+        return;
+    }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    const llvm::Align align = dl.getABITypeAlign(place.type);
+    cg.get_builder().CreateMemCpy(place.addr, align, value, align, dl.getTypeAllocSize(place.type));
+}
+
+llvm::AllocaInst* materialize(CodeGen& cg, llvm::Value* value, llvm::Type* ty) {
+    llvm::BasicBlock& entry = cg.get_fn_state().fn->getEntryBlock();
+    llvm::AllocaInst* slot
+        = llvm::IRBuilder<>{&entry, entry.getFirstInsertionPt()}.CreateAlloca(ty);
+    if (value) {
+        store_value(cg, value, Place{.addr = slot, .type = ty});
+    }
+    return slot;
+}
+
+llvm::Value* make_pair(CodeGen& cg, llvm::Value* first, llvm::Value* second) {
+    auto& b = cg.get_builder();
+    auto* ty = llvm::StructType::get(cg.get_llvm_context(), {first->getType(), second->getType()});
+    return b.CreateInsertValue(b.CreateInsertValue(llvm::PoisonValue::get(ty), first, 0), second,
+                               1);
+}
+
+void emit_null_check(CodeGen& cg, ExecId eid, llvm::Value* ptr) {
+    static constexpr std::string_view msg = "null pointer dereference";
+    Context& ctx = cg.get_hir_context();
+    cg.emit_panic_if(cg.get_builder().CreateIsNull(ptr), rt_panic::msg,
+                     {cg.get_builder().getInt32(msg.size()), cg.str_global_for(ctx.symbol_id(msg))},
+                     ctx.exec(eid).span);
 }
 
 llvm::Value* lower_operand(CodeGen& cg, ExecId eid) {
@@ -298,8 +335,9 @@ std::optional<WriteResult> lower_assignment(CodeGen& cg, const ExecAssignment& a
     if (!place.has_value()) {
         return {};
     }
-    cg.get_builder().CreateStore(rhs, place->addr);
-    return WriteResult{.place = place.value(), .value = rhs};
+    store_value(cg, rhs, place.value());
+    return WriteResult{.place = place.value(),
+                       .value = place->type->isArrayTy() ? place->addr : rhs};
 }
 
 std::optional<WriteResult> lower_compound_assignment(CodeGen& cg, ExecId eid,
@@ -327,17 +365,15 @@ std::optional<WriteResult> lower_compound_assignment(CodeGen& cg, ExecId eid,
     return WriteResult{.place = place.value(), .value = compound.yield_old ? old_value : new_value};
 }
 
+llvm::Constant* lower_constant(CodeGen& cg, ExecId eid);
+
 llvm::GlobalVariable* const_global_for(CodeGen& cg, ExecId value_eid, llvm::StringRef name) {
     ConstGlobalMap& globals = cg.get_const_globals();
     if (const auto it = globals.find(value_eid.raw()); it != globals.end()) {
         return it->second;
     }
-    llvm::Value* value = lower_operand(cg, value_eid);
-    auto* constant = llvm::dyn_cast_or_null<llvm::Constant>(value);
+    llvm::Constant* constant = lower_constant(cg, value_eid);
     if (!constant) {
-        if (value) {
-            cg.report_unsupported(value_eid, "addresses of non-constant compile-time values");
-        }
         return nullptr;
     }
     auto* global = new llvm::GlobalVariable(cg.get_llvm_mod(), constant->getType(), true,
@@ -347,14 +383,6 @@ llvm::GlobalVariable* const_global_for(CodeGen& cg, ExecId value_eid, llvm::Stri
     }
     globals[value_eid.raw()] = global;
     return global;
-}
-
-llvm::Value* materialize(CodeGen& cg, llvm::Value* value) {
-    llvm::BasicBlock& entry = cg.get_fn_state().fn->getEntryBlock();
-    llvm::IRBuilder<> entry_builder{&entry, entry.getFirstInsertionPt()};
-    llvm::AllocaInst* slot = entry_builder.CreateAlloca(value->getType());
-    cg.get_builder().CreateStore(value, slot);
-    return slot;
 }
 
 OptId<ExecId> compt_value_of(CodeGen& cg, const ExecVariable& var) {
@@ -383,7 +411,7 @@ std::optional<Place> lower_deref_place(CodeGen& cg, ExecId eid, const ExecDeref&
         return {};
     }
     if (ctx.is_debug_build() && ptr_ty->holds<TypePtr>()) {
-        cg.emit_trap_if(cg.get_builder().CreateIsNull(addr));
+        emit_null_check(cg, eid, addr);
     }
     return Place{.addr = addr, .type = pointee_ty};
 }
@@ -400,6 +428,48 @@ bool has_static_storage(CodeGen& cg, DefId did) {
         return true;
     }
     return def.top_level && (def.parent.empty() || ctx.def(def.parent.as_id()).holds<DefModule>());
+}
+
+std::optional<Place> lower_subscript_place(CodeGen& cg, ExecId eid, const ExecSubscript& sub) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    const auto maybe_base_tid = ctx.infer_type_from_exec(sub.base);
+    if (maybe_base_tid.empty()) {
+        cg.report_unsupported(eid, "subscripts of this type");
+        return {};
+    }
+    const Type& base_ty = ctx.type(strip_deftypes(cg, maybe_base_tid.as_id()));
+    const auto maybe_inner = base_ty.try_inner();
+    llvm::Type* elem_ty
+        = maybe_inner.has_value() ? lower_type(cg, maybe_inner.as_id()) : b.getInt8Ty();
+    if (!elem_ty || elem_ty->isVoidTy()) {
+        cg.report_unsupported(eid, "subscripts of this type");
+        return {};
+    }
+    llvm::Value* ptr = lower_operand(cg, sub.base);
+    if (!ptr) {
+        return {};
+    }
+    llvm::Value* idx = lower_operand(cg, sub.index);
+    if (!idx) {
+        return {};
+    }
+    llvm::Value* len = nullptr;
+    if (base_ty.holds<TypeArr>()) {
+        len = llvm::ConstantInt::get(cg.usize_type(), base_ty.as<TypeArr>().canonical_size);
+    } else if (!base_ty.holds<TypePtr>()) {
+        len = b.CreateExtractValue(ptr, 1);
+        ptr = b.CreateExtractValue(ptr, 0);
+    }
+    if (ctx.is_debug_build()) {
+        if (len) {
+            cg.emit_panic_if(b.CreateICmpUGE(idx, len), rt_panic::bounds, {len, idx},
+                             ctx.exec(eid).span);
+        } else {
+            emit_null_check(cg, eid, ptr);
+        }
+    }
+    return Place{.addr = b.CreateInBoundsGEP(elem_ty, ptr, idx), .type = elem_ty};
 }
 
 std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
@@ -427,10 +497,13 @@ std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
                 }
                 return Place{.addr = global, .type = global->getValueType()};
             }
-            return Place{.addr = it->second, .type = it->second->getAllocatedType()};
+            return it->second;
         },
         [&](const ExecMove& t) -> std::optional<Place> { return lower_place(cg, t.exec); },
         [&](const ExecDeref& t) -> std::optional<Place> { return lower_deref_place(cg, eid, t); },
+        [&](const ExecSubscript& t) -> std::optional<Place> {
+            return lower_subscript_place(cg, eid, t);
+        },
         [&](const ExecAssignment& t) -> std::optional<Place> {
             const auto result = lower_assignment(cg, t);
             return result.has_value() ? std::optional{result->place} : std::nullopt;
@@ -509,6 +582,8 @@ llvm::Value* lower_ternary(CodeGen& cg, ExecId eid, const ExecTernaryIf& ternary
         }
         if (result_ty->isVoidTy()) {
             result_ty = nullptr;
+        } else if (result_ty->isArrayTy()) {
+            result_ty = b.getPtrTy();
         }
     }
 
@@ -636,6 +711,12 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
             return nullptr;
         }
     }
+    if (value && cg.get_fn_state().sret) {
+        store_value(cg, value,
+                    Place{.addr = cg.get_fn_state().sret,
+                          .type = array_type_of(cg, ret.return_value.as_id())});
+        value = nullptr;
+    }
     if (!value && cg.get_fn_state().is_entry_main) {
         value = b.getInt32(0);
     }
@@ -650,7 +731,11 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
 
 llvm::Value* load_place(CodeGen& cg, ExecId eid) {
     const auto place = lower_place(cg, eid);
-    return place.has_value() ? cg.get_builder().CreateLoad(place->type, place->addr) : nullptr;
+    if (!place.has_value()) {
+        return nullptr;
+    }
+    return place->type->isArrayTy() ? place->addr
+                                    : cg.get_builder().CreateLoad(place->type, place->addr);
 }
 
 llvm::Value* lower_variable(CodeGen& cg, ExecId eid, const ExecVariable& var) {
@@ -669,7 +754,14 @@ llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut) {
         return const_global_for(cg, inner, {});
     }
     llvm::Value* value = lower_operand(cg, inner);
-    return value ? materialize(cg, value) : nullptr;
+    if (!value) {
+        return nullptr;
+    }
+    llvm::ArrayType* arr_ty = array_type_of(cg, inner);
+    if (arr_ty && !cg.get_hir_context().exec(inner).compt) {
+        return value;
+    }
+    return materialize(cg, value, arr_ty ? arr_ty : value->getType());
 }
 
 llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
@@ -700,6 +792,20 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
         fn->addFnAttr(llvm::Attribute::NoInline);
         fn->addFnAttr(llvm::Attribute::OptimizeNone);
     }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    const unsigned sret = fn_ty->getNumParams() - fn_def.params.len();
+    if (sret) {
+        fn->addParamAttr(0, llvm::Attribute::getWithStructRetType(
+                                cg.get_llvm_context(), lower_type(cg, fn_def.return_type.as_id())));
+        fn->addParamAttr(0, llvm::Attribute::NoAlias);
+    }
+    for (auto i = 0u; i < fn_def.param_types.len(); ++i) {
+        if (llvm::Type* ty = lower_type(cg, ctx.type_id(fn_def.param_types.get(i)));
+            ty->isArrayTy()) {
+            fn->addParamAttr(i + sret, llvm::Attribute::NoAlias);
+            fn->addDereferenceableParamAttr(i + sret, dl.getTypeAllocSize(ty));
+        }
+    }
     cg.get_functions()[did.raw()] = fn;
     return fn;
 }
@@ -729,8 +835,25 @@ llvm::Function* function_for(CodeGen& cg, DefId did) {
     return create_function(cg, did, false);
 }
 
-llvm::Constant* lower_static_init(CodeGen& cg, ExecId eid) {
-    const Exec& exec = cg.get_hir_context().exec(eid);
+llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
+    Context& ctx = cg.get_hir_context();
+    const Exec& exec = ctx.exec(eid);
+    if (exec.holds<ExecListLiteral>()) {
+        llvm::ArrayType* ty = array_type_of(cg, eid);
+        if (!ty) {
+            cg.report_unsupported(eid, "list literals of this type");
+            return nullptr;
+        }
+        llvm::SmallVector<llvm::Constant*, 16> elems;
+        for (const auto eidx : exec.as<ExecListLiteral>().elems) {
+            llvm::Constant* elem = lower_constant(cg, ctx.exec_id(eidx));
+            if (!elem) {
+                return nullptr;
+            }
+            elems.push_back(elem);
+        }
+        return llvm::ConstantArray::get(ty, elems);
+    }
     if (exec.holds<ExecComptConstant>()) {
         return lower_compt_constant(cg, exec.as<ExecComptConstant>());
     }
@@ -745,7 +868,7 @@ llvm::Constant* lower_static_init(CodeGen& cg, ExecId eid) {
         }
         return fn;
     }
-    cg.report_unsupported(eid, "static initializers of this kind");
+    cg.report_unsupported(eid, "constants of this kind");
     return nullptr;
 }
 
@@ -784,7 +907,7 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         cg.report_unsupported_def(did, "statics without a constant initializer");
         return nullptr;
     }
-    llvm::Constant* init = lower_static_init(cg, var.compt_value.as_id());
+    llvm::Constant* init = lower_constant(cg, var.compt_value.as_id());
     if (!init) {
         return nullptr;
     }
@@ -855,7 +978,11 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         }
     }
     llvm::SmallVector<llvm::Value*, 8> args;
-    args.reserve(call.args.len());
+    llvm::ArrayType* sret_ty
+        = fn_ty->getReturnType()->isVoidTy() ? array_type_of(cg, eid) : nullptr;
+    if (sret_ty) {
+        args.push_back(materialize(cg, nullptr, sret_ty));
+    }
     for (const auto aidx : call.args) {
         const ExecId arg_eid = ctx.exec_id(aidx);
         llvm::Value* arg = lower_operand(cg, arg_eid);
@@ -863,23 +990,30 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
             return nullptr;
         }
         const bool fixed = args.size() < fn_ty->getNumParams();
+        llvm::ArrayType* arr_ty = array_type_of(cg, arg_eid);
         if ((fixed && arg->getType() != fn_ty->getParamType(args.size()))
-            || (!fixed && (!fn_ty->isVarArg() || arg->getType()->isAggregateType()))) {
+            || (!fixed && (!fn_ty->isVarArg() || arg->getType()->isAggregateType() || arr_ty))) {
             cg.report_unsupported(arg_eid, "arguments of this type");
             return nullptr;
         }
-        args.push_back(arg);
+        const Exec& arg_exec = ctx.exec(arg_eid);
+        const bool fresh = arg_exec.holds<ExecFnCall>()
+                           || (arg_exec.holds<ExecListLiteral>() && !arg_exec.compt);
+        args.push_back(arr_ty && !fresh ? materialize(cg, arg, arr_ty) : arg);
     }
     if (args.size() < fn_ty->getNumParams()) {
         cg.report_unsupported(eid, "calls with this many arguments");
         return nullptr;
     }
     llvm::CallInst* result = b.CreateCall(fn_ty, callee, args);
+    if (sret_ty) {
+        return args.front();
+    }
     return fn_ty->getReturnType()->isVoidTy() ? nullptr : result;
 }
 
 llvm::Value* lower_builtin_access(CodeGen& cg, ExecId eid, const ExecBuiltinAccess& access) {
-    if (access.kind != builtin_access::str_ptr && access.kind != builtin_access::str_len) {
+    if (access.kind == builtin_access::variant_discriminant) {
         cg.report_unsupported(eid, "this builtin access");
         return nullptr;
     }
@@ -887,8 +1021,86 @@ llvm::Value* lower_builtin_access(CodeGen& cg, ExecId eid, const ExecBuiltinAcce
     if (!from) {
         return nullptr;
     }
-    return cg.get_builder().CreateExtractValue(from,
-                                               access.kind == builtin_access::str_ptr ? 0 : 1);
+    const bool second = access.kind == builtin_access::str_len
+                        || access.kind == builtin_access::slice_len
+                        || access.kind == builtin_access::range_end;
+    return cg.get_builder().CreateExtractValue(from, second ? 1 : 0);
+}
+
+llvm::Value* lower_list_literal(CodeGen& cg, ExecId eid, const ExecListLiteral& list) {
+    Context& ctx = cg.get_hir_context();
+    if (ctx.exec(eid).compt) {
+        return const_global_for(cg, eid, {});
+    }
+    llvm::ArrayType* ty = array_type_of(cg, eid);
+    if (!ty) {
+        cg.report_unsupported(eid, "list literals of this type");
+        return nullptr;
+    }
+    llvm::AllocaInst* slot = materialize(cg, nullptr, ty);
+    uint64_t i = 0;
+    for (const auto eidx : list.elems) {
+        llvm::Value* elem = lower_operand(cg, ctx.exec_id(eidx));
+        if (!elem) {
+            return nullptr;
+        }
+        store_value(cg, elem,
+                    Place{.addr = cg.get_builder().CreateConstInBoundsGEP2_64(ty, slot, 0, i++),
+                          .type = ty->getElementType()});
+    }
+    return slot;
+}
+
+llvm::Value* lower_range(CodeGen& cg, const ExecRange& range) {
+    llvm::Value* start = lower_operand(cg, range.start);
+    if (!start) {
+        return nullptr;
+    }
+    llvm::Value* end = lower_operand(cg, range.end);
+    return end ? make_pair(cg, start, end) : nullptr;
+}
+
+llvm::Value* lower_slice(CodeGen& cg, ExecId eid, const ExecSlice& slice) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    const TypeId elem_tid = ctx.type(slice.slice_tid).as<TypeSlice>().inner;
+    llvm::Type* elem_ty = lower_type(cg, elem_tid);
+    if (!elem_ty || elem_ty->isVoidTy()) {
+        cg.report_unsupported(eid, "slices of this type");
+        return nullptr;
+    }
+    llvm::Value* ptr = lower_operand(cg, slice.base);
+    if (!ptr) {
+        return nullptr;
+    }
+    llvm::Value* len = nullptr;
+    llvm::ArrayType* arr_ty = array_type_of(cg, slice.base);
+    if (arr_ty) {
+        len = llvm::ConstantInt::get(cg.usize_type(), arr_ty->getNumElements());
+    } else {
+        len = b.CreateExtractValue(ptr, 1);
+        ptr = b.CreateExtractValue(ptr, 0);
+    }
+    if (slice.range.empty()) {
+        return make_pair(cg, ptr, len);
+    }
+    const ExecRange range = ctx.exec(slice.range.as_id()).as<ExecRange>();
+    llvm::Value* start = lower_operand(cg, range.start);
+    llvm::Value* end = start ? lower_operand(cg, range.end) : nullptr;
+    if (!end) {
+        return nullptr;
+    }
+    llvm::Value* end_excl
+        = range.inclusive ? b.CreateAdd(end, llvm::ConstantInt::get(end->getType(), 1)) : end;
+    if (ctx.is_debug_build() && !(arr_ty && ctx.exec(slice.range.as_id()).compt)) {
+        llvm::Value* past_len
+            = range.inclusive ? b.CreateICmpUGE(end, len) : b.CreateICmpUGT(end, len);
+        cg.emit_panic_if(
+            b.CreateOr(b.CreateICmpUGT(start, end_excl), past_len), rt_panic::slice,
+            {start, cg.str_global_for(ctx.symbol_id(range.inclusive ? "...=" : "...")), end, len},
+            ctx.exec(eid).span);
+    }
+    return make_pair(cg, b.CreateInBoundsGEP(elem_ty, ptr, start), b.CreateSub(end_excl, start));
 }
 
 llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
@@ -933,21 +1145,20 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
             return lower_address_of(cg, t.addressed, t.mut);
         },
         [&](const ExecDeref&) -> llvm::Value* { return load_place(cg, eid); },
-
+        [&](const ExecListLiteral& t) -> llvm::Value* { return lower_list_literal(cg, eid, t); },
+        [&](const ExecSubscript&) -> llvm::Value* { return load_place(cg, eid); },
+        [&](const ExecRange& t) -> llvm::Value* { return lower_range(cg, t); },
+        [&](const ExecStructInit&) -> llvm::Value* { return unsupported("struct inits"); },
         [&](const ExecYield&) -> llvm::Value* { return unsupported("`yield`"); },
         [&](const ExecUnionInit&) -> llvm::Value* { return unsupported("union inits"); },
         [&](const ExecVariantInit&) -> llvm::Value* { return unsupported("variant inits"); },
         [&](const ExecVariantFieldInit&) -> llvm::Value* {
             return unsupported("variant field inits");
         },
-        [&](const ExecStructInit&) -> llvm::Value* { return unsupported("struct inits"); },
-        [&](const ExecListLiteral&) -> llvm::Value* { return unsupported("list literals"); },
+        [&](const ExecSlice& t) -> llvm::Value* { return lower_slice(cg, eid, t); },
         [&](const ExecMemberAccess&) -> llvm::Value* { return unsupported("member access"); },
-        [&](const ExecSubscript&) -> llvm::Value* { return unsupported("subscripts"); },
-        [&](const ExecSlice&) -> llvm::Value* { return unsupported("slices"); },
         [&](const ExecMatch&) -> llvm::Value* { return unsupported("`match`"); },
         [&](const ExecMatchBranch&) -> llvm::Value* { return unsupported("`match` branches"); },
-        [&](const ExecRange&) -> llvm::Value* { return unsupported("ranges"); },
     };
     return cg.get_hir_context().exec(eid).visit(vs);
 }
@@ -1005,13 +1216,19 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
     begin_fn_debug_info(cg, did, fn);
     enter_block(cg, llvm::BasicBlock::Create(cg.get_llvm_context(), "entry", fn));
 
+    const unsigned sret = fn->hasStructRetAttr() ? 1 : 0;
+    state.sret = sret ? fn->getArg(0) : nullptr;
     for (auto i = 0u; i < fn_def.params.len(); ++i) {
         const DefId param_did = ctx.def_id(fn_def.params.get(i));
-        llvm::Argument* arg = fn->getArg(i);
+        llvm::Argument* arg = fn->getArg(i + sret);
         arg->setName(cg.symbol_ref(ctx.def(param_did).name));
-        llvm::AllocaInst* slot = b.CreateAlloca(arg->getType(), nullptr, arg->getName() + ".addr");
-        b.CreateStore(arg, slot);
-        state.local_slots[param_did.raw()] = slot;
+        llvm::Type* ty = lower_type(cg, ctx.def(param_did).as<DefVariable>().type_id);
+        llvm::Value* slot = arg;
+        if (!ty->isArrayTy()) {
+            slot = b.CreateAlloca(ty, nullptr, arg->getName() + ".addr");
+            b.CreateStore(arg, slot);
+        }
+        state.local_slots[param_did.raw()] = Place{.addr = slot, .type = ty};
         declare_param_debug_info(cg, param_did, i + 1, slot);
     }
 
@@ -1029,7 +1246,7 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         if (!ty->isVoidTy()) {
             state.local_slots[local_did.raw()]
-                = b.CreateAlloca(ty, nullptr, cg.symbol_ref(local.name));
+                = Place{.addr = b.CreateAlloca(ty, nullptr, cg.symbol_ref(local.name)), .type = ty};
         }
     }
 

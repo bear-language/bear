@@ -8,7 +8,7 @@
     - [x] ctrl flow 
     - [x] function calls (direct, indirect via fn ptrs, extern C)
     - [x] ptrs/refs (borrow, addr-of, deref; null-deref traps in debug)
-    - [ ] arrays
+    - [x] arrays + slices (by-value arrays, debug bounds panics)
     - [ ] structs 
     - [ ] unions
     - [ ] variants
@@ -75,7 +75,7 @@
     - [ ] resolve empty args vs. `[&]str args` or something similar
     - [ ] juicy? or maybe just a bit juicy
 
-- [ ] handle debug-build dependent panicking on array/slice out-of-boundss 
+- [x] handle debug-build dependent panicking on array/slice out-of-boundss 
 
 - [x] optimization flags `-O0`, ..., `-O3` (in cli)
 

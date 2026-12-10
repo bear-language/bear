@@ -1,0 +1,8 @@
+// tests/cg/25.br
+
+fn tail([&]i32 s, usize from) -> [&]i32 => s[from...=s.len];
+
+fn main() -> i32 {
+    var a = [1, 2, 3, 4];
+    return tail(a, 2)[0];
+}

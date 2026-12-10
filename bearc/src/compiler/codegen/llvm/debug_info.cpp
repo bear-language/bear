@@ -52,28 +52,27 @@ uint64_t size_in_bits(CodeGen& cg, llvm::Type* ty) {
     return cg.get_llvm_mod().getDataLayout().getTypeAllocSizeInBits(ty);
 }
 
-llvm::DIType* di_str_type(CodeGen& cg) {
+llvm::DIType* di_fat_ptr_type(CodeGen& cg, llvm::StringRef name, llvm::DIType* elem) {
     DebugInfoState& di = cg.get_debug_info();
-    llvm::StructType* str_ty = cg.str_type();
-    const llvm::StructLayout* layout = cg.get_llvm_mod().getDataLayout().getStructLayout(str_ty);
-    const uint64_t ptr_bits = size_in_bits(cg, str_ty->getElementType(0));
-    const uint64_t len_bits = size_in_bits(cg, str_ty->getElementType(1));
+    llvm::StructType* fat_ty = cg.fat_ptr_type();
+    const llvm::StructLayout* layout = cg.get_llvm_mod().getDataLayout().getStructLayout(fat_ty);
+    const uint64_t ptr_bits = size_in_bits(cg, fat_ty->getElementType(0));
+    const uint64_t len_bits = size_in_bits(cg, fat_ty->getElementType(1));
 
-    llvm::DICompositeType* di_str
-        = di.builder->createStructType(di.cu, "str", nullptr, 0, layout->getSizeInBits(), 0,
+    llvm::DICompositeType* di_fat
+        = di.builder->createStructType(di.cu, name, nullptr, 0, layout->getSizeInBits(), 0,
                                        llvm::DINode::FlagZero, nullptr, nullptr);
-    llvm::DIType* byte = di.builder->createBasicType("u8", 8, llvm::dwarf::DW_ATE_unsigned_char);
     llvm::Metadata* members[] = {
-        di.builder->createMemberType(di_str, "ptr", nullptr, 0, ptr_bits, 0,
+        di.builder->createMemberType(di_fat, "ptr", nullptr, 0, ptr_bits, 0,
                                      layout->getElementOffsetInBits(0), llvm::DINode::FlagZero,
-                                     di.builder->createPointerType(byte, ptr_bits)),
+                                     di.builder->createPointerType(elem, ptr_bits)),
         di.builder->createMemberType(
-            di_str, "len", nullptr, 0, len_bits, 0, layout->getElementOffsetInBits(1),
+            di_fat, "len", nullptr, 0, len_bits, 0, layout->getElementOffsetInBits(1),
             llvm::DINode::FlagZero,
             di.builder->createBasicType("usize", len_bits, llvm::dwarf::DW_ATE_unsigned)),
     };
-    di.builder->replaceArrays(di_str, di.builder->getOrCreateArray(members));
-    return di_str;
+    di.builder->replaceArrays(di_fat, di.builder->getOrCreateArray(members));
+    return di_fat;
 }
 
 llvm::DIType* di_builtin_type(CodeGen& cg, builtin_type bt) {
@@ -103,7 +102,9 @@ llvm::DIType* di_builtin_type(CodeGen& cg, builtin_type bt) {
         encoding = llvm::dwarf::DW_ATE_boolean;
         break;
     case builtin_type::str:
-        return di_str_type(cg);
+        return di_fat_ptr_type(cg, "str",
+                               cg.get_debug_info().builder->createBasicType(
+                                   "u8", 8, llvm::dwarf::DW_ATE_unsigned_char));
     case builtin_type::nullpointer:
         return di.builder->createNullPtrType();
     case builtin_type::voidd:
@@ -161,13 +162,28 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
             result = di.builder->createPointerType(
                 di_subroutine_type(cg, fn_ptr.param_types, fn_ptr.return_type), ptr_bits);
         }
+    } else if (type.holds<TypeSlice>()) {
+        if (llvm::DIType* elem = di_type_for(cg, type.as<TypeSlice>().inner)) {
+            result = di_fat_ptr_type(cg, ("[&]" + elem->getName()).str(), elem);
+        }
+    } else if (type.holds<TypeArr>()) {
+        llvm::Type* ty = lower_type(cg, tid);
+        llvm::DIType* elem = di_type_for(cg, type.as<TypeArr>().inner);
+        if (ty && elem) {
+            llvm::Metadata* range = di.builder->getOrCreateSubrange(
+                0, static_cast<int64_t>(type.as<TypeArr>().canonical_size));
+            result = di.builder->createArrayType(
+                size_in_bits(cg, ty),
+                cg.get_llvm_mod().getDataLayout().getABITypeAlign(ty).value() * 8, elem,
+                di.builder->getOrCreateArray(range));
+        }
     }
 
     di.types[tid.raw()] = result;
     return result;
 }
 
-void declare_variable(CodeGen& cg, llvm::DILocalVariable* var, llvm::AllocaInst* slot, Span span,
+void declare_variable(CodeGen& cg, llvm::DILocalVariable* var, llvm::Value* slot, Span span,
                       llvm::DIScope* scope) {
     DebugInfoState& di = cg.get_debug_info();
     di.builder->insertDeclare(
@@ -229,8 +245,7 @@ void begin_fn_debug_info(CodeGen& cg, DefId did, llvm::Function* fn) {
     cg.get_builder().SetCurrentDebugLocation(llvm::DebugLoc{});
 }
 
-void declare_param_debug_info(CodeGen& cg, DefId param_did, uint32_t arg_no,
-                              llvm::AllocaInst* slot) {
+void declare_param_debug_info(CodeGen& cg, DefId param_did, uint32_t arg_no, llvm::Value* slot) {
     if (!cg.emitting_debug_info()) {
         return;
     }
@@ -293,7 +308,7 @@ void push_debug_scope(CodeGen& cg, Span span, IdSlice<DefId> defs) {
         llvm::DILocalVariable* var = di.builder->createAutoVariable(
             scope, cg.symbol_ref(def.name), di_file_for(cg, def.span.file_id), dwarf_line(def.span),
             type);
-        declare_variable(cg, var, it->second, def.span, scope);
+        declare_variable(cg, var, it->second.addr, def.span, scope);
     }
 }
 

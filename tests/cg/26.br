@@ -1,0 +1,13 @@
+// tests/cg/26.br
+
+extern C {
+    fn puts(*char s) ~> i32;
+}
+
+fn main() -> i32 {
+    puts("before");
+    var v = [5, 6];
+    usize mut i = 0;
+    i += v[0] as usize;
+    return v[i];
+}

@@ -17,17 +17,26 @@
 #include "llvm/IR/Module.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #ifndef BEARC_COMPILER_BACKENDS_LLVM_HPP
 #define BEARC_COMPILER_BACKENDS_LLVM_HPP
 
 namespace codegen {
 
+struct Place {
+    llvm::Value* addr;
+    llvm::Type* type;
+};
+
+enum class rt_panic : uint8_t { msg, bounds, slice, count };
+
 using StrGlobalCache = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
-using LocalSlotMap = llvm::DenseMap<hir::HirId, llvm::AllocaInst*>;
+using LocalSlotMap = llvm::DenseMap<hir::HirId, Place>;
 using FunctionMap = llvm::DenseMap<hir::HirId, llvm::Function*>;
 using ConstGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 using StaticGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
@@ -48,6 +57,7 @@ struct DebugInfoState {
 struct FnState {
     llvm::Function* fn{};
     llvm::BasicBlock* trap_bb{};
+    llvm::Value* sret{};
     LocalSlotMap local_slots;
     llvm::SmallVector<LoopTargets> loops;
     llvm::SmallVector<llvm::DIScope*> di_scopes;
@@ -56,6 +66,7 @@ struct FnState {
     void reset(llvm::Function* new_fn, bool new_is_entry_main, unsigned slot_cnt) {
         fn = new_fn;
         trap_bb = nullptr;
+        sret = nullptr;
         is_entry_main = new_is_entry_main;
         local_slots.clear();
         local_slots.reserve(slot_cnt);
@@ -77,7 +88,10 @@ class CodeGen {
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
     DebugInfoState debug_info;
+    std::array<llvm::Function*, std::to_underlying(rt_panic::count)> panic_fns{};
     bool lowering_failed{};
+
+    llvm::Function* panic_fn(rt_panic kind, llvm::ArrayRef<llvm::Value*> args);
 
     void report_unsupported_at(hir::Span span, std::string_view what);
     bool init_target();
@@ -106,7 +120,7 @@ class CodeGen {
         return llvm::Type::getIntNTy(llvm_ctx, ctx.register_size_bytes() * 8);
     }
 
-    [[nodiscard]] llvm::StructType* str_type() {
+    [[nodiscard]] llvm::StructType* fat_ptr_type() {
         return llvm::StructType::get(llvm_ctx,
                                      {llvm::PointerType::getUnqual(llvm_ctx), usize_type()});
     }
@@ -153,6 +167,11 @@ class CodeGen {
     [[nodiscard]] llvm::FunctionCallee memcmp_fn();
 
     void emit_trap_if(llvm::Value* cond);
+
+    void emit_panic(rt_panic kind, llvm::ArrayRef<llvm::Value*> args, hir::Span span);
+
+    void emit_panic_if(llvm::Value* cond, rt_panic kind, llvm::ArrayRef<llvm::Value*> args,
+                       hir::Span span);
 };
 
 } // namespace codegen

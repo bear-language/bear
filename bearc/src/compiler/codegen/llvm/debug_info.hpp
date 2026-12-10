@@ -21,7 +21,7 @@ void finalize_debug_info(CodeGen& cg);
 void begin_fn_debug_info(CodeGen& cg, hir::DefId did, llvm::Function* fn);
 
 void declare_param_debug_info(CodeGen& cg, hir::DefId param_did, uint32_t arg_no,
-                              llvm::AllocaInst* slot);
+                              llvm::Value* slot);
 
 void declare_global_debug_info(CodeGen& cg, hir::DefId did, llvm::GlobalVariable* global);
 

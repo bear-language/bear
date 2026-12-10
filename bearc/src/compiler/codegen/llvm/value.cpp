@@ -45,7 +45,7 @@ llvm::Type* lower_builtin_type(CodeGen& cg, builtin_type type) {
     case builtin_type::voidd:
         return llvm::Type::getVoidTy(llvm_ctx);
     case builtin_type::str:
-        return cg.str_type();
+        return cg.fat_ptr_type();
     case builtin_type::nullpointer:
         return llvm::PointerType::getUnqual(llvm_ctx);
     case builtin_type::boolean:
@@ -78,6 +78,15 @@ llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
     if (type.holds<hir::TypePtr>() || type.holds<hir::TypeRef>() || type.holds<hir::TypeFnPtr>()) {
         return llvm::PointerType::getUnqual(cg.get_llvm_context());
     }
+    if (type.holds<hir::TypeSlice>()) {
+        return cg.fat_ptr_type();
+    }
+    if (type.holds<hir::TypeArr>()) {
+        llvm::Type* inner = lower_type(cg, type.as<hir::TypeArr>().inner);
+        return inner && !inner->isVoidTy()
+                   ? llvm::ArrayType::get(inner, type.as<hir::TypeArr>().canonical_size)
+                   : nullptr;
+    }
     return nullptr;
 }
 
@@ -92,12 +101,17 @@ llvm::FunctionType* lower_fn_type(CodeGen& cg, hir::IdSlice<hir::TypeId> param_t
         if (!ty || ty->isVoidTy()) {
             return nullptr;
         }
-        param_tys.push_back(ty);
+        param_tys.push_back(ty->isArrayTy() ? llvm::PointerType::getUnqual(cg.get_llvm_context())
+                                            : ty);
     }
     llvm::Type* ret_ty
         = return_type.has_value() ? lower_type(cg, return_type.as_id()) : default_ret_ty;
     if (!ret_ty) {
         return nullptr;
+    }
+    if (ret_ty->isArrayTy()) {
+        param_tys.insert(param_tys.begin(), llvm::PointerType::getUnqual(cg.get_llvm_context()));
+        ret_ty = llvm::Type::getVoidTy(cg.get_llvm_context());
     }
     return llvm::FunctionType::get(ret_ty, param_tys, variadic);
 }
@@ -134,7 +148,7 @@ llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant c
         llvm::GlobalVariable* global = cg.str_global_for(sid);
         llvm::IntegerType* len_type = cg.usize_type();
         return llvm::ConstantStruct::get(
-            cg.str_type(),
+            cg.fat_ptr_type(),
             {global, llvm::ConstantInt::get(len_type, cg.get_hir_context().symbol(sid).size())});
     }
     case builtin_type::nullpointer:

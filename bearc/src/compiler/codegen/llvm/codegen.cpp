@@ -144,6 +144,95 @@ void CodeGen::emit_trap_if(llvm::Value* cond) {
     builder.SetInsertPoint(cont_bb);
 }
 
+llvm::Function* CodeGen::panic_fn(rt_panic kind, llvm::ArrayRef<llvm::Value*> args) {
+    llvm::Function*& fn = panic_fns[std::to_underlying(kind)];
+    if (fn) {
+        return fn;
+    }
+    static constexpr std::array<const char*, std::to_underlying(rt_panic::count)> names{
+        "bear.panic", "bear.panic.bounds", "bear.panic.slice"};
+    static constexpr std::array<const char*, std::to_underlying(rt_panic::count)> fmts{
+        "%.*s", "index out of bounds: the len is %zu but the index is %zu",
+        "slice range %zu%s%zu is invalid for len %zu"};
+    const auto k = std::to_underlying(kind);
+    llvm::Type* ptr = builder.getPtrTy();
+    llvm::Type* i32 = builder.getInt32Ty();
+
+    llvm::SmallVector<llvm::Type*, 6> params;
+    for (llvm::Value* arg : args) {
+        params.push_back(arg->getType());
+    }
+    params.push_back(ptr);
+    fn = llvm::Function::Create(llvm::FunctionType::get(builder.getVoidTy(), params, false),
+                                llvm::GlobalValue::LinkOnceODRLinkage, names[k], *mod);
+    fn->setVisibility(llvm::GlobalValue::HiddenVisibility);
+    if (mod->getTargetTriple().supportsCOMDAT()) {
+        fn->setComdat(mod->getOrInsertComdat(names[k]));
+    }
+    fn->setDoesNotReturn();
+    fn->setDoesNotThrow();
+    fn->addFnAttr(llvm::Attribute::Cold);
+    fn->addFnAttr(llvm::Attribute::NoInline);
+
+    llvm::IRBuilder<> b{llvm::BasicBlock::Create(llvm_ctx, "", fn)};
+    const llvm::Triple& triple = mod->getTargetTriple();
+    llvm::Value* stream
+        = triple.isOSWindows()
+              ? static_cast<llvm::Value*>(b.CreateCall(
+                    mod->getOrInsertFunction("__acrt_iob_func", ptr, i32), b.getInt32(2)))
+              : b.CreateLoad(
+                    ptr, mod->getOrInsertGlobal(triple.isOSDarwin() ? "__stderrp" : "stderr", ptr));
+    llvm::SmallVector<llvm::Value*, 12> fprintf_args{
+        stream,
+        b.CreateGlobalString((llvm::Twine{"panic: "} + fmts[k] + "\n  --> %.*s:%u:%u\n").str())};
+    for (auto i = 0u; i < args.size(); ++i) {
+        fprintf_args.push_back(fn->getArg(i));
+    }
+    auto* loc_ty = llvm::StructType::get(llvm_ctx, {i32, ptr, i32, i32});
+    for (auto i = 0u; i < loc_ty->getNumElements(); ++i) {
+        fprintf_args.push_back(b.CreateLoad(loc_ty->getElementType(i),
+                                            b.CreateStructGEP(loc_ty, fn->getArg(args.size()), i)));
+    }
+    b.CreateCall(mod->getOrInsertFunction("fflush", i32, ptr), llvm::ConstantPointerNull::get(ptr));
+    b.CreateCall(
+        mod->getOrInsertFunction("fprintf", llvm::FunctionType::get(i32, {ptr, ptr}, true)),
+        fprintf_args);
+    b.CreateCall(mod->getOrInsertFunction("abort", b.getVoidTy()))->setDoesNotReturn();
+    b.CreateUnreachable();
+    return fn;
+}
+
+void CodeGen::emit_panic(rt_panic kind, llvm::ArrayRef<llvm::Value*> args, hir::Span span) {
+    const std::string_view file = span.is_generated() ? "" : ctx.file_name(span.file_id);
+    llvm::Constant* loc_init = llvm::ConstantStruct::getAnon(
+        {builder.getInt32(file.size()), str_global_for(ctx.symbol_id(file)),
+         builder.getInt32(span.is_generated() ? 0 : span.line + 1),
+         builder.getInt32(span.is_generated() ? 0 : span.col + 1)});
+    auto* loc = new llvm::GlobalVariable(*mod, loc_init->getType(), true,
+                                         llvm::GlobalValue::PrivateLinkage, loc_init, ".loc");
+    loc->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+
+    llvm::SmallVector<llvm::Value*, 6> call_args{args};
+    call_args.push_back(loc);
+    builder.CreateCall(panic_fn(kind, args), call_args)->setDoesNotReturn();
+    builder.CreateUnreachable();
+}
+
+void CodeGen::emit_panic_if(llvm::Value* cond, rt_panic kind, llvm::ArrayRef<llvm::Value*> args,
+                            hir::Span span) {
+    if (const auto* constant = llvm::dyn_cast<llvm::ConstantInt>(cond);
+        constant && constant->isZero()) {
+        return;
+    }
+    auto* panic_bb = llvm::BasicBlock::Create(llvm_ctx, "panic", fn_state.fn);
+    auto* cont_bb = llvm::BasicBlock::Create(llvm_ctx, "cont", fn_state.fn);
+    builder.CreateCondBr(cond, panic_bb, cont_bb,
+                         llvm::MDBuilder{llvm_ctx}.createUnlikelyBranchWeights());
+    builder.SetInsertPoint(panic_bb);
+    emit_panic(kind, args, span);
+    builder.SetInsertPoint(cont_bb);
+}
+
 static std::string input_derived_name(const char* input_file_name, std::string_view prefix,
                                       std::string_view ext) {
     std::string name{prefix};
