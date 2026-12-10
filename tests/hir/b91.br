@@ -1,0 +1,26 @@
+// tests/hir/b91.br
+
+// testing what destruction disallows
+
+mod hir_b91;
+
+struct Res has Destruct {
+    i32 handle;
+    mt mut destruct() {
+        &var _ = &self;
+        return;
+    }
+}
+
+union Bad {
+    i32 a;
+    Res r; // oops, union members can't need destruction
+}
+
+compt Res TOP = Res{.handle = 1}; // oops
+
+fn make() -> Res => Res{.handle = 1}
+
+fn main() {
+    compt Res _local = Res{.handle = 2}; // oops
+}

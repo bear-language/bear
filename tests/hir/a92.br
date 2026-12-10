@@ -33,11 +33,11 @@ fn compt_aggregates_are_promoted() {
     &var _rd = &Foo{}; // all-default members still count as compt
 }
 
-fn runtime_aggregates_are_temporaries(i32 p, i64 q) {
-    var _rl = &[p, 2, 3]; // oops
-    var _rs = &Foo{.x = p}; // oops
-    var _ru = &Bar{.b = q}; // oops
-    var _rt = &(p, 2); // oops
+fn runtime_aggregates_are_materialized_temporaries(i32 p, i64 q) {
+    &var _rl = &[p, 2, 3];
+    &var _rs = &Foo{.x = p};
+    &var _ru = &Bar{.b = q};
+    &var _rt = &(p, 2);
 }
 
 fn mut_borrows_of_compt_values() {

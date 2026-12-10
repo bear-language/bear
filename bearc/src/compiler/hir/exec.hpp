@@ -458,6 +458,8 @@ struct ExecRange {
 struct ExecAssignment {
     ExecId lhs;
     ExecId rhs;
+    OptId<DefId> drop_old_glue{};
+    OptId<DefId> drop_flag{};
 };
 
 /// access struct member, union member, or variant field (aka payload)
@@ -594,6 +596,7 @@ struct ExecBuiltinAccess {
 struct ExecMove {
     DefId moved_def;
     ExecId exec;
+    OptId<DefId> drop_flag{};
 };
 
 // ^^^^^^ struct impls ^^^^^^^^

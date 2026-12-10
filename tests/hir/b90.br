@@ -1,0 +1,127 @@
+// tests/hir/b90.br
+
+// testing drop placement: owned values are destructed on every exit without diagnostics
+
+mod hir_b90;
+
+struct Res has Destruct {
+    i32 handle;
+    mt mut destruct() {
+        &var _ = &self;
+        return;
+    }
+    mt look() -> i32 => self.handle
+    fn eat(Self _self) { return; }
+}
+
+struct Pair {
+    Res a;
+    i32 n;
+    Res b;
+}
+
+variant Maybe {
+    Some(Res r),
+    Nothing,
+}
+
+variant Two {
+    Both(Res a, Res b),
+    Neither,
+}
+
+fn take(Res _r) { return; }
+fn make() -> Res => Res{.handle = 1}
+fn make_maybe() -> Maybe => Maybe..Nothing
+
+fn main() {
+    var _0 = block_end();
+    params(make(), make(), true);
+    loops(true);
+    var _1 = matching(make_maybe());
+    var _2 = expr_body(make());
+    var _3 = temporaries();
+    var _4 = loop_headers(3);
+    var _5 = conditional_temporaries(true);
+    var _6 = decomposition(Two..Neither);
+}
+
+fn block_end() -> i32 {
+    Res r = make();
+    Pair _p = Pair{.a = make(), .n = 2, .b = make()};
+    [2]Res _arr = [make(), make()];
+    return r.handle;
+}
+
+fn params(Res a, Res b, bool c) {
+    if c {
+        take(a);
+        return;
+    }
+    take(b);
+}
+
+fn loops(bool c) {
+    mut Res reused = make();
+    while c {
+        Res _inner = make();
+        if c {
+            break;
+        }
+        take(reused);
+        reused = make();
+        continue;
+    }
+}
+
+fn matching(Maybe m) -> i32 {
+    Res _guard = make();
+    return match (m) {
+        Some(Res r) => {
+            Res _extra = make();
+            yield r.handle;
+        },
+        else => 0,
+    };
+}
+
+fn expr_body(Res r) -> i32 => r.handle
+
+fn temporaries() -> i32 {
+    i32 a = make().handle;
+    i32 b = make().look();
+    make().eat();
+    i32 c = match (make_maybe()) {
+        Some(Res r) => r.handle,
+        else => 0,
+    };
+    return a + b + c;
+}
+
+fn loop_headers(i32 n) -> i32 {
+    mut i32 total = 0;
+    for (mut i32 i = 0; i < make().handle * n; i += make().handle) {
+        if i == 1 {
+            continue;
+        }
+        total += i;
+    }
+    while make().look() > total {
+        total += 1;
+    }
+    return total;
+}
+
+fn conditional_temporaries(bool c) -> i32 {
+    bool a = c && make().handle > 0;
+    i32 b = make().look() if c else 0;
+    while c || make().look() > 2 {
+        return 1;
+    }
+    return b if a else 0;
+}
+
+fn decomposition(Two t) -> i32 => match (t) {
+    Both(Res a) => a.handle,
+    else => 0,
+}

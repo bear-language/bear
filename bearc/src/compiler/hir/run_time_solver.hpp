@@ -16,6 +16,7 @@
 #include "compiler/hir/exec_ops.hpp"
 #include "compiler/hir/expr_solver.hpp"
 #include "compiler/hir/indexing.hpp"
+#include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/scope.hpp"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include <cassert>
@@ -34,13 +35,29 @@ class RuntimeSolver {
     OptId<MoveMapId> current_loop_base_map{};
     llvm::SmallVector<MoveMapId>* current_loop_exit_maps{};
     llvm::SmallVector<MoveMapId>* current_loop_back_edge_maps{};
+    HirSize loop_drop_depth{};
     bool inside_loop_header{};
     bool inside_compt_for{};
+
+    struct Owned {
+        DefId did;
+        OptId<ExecId> init;
+        ExecId lhs;
+        ExecId rhs;
+        OptId<DefId> flag;
+        bool conditional{};
+    };
+    llvm::SmallVector<Owned> owned;
+    InlineIdMap<DefId, CountId> owned_idx;
+    llvm::SmallVector<DefId> live_defs;
+    llvm::SmallVector<DefId> stmt_temps;
+    HirSize conditional_depth{};
     static constexpr size_t MAX_COMPT_FOR_ITERATIONS = 512;
 
     struct MatchCtx {
         OptId<TypeId> result_tid;
         MoveMapId base_map;
+        HirSize drop_depth;
         llvm::SmallVector<MoveMapId> exit_maps;
         bool poisoned;
     };
@@ -50,7 +67,6 @@ class RuntimeSolver {
         llvm::SmallVector<DefId> defs;
         llvm::SmallVector<ExecId> execs;
         constexpr void push_back_exec(ExecId eid) { execs.push_back(eid); }
-        constexpr void push_back_def(DefId did) { defs.push_back(did); }
     };
 
     struct IsDecompTarget {
@@ -63,6 +79,10 @@ class RuntimeSolver {
     [[nodiscard]] RuntimeSolver(Context& ctx, DefVisitor& def_visitor)
         : def_visitor{def_visitor}, context{ctx} {}
 
+    RuntimeSolver(const RuntimeSolver&) = delete;
+    RuntimeSolver& operator=(const RuntimeSolver&) = delete;
+    ~RuntimeSolver();
+
     [[nodiscard]] Context& get_context() { return this->context; }
 
     [[nodiscard]] DefVisitor& get_def_visitor() { return this->def_visitor; }
@@ -73,7 +93,11 @@ class RuntimeSolver {
 
     void reset_return_type() { this->return_tid = {}; }
 
-    void set_params(IdSlice<DefId> params) { this->params = params; }
+    void set_params(IdSlice<DefId> params);
+
+    [[nodiscard]] ExecId finish_fn_body(ExecId body_eid, LexicalCtx lctx);
+
+    [[nodiscard]] ExecId finish_fn_expr_body(ExecId value_eid, LexicalCtx lctx, Span span);
 
     void ban_returning_ref_to_local(ExecId returnee_eid);
 
@@ -97,6 +121,8 @@ class RuntimeSolver {
                                                   const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> consume(LexicalCtx lctx, ExecId eid);
+
+    [[nodiscard]] OptId<ExecId> materialize(ExecId eid, bool mut, bool movable = false);
 
     [[nodiscard]] OptId<TypeId> infer_type_from_exec(ExecId eid) {
         return context.infer_type_from_exec(eid);
@@ -159,6 +185,11 @@ class RuntimeSolver {
     OptId<ExecId> handle_stmt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                               const ast_stmt_t* stmt, storage storage = storage::non_static,
                               compt compt = compt::non_compt, uint8_t align = 0);
+    OptId<ExecId> handle_stmt_impl(FileId fid, LexicalCtx lctx, InProgressBlock& block,
+                                   const ast_stmt_t* stmt, storage storage, compt compt,
+                                   uint8_t align);
+    void finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, size_t depth,
+                           OptId<ExecId> stmt_eid);
     OptId<ExecId> handle_return(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                 const ast_stmt_t* stmt);
     OptId<ExecId> handle_use(FileId fid, LexicalCtx lctx, const ast_stmt_t* stmt);
@@ -208,7 +239,8 @@ class RuntimeSolver {
     OptId<ExecId> solve_loop_core(FileId fid, LexicalCtx lctx, Span span,
                                   OptId<ExecId> maybe_cond_eid, bool cooked,
                                   const ast_expr_t* update_expr, const ast_stmt_t* body_stmt,
-                                  LoopPrelude prelude = {}, bool cond_reruns_in_lctx_map = false);
+                                  LoopPrelude prelude = {}, bool cond_reruns_in_lctx_map = false,
+                                  OptId<ExecId> cond_prelude = {});
     OptId<ExecId> handle_for_in(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                 const ast_stmt_t* stmt);
     OptId<ExecId> handle_for_compt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
@@ -227,8 +259,21 @@ class RuntimeSolver {
                                          for_each_src src, ExecId iterable_eid);
     DefId emplace_hidden_local(InProgressBlock& block, SymbolId name, TypeId tid, Span span,
                                OptId<ExecId> maybe_init_eid);
-    [[nodiscard]] ExecId emplace_block_exec(const InProgressBlock& block, LexicalCtx lctx,
-                                            Span span);
+    [[nodiscard]] ExecId emplace_block_exec(InProgressBlock& block, LexicalCtx lctx, Span span);
+    void push_local(InProgressBlock& block, DefId did);
+    [[nodiscard]] ExecId emplace_init(DefId did, ExecId lhs, ExecId rhs, Span span);
+    void push_owned(Owned o);
+    [[nodiscard]] Owned* find_owned(DefId did);
+    [[nodiscard]] OptId<DefId> drop_flag_for(DefId did);
+    [[nodiscard]] OptId<ExecId> drop_place(ExecId place, TypeId tid, Span span);
+    [[nodiscard]] ExecId set_flag(DefId flag, bool value, Span span);
+    void push_flag_resets(InProgressBlock& block, size_t depth, Span span);
+    [[nodiscard]] OptId<ExecId> wrap_temps(LexicalCtx lctx, size_t depth, OptId<ExecId> maybe_eid);
+    [[nodiscard]] OptId<ExecId> drop_exec(DefId did, MoveMapId map, Span span);
+    void push_drops(InProgressBlock& block, llvm::ArrayRef<DefId> defs, MoveMapId map, Span span);
+    ExecId push_return(InProgressBlock& block, LexicalCtx lctx, OptId<ExecId> value, Span span);
+    [[nodiscard]] OptId<ExecId> push_exit_drops(InProgressBlock& block, LexicalCtx lctx,
+                                                HirSize depth, OptId<ExecId> value, Span span);
     void diag_not_iterable(Span span, OptId<TypeId> maybe_tid, diag_code help);
     OptId<ExecId> handle_while(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                const ast_stmt_t* stmt);

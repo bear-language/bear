@@ -13,7 +13,6 @@
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/diagnostic.hpp"
-#include "compiler/hir/exec.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/run_time_solver.hpp"
@@ -112,6 +111,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                                        diag_code::compt_variable_should_be_immutable,
                                        diag_type::error);
         }
+        context.report_if_compt_needs_drop(did, tid);
     };
 
     const ast_stmt* stmt = context.def_ast_node(did);
@@ -655,6 +655,23 @@ DefId DefVisitor::resolve_def(DefId did) {
         }
         context.def(did).set_value(
             DefUnion{.scope = context.scope_for_def(did), .ordered_members = members});
+        for (const auto didx : members) {
+            const Def& member = context.def(context.def_id(didx));
+            if (member.holds<DefVariable>() && !member.statik
+                && !context.type_is_copyable(member.as<DefVariable>().type_id)) {
+                context.emplace_diagnostic(
+                    member.span,
+                    diag_code::union_members_cannot_be_of_a_type_that_needs_destruction,
+                    diag_type::error);
+                if (const auto maybe_did
+                    = context.try_def_for_type(member.as<DefVariable>().type_id)) {
+                    const Def& def = context.def(maybe_did.as_id());
+                    context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
+                        context.name_span_for_def(maybe_did.as_id()), diag_code::declared_here,
+                        diag_type::note, DiagnosticSymbolBeforeMessage{.sid = def.name}));
+                }
+            }
+        }
 
         break;
     }
@@ -916,15 +933,8 @@ void DefVisitor::resolve_fn_body_expr(FileId fid, DefId func_did) {
 
     solver.ban_returning_ref_to_local(maybe_returnee_eid.as_id());
 
-    const ExecId returner_eid
-        = context.emplace_exec(ExecReturn{.return_value = maybe_returnee_eid}, span);
-
-    BlockId blid = context.emplace_block(
-        Block{.execs = context.freeze_id_vec({returner_eid}), .defs = {}, .lctx = lctx});
-
-    /// set the function body to this manufactured return
-    context.def(func_did).as<DefFunction>().body
-        = context.emplace_exec(ExecBlock{.block_id = blid}, span);
+    const ExecId body_eid = solver.finish_fn_expr_body(maybe_returnee_eid.as_id(), lctx, span);
+    context.def(func_did).as<DefFunction>().body = body_eid;
 
     context.def(func_did).as<DefFunction>().locals = context.freeze_id_vec(solver.get_locals());
 }
@@ -949,13 +959,15 @@ void DefVisitor::resolve_fn_body_block(FileId fid, DefId func_did) {
 
     // this body will now be a deeper scope, so params live in a parent scope to the all remaining
     // defs inside the function body
-    const auto body = solver.solve_block(
-        fid, LexicalCtx{.scope = func_scope, .map = context.make_persistent_move_map()},
-        fn_stmt->stmt.fn_decl->block_stmt, /*require_return=*/func.return_type.has_value());
+    const LexicalCtx lctx{.scope = func_scope, .map = context.make_persistent_move_map()};
+    const auto body = solver.solve_block(fid, lctx, fn_stmt->stmt.fn_decl->block_stmt,
+                                         /*require_return=*/func.return_type.has_value());
+    const auto finished_body
+        = body.has_value() ? OptId<ExecId>{solver.finish_fn_body(body.as_id(), lctx)} : body;
 
     // reaccess func because the reference could have been invalidated when solving the block
     DefFunction& solved_func = context.def(func_did).as<DefFunction>();
-    solved_func.body = body;
+    solved_func.body = finished_body;
     solved_func.locals = context.freeze_id_vec(solver.get_locals());
 }
 

@@ -310,7 +310,8 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
                 return false;
             }
             const auto o = other.as<ExecAssignment>();
-            return equivalent_exec_impl<E>(ctx, t.lhs, o.lhs)
+            return t.drop_old_glue == o.drop_old_glue && t.drop_flag == o.drop_flag
+                   && equivalent_exec_impl<E>(ctx, t.lhs, o.lhs)
                    && equivalent_exec_impl<E>(ctx, t.rhs, o.rhs);
         },
         [&ctx, &other](const ExecMemberAccess& t) -> bool {
@@ -439,7 +440,8 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
                 return false;
             }
             const auto o = other.as<ExecMove>();
-            return t.moved_def == o.moved_def && equivalent_exec_impl<E>(ctx, t.exec, o.exec);
+            return t.moved_def == o.moved_def && t.drop_flag == o.drop_flag
+                   && equivalent_exec_impl<E>(ctx, t.exec, o.exec);
         },
     };
 

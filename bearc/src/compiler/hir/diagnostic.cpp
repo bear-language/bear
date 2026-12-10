@@ -641,6 +641,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "C ABI functions cannot pass arrays by value";
     case diag_code::pass_a_pointer_to_the_first_element_instead:
         return "pass a pointer to the first element instead";
+    case diag_code::compt_values_cannot_be_of_a_type_that_needs_destruction:
+        return "compt values cannot be of a type that needs destruction";
+    case diag_code::union_members_cannot_be_of_a_type_that_needs_destruction:
+        return "union members cannot be of a type that needs destruction";
     case diag_code::expected_main_have_no_parameters:
         return "expected main to have no parameters or a single `[&]str` parameter";
     case diag_code::expected_main_to_return_i32_or_nothing:

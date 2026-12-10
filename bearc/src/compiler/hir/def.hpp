@@ -51,6 +51,7 @@ struct DefFunction {
     bool variadic = false;
     bool posioned = false;
     bool infinite_recursion = false;
+    bool drop_glue = false;
     void poison() { posioned = true; }
     bool poisoned() const noexcept { return posioned; }
     bool infinitely_recurses() const noexcept { return infinite_recursion; }

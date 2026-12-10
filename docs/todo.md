@@ -24,48 +24,32 @@
         - [ ] generics: readable, distinct names for instantiated types and functions
 
 #### function body resolution / runtime eval:
-- [ ] see `TODO`s
-    - [ ] move checker structures / scopes in runtime functions should be composed of a `ScopeId` and `MoveMapId`
-        - [x] `ScopeId`: same as current impl, for symbol look-up
-        - [ ] `MoveMapId`: same idea as a scope, but:
-            - [x] tracks DefId -> ExecId and DefId -> ExecIdSliceId tracking where defs were moved (for good diagnostics)
-            - [x] after child(ren) are made, iterate through the union of moves (across branches if applicable) and mark as moved in current, pointing to moves
-            - [x] skip diverging children in `write_back_moves`, `break`/`continue`/`yield` snapshot their path's moves to where they land
-            - [ ] actually record moves
-                - [x] allow re-initialization: `x = foo()` where `x` is previously moved clears the `MoveMap` entry (consider a tombstone value)
-                    - [x] lhs of plain `=` isn't checked for use-after-move
-                    - [x] tombstone has to stop lookup into parent maps
-                    - [x] merges: only live if every path reaching the join reinits (incl. implicit else / zero-iteration loops)
-                    - [x] snapshots: inner map wins over outer instead of a union
-                    - [x] discarded assignment statements don't consume (move) their lhs
-                - [ ] `x = foo()` where `x` is unmoved must destruct old value first (drop glue call before the store)
-                - [x] ban partial moves of structs / variants / unions / arrays
-                - [x] `match`/`is` on a `Destruct` scrutinee moves it: yes except for refs
-                - [ ] handle `f(make_thing())` destructing temporaries after the end of the statement if they're not moved out (prolly create temp `DefId` s)
-                - [x] ban `foo.destruct()` but provide `drop(foo)` which just moves foo out
 
 - [ ] finish runtime (and some compt) solving 
     - `RuntimeSolver` 
         - [ ] closures (rust-like capture semantics): delayable until after backend
-    - [ ] replace `dt self()` with a builtin `Destruct` contract w/ `mt mut destruct()`
-        - [ ] compiler-inserted calls ignore mutability
-        - [ ] members are auto-destructed after the user's `destruct()`(reverse decl order)
-        - [ ] variants: destruct the active field only; unions: ban `Destruct` members or make it manual
+    - [x] replace `dt self()` with a builtin `Destruct` contract w/ `mt mut destruct()`
+        - [x] compiler-inserted calls ignore mutability
+        - [x] members are auto-destructed after the user's `destruct()`(reverse decl order)
+        - [x] variants: destruct the active field only; unions: ban `Destruct` members or make it manual
         - [ ] perhaps warn on `T has Destruct` generic bounds (meaningless since everything gets destructed)
-    - [ ] destruction in HIR via drop glue (plain `ExecFnCall`s, so compt eval could run destructors too)
-        - [ ] synthesize a drop glue fn per type that needs destruction, cached per type (generic instantiations get their own)
-            - [ ] structs: user's `destruct()` (if `has Destruct`), then glue for fields in reverse decl order
-            - [ ] variants: `match` on the active field, glue for its payload
-            - [ ] arrays: loop over elements
-            - [ ] mark glue defs (e.g. `is_drop_glue` or special chars in name) so analyses can tell drops apart from user calls
-        - [ ] insert glue calls (built directly, not thru `solve_fn_call_impl`, borrows ignore mutability)
-            - [ ] block end: block's defs in reverse decl order
-            - [ ] `return`/`break`/`continue`/`yield`: live defs of every scope being exited (needs a scope stack in `RuntimeSolver`)
-            - [ ] reassignment of a live def
-            - [ ] unmoved temporaries at the end of the statement
-        - [ ] drop flags: defs w/ any move in the fn's move map get a synthesized `bool` def
+    - [x] destruction in HIR via drop glue (plain `ExecFnCall`s, so compt eval could run destructors too)
+        - [x] synthesize a drop glue fn per type that needs destruction, cached per type (generic instantiations get their own)
+            - [x] structs: user's `destruct()` (if `has Destruct`), then glue for fields in reverse decl order
+            - [x] variants: `match` on the active field, glue for its payload
+            - [x] arrays: loop over elements
+            - [x] mark glue defs (e.g. `is_drop_glue` or special chars in name) so analyses can tell drops apart from user calls
+        - [x] insert glue calls (built directly, not thru `solve_fn_call_impl`, borrows ignore mutability)
+            - [x] block end: block's defs in reverse decl order
+            - [x] `return`/`break`/`continue`/`yield`: live defs of every scope being exited (needs a scope stack in `RuntimeSolver`)
+            - [x] reassignment of a live def
+            - [x] unmoved temporaries at the end of the statement
+        - [x] drop flags: defs w/ any move in the fn's move map get a synthesized `bool` def
             - init sets it, `ExecMove` clears it, drops become `if flag { glue(&mut x) }`
             - never-moved defs drop unconditionally, LLVM can fold as needed
+        - [x] temporaries needing destruction in loop headers and conditionally evaluated operands (`if`-`else` expressions, `&&`, `||`)
+        - [x] variant decomposition binding only some non-copyable payload members leaks the rest
+        - [ ] codegen: lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`; `ExecMatch::scrutinee` is now the temp's init assignment
     - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 

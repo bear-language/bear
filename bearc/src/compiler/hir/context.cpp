@@ -139,13 +139,15 @@ Context::Context(const bearc_args_t& args, instances instances,
       cached_members_of{cache_members_of_arena, DEFAULT_DEF_CAP},
       cached_statics_of{cached_statics_of_arena, DEFAULT_DEF_CAP}, layouts{DEFAULT_TYPE_CAP},
       layout_ids{DEFAULT_TYPE_CAP}, canon_type_ids_to_layout_ids_arena{DEFAULT_ARENA_CAP},
-      canon_type_ids_to_layout_ids{canonical_generic_args_table_arena,
+      canon_type_ids_to_layout_ids{canon_type_ids_to_layout_ids_arena,
                                    DEFAULT_CANONICAL_TYPE_VEC_CAP},
       offsets{DEFAULT_DEF_CAP}, offset_slices{DEFAULT_DEF_CAP},
       def_id_to_offset_slice_arena{DEFAULT_ARENA_CAP},
       def_id_to_offset_slice{def_id_to_offset_slice_arena, DEFAULT_DEF_CAP},
       canon_tid_to_offset_slice_arena{DEFAULT_ARENA_CAP},
-      canon_tid_to_offset_slice{canonical_generic_args_table_arena, DEFAULT_CANONICAL_TYPE_VEC_CAP},
+      canon_tid_to_offset_slice{canon_tid_to_offset_slice_arena, DEFAULT_CANONICAL_TYPE_VEC_CAP},
+      canon_tid_to_drop_glue_arena{DEFAULT_ARENA_CAP},
+      canon_tid_to_drop_glue{canon_tid_to_drop_glue_arena, DEFAULT_CANONICAL_TYPE_VEC_CAP},
       file_to_spans_to_scopes{DEFAULT_SCOPE_VEC_CAP}, deduction_steps{DEFAULT_TYPE_CAP},
       deduction_step_ids{DEFAULT_TYPE_CAP}, deduction_guides{DEFAULT_TYPE_CAP / 4},
       def_to_deduction_guides_arena{DEFAULT_ARENA_CAP / 4},
@@ -1092,6 +1094,13 @@ void Context::try_print_info() {
             }
         }
         std::cout << ansi_bold_cyan() << "^^^ Instatiated generic functions ^^^\n" << ansi_reset();
+        std::cout << ansi_bold_cyan() << "=== Drop glue ===\n" << ansi_reset();
+        for (const auto did : all_function_dids) {
+            if (def(did).holds<DefFunction>() && def(did).as<DefFunction>().drop_glue) {
+                std::cout << def_to_string(*this, did) << '\n';
+            }
+        }
+        std::cout << ansi_bold_cyan() << "^^^ Drop glue ^^^\n" << ansi_reset();
         std::cout << ansi_bold_magenta() << "^^^^^^^^^^^^^^ HIR dump ^^^^^^^^^^^^^\n"
                   << ansi_reset();
     }
@@ -2835,6 +2844,20 @@ void Context::report_if_c_abi_array(DefId fn_did, TypeId tid) {
     dl.link(emplace_diagnostic(type(tid).span,
                                diag_code::pass_a_pointer_to_the_first_element_instead,
                                diag_type::help, DiagnosticInfoNoPreview{}));
+}
+
+void Context::report_if_compt_needs_drop(DefId did, TypeId tid) {
+    if (def(did).compt && !type_is_copyable(tid)) {
+        emplace_diagnostic(type(tid).span,
+                           diag_code::compt_values_cannot_be_of_a_type_that_needs_destruction,
+                           diag_type::error);
+        if (const auto maybe_did = try_def_for_type(tid)) {
+            const Def& def = this->def(maybe_did.as_id());
+            force_link_diagnostic(emplace_diagnostic_with_message_value(
+                name_span_for_def(maybe_did.as_id()), diag_code::declared_here, diag_type::note,
+                DiagnosticSymbolBeforeMessage{.sid = def.name}));
+        }
+    }
 }
 
 DiagRange Context::report_invalid_contract(DefId did, IdSlice<SymbolId> contract_sid,
@@ -5278,6 +5301,186 @@ bool Context::ensure_has_main_if_exe_build() {
         }
     }
     return false;
+}
+
+TypeId Context::drop_normal_type(TypeId tid) {
+    const Type ty = type(tid);
+    if (ty.holds<TypeArr>()) {
+        const TypeArr arr = ty.as<TypeArr>();
+        const TypeId inner = drop_normal_type(arr.inner);
+        if (inner != arr.inner || ty.mut) {
+            return emplace_type(TypeArr{.inner = inner,
+                                        .compt_size_expr = arr.compt_size_expr,
+                                        .canonical_size = arr.canonical_size},
+                                ty.span, false);
+        }
+        return tid;
+    }
+    return ty.mut ? emplace_type(ty.value, ty.span, false) : tid;
+}
+
+OptId<DefId> Context::drop_glue_for(TypeId tid) {
+    if (type_is_copyable(tid)) {
+        return {};
+    }
+    const CanonicalTypeId canon = type(tid).canonical;
+    if (const auto cached = canon_tid_to_drop_glue.at(canon)) {
+        return cached;
+    }
+    const TypeId norm_tid = drop_normal_type(tid);
+    if (type(norm_tid).canonical != canon) {
+        const auto glue = drop_glue_for(norm_tid);
+        if (glue) {
+            canon_tid_to_drop_glue.insert(canon, glue.as_id());
+        }
+        return glue;
+    }
+
+    const Type ty = type(norm_tid);
+    Span span = ty.span;
+    if (ty.holds<TypeStruct>()) {
+        span = def(ty.as<TypeStruct>().def_id).span;
+    } else if (ty.holds<TypeVariant>()) {
+        span = def(ty.as<TypeVariant>().def_id).span;
+    }
+    const TypeId ref_tid = emplace_type(TypeRef{.inner = norm_tid}, span, true);
+    const DefId self_did = register_def(symbol_id<"self">(), false, false, 0, span, nullptr,
+                                        DefVariable{.type_id = ref_tid});
+    const LexicalCtx lctx{.scope = root_scope(), .map = MoveMapId{}};
+    llvm::SmallVector<ExecId> execs{};
+    llvm::SmallVector<DefId> locals{};
+
+    const auto self_var
+        = [&] { return emplace_exec(ExecVariable{.def_id = self_did, .type_id = ref_tid}, span); };
+    const auto self_place
+        = [&] { return emplace_exec(ExecDeref{.dereferenced = self_var(), .mut = true}, span); };
+    const auto call = [&](DefId fn_did, ExecId arg) {
+        return emplace_exec(ExecFnCall{.callee = emplace_fn_ptr_exec(*this, fn_did, span),
+                                       .args = freeze_id_vec({arg})},
+                            span);
+    };
+    const auto drop_place = [&](TypeId place_tid, ExecId place) -> OptId<ExecId> {
+        const auto glue = drop_glue_for(place_tid);
+        if (!glue) {
+            return {};
+        }
+        return call(glue.as_id(), emplace_exec(ExecBorrow{.borrowee = place, .mut = true}, span));
+    };
+    const auto drop_members = [&](IdSlice<DefId> members, llvm::SmallVectorImpl<ExecId>& out) {
+        for (HirSize i = members.len(); i-- > 0;) {
+            const DefId member_did = def_id(members.get(i));
+            const auto maybe_var = def(member_did).try_as<DefVariable>();
+            if (!maybe_var || def(member_did).statik) {
+                continue;
+            }
+            const auto access
+                = emplace_exec(ExecMemberAccess{.owner = self_place(), .member = member_did}, span);
+            if (const auto eid = drop_place(maybe_var.value().type_id, access)) {
+                out.push_back(eid.as_id());
+            }
+        }
+    };
+    const auto block_of = [&](const llvm::SmallVectorImpl<ExecId>& block_execs) {
+        return emplace_exec(ExecBlock{emplace_block(Block{
+                                .execs = freeze_id_vec(block_execs), .defs = {}, .lctx = lctx})},
+                            span);
+    };
+
+    DefVisitor def_visitor{*this};
+    if (ty.holds<TypeStruct>()) {
+        const DefId struct_did
+            = def_visitor.visit_and_resolve_if_needed(ty.as<TypeStruct>().def_id);
+        if (non_copyable_cause_for_def(struct_did) == struct_did) {
+            const auto maybe_destruct = look_up_local_variable(
+                def(struct_did).as<DefStruct>().scope, symbol_id<"destruct">());
+            if (maybe_destruct) {
+                execs.push_back(call(
+                    try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_destruct.as_id())),
+                    self_var()));
+            }
+        }
+        drop_members(def(struct_did).as<DefStruct>().ordered_members, execs);
+    } else if (ty.holds<TypeVariant>()) {
+        const DefId variant_did
+            = def_visitor.visit_and_resolve_if_needed(ty.as<TypeVariant>().def_id);
+        const DefVariant variant = def(variant_did).as<DefVariant>();
+        for (const auto didx : variant.ordered_members) {
+            const DefId field_did = def_id(didx);
+            const auto maybe_field = def(field_did).try_as<DefVariantField>();
+            if (!maybe_field) {
+                continue;
+            }
+            llvm::SmallVector<ExecId> then_execs{};
+            drop_members(maybe_field.value().members, then_execs);
+            if (then_execs.empty()) {
+                continue;
+            }
+            const ExecId discrim
+                = emplace_exec(ExecBuiltinAccess{.from = self_place(),
+                                                 .kind = builtin_access::variant_discriminant},
+                               span);
+            const ExecId idx
+                = emplace_compt_exec(ExecConst{def(field_did).member_idx}
+                                         .try_down_convert_to(variant.type_of_discriminant())
+                                         .value(),
+                                     span);
+            execs.push_back(emplace_exec(
+                ExecBranch{
+                    .condition = emplace_exec(
+                        ExecBinary{.lhs = discrim, .rhs = idx, .op = binary_op::bool_equal}, span),
+                    .then_block = block_of(then_execs),
+                    .else_block = {}},
+                span));
+        }
+    } else if (ty.holds<TypeArr>()) {
+        const TypeArr arr = ty.as<TypeArr>();
+        const TypeId idx_tid = emplace_type(type(usize_type()).value, span, true);
+        const DefId idx_did = register_def(symbol_id<"i">(), false, false, 0, span, nullptr,
+                                           DefVariable{.type_id = idx_tid});
+        promote_mention_state_of(idx_did, Def::mention_state::used_and_mutated);
+        locals.push_back(idx_did);
+        const auto idx_var = [&] {
+            return emplace_exec(ExecVariable{.def_id = idx_did, .type_id = idx_tid}, span);
+        };
+        const auto usize_const = [&](uint64_t value) {
+            return emplace_compt_exec(
+                ExecConst{ConstantValue{value}}.try_down_convert_to(builtin_usize_type()).value(),
+                span);
+        };
+        execs.push_back(
+            emplace_exec(ExecAssignment{.lhs = idx_var(), .rhs = usize_const(0)}, span));
+        const auto elem_drop = drop_place(
+            arr.inner, emplace_exec(ExecSubscript{.base = self_place(), .index = idx_var()}, span));
+        execs.push_back(emplace_exec(
+            ExecLoop{.condition = emplace_exec(ExecBinary{.lhs = idx_var(),
+                                                          .rhs = usize_const(arr.canonical_size),
+                                                          .op = binary_op::less_than},
+                                               span),
+                     .body = block_of(llvm::SmallVector<ExecId>{elem_drop.as_id()}),
+                     .update = emplace_exec(ExecCompoundAssignment{.lhs = idx_var(),
+                                                                   .rhs = usize_const(1),
+                                                                   .op = binary_op::plus,
+                                                                   .yield_old = false},
+                                            span),
+                     .has_break = false},
+            span));
+    }
+
+    const DefId glue_did
+        = register_def(symbol_id("drop " + type_to_string_without_muts(*this, norm_tid)), false,
+                       false, 0, span, nullptr,
+                       DefFunction{.params = freeze_id_vec({self_did}),
+                                   .param_types = freeze_id_vec({ref_tid}),
+                                   .locals = freeze_id_vec(locals),
+                                   .return_type = {},
+                                   .body = block_of(execs),
+                                   .maybe_generic_args = {},
+                                   .drop_glue = true});
+    promote_mention_state_of(glue_did, Def::mention_state::used);
+    promote_mention_state_of(self_did, Def::mention_state::used_and_mutated);
+    record_function_def(glue_did);
+    canon_tid_to_drop_glue.insert(canon, glue_did);
+    return glue_did;
 }
 
 } // namespace hir

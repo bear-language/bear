@@ -161,7 +161,15 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         return {};
     }
     const DefId did = maybe_did.as_id();
-    const ExecId move_eid = context.emplace_exec(ExecMove{.moved_def = did, .exec = eid}, span);
+    if (const auto it = std::ranges::find(stmt_temps, did);
+        it != stmt_temps.end() && exec.holds<ExecAssignment>()) {
+        const ExecId rvalue_eid = exec.as<ExecAssignment>().rhs;
+        stmt_temps.erase(it);
+        live_defs.erase(std::ranges::find(live_defs, did));
+        return rvalue_eid;
+    }
+    const ExecId move_eid = context.emplace_exec(
+        ExecMove{.moved_def = did, .exec = eid, .drop_flag = drop_flag_for(did)}, span);
     context.move_map(lctx.map).insert(did, move_eid);
     return move_eid;
 }
@@ -488,11 +496,7 @@ RuntimeSolver::lower_generic_args(FileId fid, ScopeId scope, ast_slice_of_generi
         }
     }
 
-    return context.emplace_exec(
-        ExecBlock{context.emplace_block(Block{.execs = context.freeze_id_vec(in_prog_block.execs),
-                                              .defs = context.freeze_id_vec(in_prog_block.defs),
-                                              .lctx = curr_lctx})},
-        block_span);
+    return emplace_block_exec(in_prog_block, curr_lctx, block_span);
 }
 
 OptId<ExecId> RuntimeSolver::handle_use(FileId fid, LexicalCtx lctx, const ast_stmt_t* stmt) {
@@ -590,10 +594,7 @@ OptId<ExecId> RuntimeSolver::handle_return(FileId fid, LexicalCtx lctx, InProgre
             if (maybe_value_eid.has_value()) {
                 ban_returning_ref_to_local(maybe_value_eid.as_id());
             }
-            const auto eid = context.emplace_exec(ExecReturn{.return_value = maybe_value_eid},
-                                                  Span{context, fid, stmt});
-            block.push_back_exec(eid);
-            return eid;
+            return push_return(block, lctx, maybe_value_eid, Span{context, fid, stmt});
         }
     } else {
         if (stmt->stmt.return_stmt.expr) {
@@ -609,14 +610,78 @@ OptId<ExecId> RuntimeSolver::handle_return(FileId fid, LexicalCtx lctx, InProgre
                 DiagnosticSymbolAfterMessage{context.symbol_id(span)}));
         }
     }
-    const auto eid = context.emplace_exec(ExecReturn{.return_value = {}}, Span{context, fid, stmt});
-    block.push_back_exec(eid);
-    return eid;
+    return push_return(block, lctx, {}, Span{context, fid, stmt});
 }
 
 OptId<ExecId> RuntimeSolver::handle_stmt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                          const ast_stmt_t* stmt, storage storage, compt compt,
                                          uint8_t align) {
+    const size_t temps_depth = stmt_temps.size();
+    const size_t exec_pos = block.execs.size();
+    const auto maybe_eid = handle_stmt_impl(fid, lctx, block, stmt, storage, compt, align);
+    InProgressBlock resets{};
+    push_flag_resets(resets, temps_depth, Span{context, fid, stmt});
+    block.execs.insert(block.execs.begin() + static_cast<ptrdiff_t>(exec_pos), resets.execs.begin(),
+                       resets.execs.end());
+    finish_stmt_temps(block, lctx, temps_depth, maybe_eid);
+    return maybe_eid;
+}
+
+void RuntimeSolver::finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, size_t depth,
+                                      OptId<ExecId> stmt_eid) {
+    if (stmt_temps.size() == depth) {
+        return;
+    }
+    const llvm::ArrayRef<DefId> temps = llvm::ArrayRef<DefId>{stmt_temps}.drop_front(depth);
+    if (stmt_eid.empty() || !definitely_diverges(context, stmt_eid.as_id())) {
+        push_drops(block, temps, lctx.map, context.def(temps.back()).span);
+    }
+    for (const DefId did : temps) {
+        if (const auto it = std::find(live_defs.rbegin(), live_defs.rend(), did);
+            it != live_defs.rend()) {
+            live_defs.erase(std::next(it).base());
+        }
+    }
+    stmt_temps.resize(depth);
+}
+
+[[nodiscard]] OptId<ExecId> RuntimeSolver::materialize(ExecId eid, bool mut, bool movable) {
+    const Exec& exec = context.exec(eid);
+    const Span span = exec.span;
+    if (!movable && (context.is_lvalue(eid) || exec.compt)) {
+        return eid;
+    }
+    const auto maybe_tid = infer_type_from_exec(eid);
+    if (maybe_tid.empty()) {
+        return {};
+    }
+    const bool needs_drop = !context.type_is_copyable(maybe_tid.as_id());
+    const bool conditional = needs_drop && conditional_depth;
+    const Type& ty = context.type(maybe_tid.as_id());
+    const TypeId tid
+        = mut && !ty.mut ? context.emplace_type(ty.value, ty.span, true) : maybe_tid.as_id();
+    const DefId did = context.register_def(context.symbol_id<"tmp">(), false, false, 0, span,
+                                           nullptr, DefVariable{.type_id = tid});
+    context.promote_mention_state_of(did, Def::mention_state::used_and_mutated);
+    locals.push_back(did);
+    if (needs_drop) {
+        live_defs.push_back(did);
+        stmt_temps.push_back(did);
+        push_owned(Owned{
+            .did = did, .init = {}, .lhs = {}, .rhs = {}, .flag = {}, .conditional = conditional});
+    }
+    return context.emplace_exec(
+        ExecAssignment{.lhs
+                       = context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span),
+                       .rhs = eid,
+                       .drop_flag = needs_drop && (movable || conditional) ? drop_flag_for(did)
+                                                                           : OptId<DefId>{}},
+        span);
+}
+
+OptId<ExecId> RuntimeSolver::handle_stmt_impl(FileId fid, LexicalCtx lctx, InProgressBlock& block,
+                                              const ast_stmt_t* stmt, storage storage, compt compt,
+                                              uint8_t align) {
 
     switch (stmt->type) {
     case AST_STMT_USE:
@@ -801,25 +866,20 @@ OptId<ExecId> RuntimeSolver::handle_var_decl(FileId fid, LexicalCtx lctx, InProg
 
     // record in scope
     context.insert_variable(lctx.scope, name, did);
+    context.report_if_compt_needs_drop(did, context.def(did).as<DefVariable>().type_id);
 
     // always emplace the did
-    block.push_back_def(did);
+    push_local(block, did);
 
     if (storage != storage::statik) {
         locals.push_back(did);
     }
 
     if (maybe_runtime_eid.has_value()) {
-        ExecId assign_eid
-            = context.emplace_exec(ExecAssignment{.lhs = context.emplace_exec(
-                                                      ExecVariable{
-                                                          .def_id = did,
-                                                          .type_id = maybe_tid.as_id(),
-                                                      },
-                                                      span),
-                                                  .rhs = maybe_runtime_eid.as_id()},
-                                   span);
-        block.push_back_exec(assign_eid);
+        block.push_back_exec(emplace_init(
+            did,
+            context.emplace_exec(ExecVariable{.def_id = did, .type_id = maybe_tid.as_id()}, span),
+            maybe_runtime_eid.as_id(), span));
     }
 
     return maybe_runtime_eid;
@@ -841,6 +901,7 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
     }
 
     TypeId fall_back_tid_which_may_contain_var = maybe_written_tid.as_id();
+    const size_t temps_depth = stmt_temps.size();
 
     OptId<ExecId> maybe_compt_eid{};
     OptId<ExecId> maybe_runtime_eid{};
@@ -881,25 +942,39 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
 
     // record in scope
     context.insert_variable(lctx.scope, name, did);
+    context.report_if_compt_needs_drop(did, context.def(did).as<DefVariable>().type_id);
+
+    if (maybe_runtime_eid && context.exec(maybe_runtime_eid.as_id()).holds<ExecBorrow>()) {
+        ExecId place = context.exec(maybe_runtime_eid.as_id()).as<ExecBorrow>().borrowee;
+        while (const auto maybe_access = context.exec(place).try_as<ExecMemberAccess>()) {
+            place = maybe_access.value().owner;
+        }
+        if (const auto init = context.exec(place).try_as<ExecAssignment>()) {
+            if (const auto tmp = context.exec(init.value().lhs).try_as<ExecVariable>()) {
+                if (const auto it
+                    = std::find(stmt_temps.begin() + static_cast<ptrdiff_t>(temps_depth),
+                                stmt_temps.end(), tmp.value().def_id);
+                    it != stmt_temps.end()) {
+                    stmt_temps.erase(it);
+                    block.defs.push_back(tmp.value().def_id);
+                }
+            }
+        }
+    }
 
     // always emplace the did
-    block.push_back_def(did);
+    push_local(block, did);
 
     if (storage != storage::statik) {
         locals.push_back(did);
     }
 
     if (maybe_runtime_eid.has_value()) {
-        ExecId assign_eid
-            = context.emplace_exec(ExecAssignment{.lhs = context.emplace_exec(
-                                                      ExecVariable{
-                                                          .def_id = did,
-                                                          .type_id = maybe_written_tid.as_id(),
-                                                      },
-                                                      span),
-                                                  .rhs = maybe_runtime_eid.as_id()},
-                                   span);
-        block.push_back_exec(assign_eid);
+        block.push_back_exec(emplace_init(
+            did,
+            context.emplace_exec(ExecVariable{.def_id = did, .type_id = maybe_written_tid.as_id()},
+                                 span),
+            maybe_runtime_eid.as_id(), span));
     }
 
     return {};
@@ -956,6 +1031,9 @@ OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InPro
             return {};
         }
     }
+    const auto maybe_result_tid = infer_type_from_exec(maybe_eid.as_id());
+    const bool discards_owned
+        = maybe_result_tid && !context.type_is_copyable(maybe_result_tid.as_id());
     DiagLinker dl{context};
     // guard unused expr result
     if (!exec_result_is_used(context, maybe_eid.as_id())) {
@@ -985,6 +1063,12 @@ OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InPro
             }
         }
     }
+    if (discards_owned) {
+        maybe_eid = materialize(maybe_eid.as_id(), false);
+        if (maybe_eid.empty()) {
+            return {};
+        }
+    }
     block.push_back_exec(maybe_eid.as_id());
     return maybe_eid;
 }
@@ -1012,6 +1096,7 @@ OptId<ExecId> RuntimeSolver::handle_break(FileId fid, LexicalCtx lctx, InProgres
     current_loop_has_break = true;
     current_loop_exit_maps->push_back(
         snapshot_moves(context, lctx.map, current_loop_base_map.as_id()));
+    const auto _ = push_exit_drops(block, lctx, loop_drop_depth, {}, Span{context, fid, stmt});
     const auto eid = context.emplace_exec(
         ExecJump{.block = current_loop_block_eid.as_id(), .spot = jump_spot::end},
         Span{context, fid, stmt});
@@ -1042,6 +1127,7 @@ OptId<ExecId> RuntimeSolver::handle_continue(FileId fid, LexicalCtx lctx, InProg
     const MoveMapId snapshot = snapshot_moves(context, lctx.map, current_loop_base_map.as_id());
     current_loop_exit_maps->push_back(snapshot);
     current_loop_back_edge_maps->push_back(snapshot);
+    const auto _ = push_exit_drops(block, lctx, loop_drop_depth, {}, Span{context, fid, stmt});
     const auto eid = context.emplace_exec(
         ExecJump{.block = current_loop_block_eid.as_id(), .spot = jump_spot::start},
         Span{context, fid, stmt});
@@ -1062,8 +1148,10 @@ OptId<ExecId> RuntimeSolver::handle_yield(FileId fid, LexicalCtx lctx, InProgres
         current_match->result_tid = infer_type_from_exec(maybe_value_eid.as_id());
     }
     current_match->exit_maps.push_back(snapshot_moves(context, lctx.map, current_match->base_map));
-    const auto eid
-        = context.emplace_exec(ExecYield{.yield_value = maybe_value_eid}, Span{context, fid, stmt});
+    const auto eid = context.emplace_exec(
+        ExecYield{.yield_value = push_exit_drops(block, lctx, current_match->drop_depth,
+                                                 maybe_value_eid, Span{context, fid, stmt})},
+        Span{context, fid, stmt});
     block.push_back_exec(eid);
     return eid;
 }
@@ -1078,8 +1166,23 @@ OptId<ExecId> RuntimeSolver::solve_loop(FileId fid, LexicalCtx lctx, Span span,
 
     inside_loop_header = true;
     const auto before_solving_cond_diag_cnt = context.diagnostic_count();
-    const auto maybe_cond_eid
+    const size_t temps_depth = stmt_temps.size();
+    auto maybe_cond_eid
         = solve_expr(fid, cond_lctx, cond_expr, context.type_for_builtin(builtin_type::boolean));
+    OptId<ExecId> cond_prelude{};
+    if (maybe_cond_eid && stmt_temps.size() > temps_depth) {
+        const Span cond_span = context.exec(maybe_cond_eid.as_id()).span;
+        InProgressBlock header{};
+        push_flag_resets(header, temps_depth, cond_span);
+        const TypeId bool_tid = context.type_for_builtin(builtin_type::boolean);
+        // TODO: `cond` is declared in the header block but read after it
+        const DefId cond_did = emplace_hidden_local(header, context.symbol_id<"cond">(), bool_tid,
+                                                    cond_span, maybe_cond_eid);
+        finish_stmt_temps(header, cond_lctx, temps_depth, {});
+        cond_prelude = emplace_block_exec(header, cond_lctx, cond_span);
+        maybe_cond_eid = context.emplace_exec(ExecVariable{.def_id = cond_did, .type_id = bool_tid},
+                                              cond_span);
+    }
     const auto after_solving_cond_diag_cnt = context.diagnostic_count();
     if (maybe_cond_eid.has_value()) {
         try_warn_suspicious_assignment_in_cond(maybe_cond_eid.as_id());
@@ -1105,7 +1208,7 @@ OptId<ExecId> RuntimeSolver::solve_loop(FileId fid, LexicalCtx lctx, Span span,
 
     inside_loop_header = outer_inside_loop_header;
     const auto maybe_loop_eid = solve_loop_core(fid, cond_lctx, span, maybe_cond_eid, cooked,
-                                                update_expr, body_stmt, {}, true);
+                                                update_expr, body_stmt, {}, true, cond_prelude);
     write_back_moves(context, lctx.map, {MoveExit{.map = cond_lctx.map, .body = {}}});
     return maybe_loop_eid;
 }
@@ -1114,7 +1217,8 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
                                              OptId<ExecId> maybe_cond_eid, bool cooked,
                                              const ast_expr_t* update_expr,
                                              const ast_stmt_t* body_stmt, LoopPrelude prelude,
-                                             bool cond_reruns_in_lctx_map) {
+                                             bool cond_reruns_in_lctx_map,
+                                             OptId<ExecId> cond_prelude) {
     const MoveMapId iter_base
         = cond_reruns_in_lctx_map ? context.move_map(lctx.map).parent_map().as_id() : lctx.map;
     const bool outer_inside_loop_header = inside_loop_header;
@@ -1125,6 +1229,8 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
     const OptId<ExecId> outer_loop_block_eid = current_loop_block_eid;
     const bool outer_loop_has_break = current_loop_has_break;
     const OptId<MoveMapId> outer_loop_base_map = current_loop_base_map;
+    const HirSize outer_loop_drop_depth = loop_drop_depth;
+    loop_drop_depth = static_cast<HirSize>(live_defs.size());
     llvm::SmallVector<MoveMapId>* const outer_loop_exit_maps = current_loop_exit_maps;
     llvm::SmallVector<MoveMapId>* const outer_loop_back_edge_maps = current_loop_back_edge_maps;
     llvm::SmallVector<MoveMapId> loop_exit_maps{};
@@ -1156,6 +1262,7 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
     current_loop_block_eid = outer_loop_block_eid;
     current_loop_has_break = outer_loop_has_break;
     current_loop_base_map = outer_loop_base_map;
+    loop_drop_depth = outer_loop_drop_depth;
     current_loop_exit_maps = outer_loop_exit_maps;
     current_loop_back_edge_maps = outer_loop_back_edge_maps;
 
@@ -1163,8 +1270,10 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
     const MoveMapId update_map = context.make_persistent_move_map(body_lctx.map);
     if (update_expr) {
         inside_loop_header = true;
+        const LexicalCtx update_lctx{.scope = lctx.scope, .map = update_map};
+        const size_t temps_depth = stmt_temps.size();
         maybe_update_eid
-            = solve_expr(fid, LexicalCtx{.scope = lctx.scope, .map = update_map}, update_expr);
+            = wrap_temps(update_lctx, temps_depth, solve_expr(fid, update_lctx, update_expr));
         cooked |= maybe_update_eid.empty();
     }
     inside_loop_header = outer_inside_loop_header;
@@ -1226,6 +1335,24 @@ OptId<ExecId> RuntimeSolver::solve_loop_core(FileId fid, LexicalCtx lctx, Span s
         return {};
     }
 
+    if (cond_prelude) {
+        InProgressBlock exit_block{};
+        exit_block.push_back_exec(
+            context.emplace_exec(ExecJump{.block = loop_eid, .spot = jump_spot::end}, body_span));
+        InProgressBlock body_block{};
+        body_block.push_back_exec(cond_prelude.as_id());
+        body_block.push_back_exec(context.emplace_exec(
+            ExecBranch{.condition = maybe_cond_eid.as_id(),
+                       .then_block = maybe_body_eid.as_id(),
+                       .else_block = emplace_block_exec(exit_block, lctx, body_span)},
+            body_span));
+        context.set_reserved_exec_value(
+            loop_eid, ExecLoop{.condition = {},
+                               .body = emplace_block_exec(body_block, lctx, body_span),
+                               .update = maybe_update_eid,
+                               .has_break = true});
+        return loop_eid;
+    }
     context.set_reserved_exec_value(loop_eid, ExecLoop{.condition = maybe_cond_eid.as_id(),
                                                        .body = maybe_body_eid.as_id(),
                                                        .update = maybe_update_eid,
@@ -1262,11 +1389,7 @@ OptId<ExecId> RuntimeSolver::handle_for(FileId fid, LexicalCtx lctx, InProgressB
     }
     for_block.push_back_exec(maybe_loop_eid.as_id());
 
-    block.push_back_exec(context.emplace_exec(
-        ExecBlock{context.emplace_block(Block{.execs = context.freeze_id_vec(for_block.execs),
-                                              .defs = context.freeze_id_vec(for_block.defs),
-                                              .lctx = for_lctx})},
-        span));
+    block.push_back_exec(emplace_block_exec(for_block, for_lctx, span));
     return maybe_loop_eid;
 }
 
@@ -1312,11 +1435,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         if (handle_stmt(fid, inner_lctx, inner, body).empty() && inner.execs.empty()) {
             return {};
         }
-        return context.emplace_exec(
-            ExecBlock{context.emplace_block(Block{.execs = context.freeze_id_vec(inner.execs),
-                                                  .defs = context.freeze_id_vec(inner.defs),
-                                                  .lctx = inner_lctx})},
-            body_span);
+        return emplace_block_exec(inner, inner_lctx, body_span);
     };
 
     const LexicalCtx then_lctx{
@@ -1404,11 +1523,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     if (maybe_then_eid.has_value() && !then_prelude.defs.empty()) {
         then_prelude.push_back_exec(maybe_then_eid.as_id());
         maybe_then_eid
-            = context.emplace_exec(ExecBlock{context.emplace_block(
-                                       Block{.execs = context.freeze_id_vec(then_prelude.execs),
-                                             .defs = context.freeze_id_vec(then_prelude.defs),
-                                             .lctx = then_lctx})},
-                                   Span{context, fid, if_stmt.body_stmt});
+            = emplace_block_exec(then_prelude, then_lctx, Span{context, fid, if_stmt.body_stmt});
     }
 
     OptId<ExecId> maybe_else_eid{};
@@ -1682,16 +1797,13 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         if (maybe_consumed_eid.empty()) {
             return {};
         }
-        scrutinee_eid = maybe_consumed_eid.as_id();
-        maybe_tmp_did
-            = context.register_def(context.symbol_id<"match scrutinee">(), false, false, 0,
-                                   scrutinee_span, nullptr, DefVariable{.type_id = scrutinee_tid});
-        context.promote_mention_state_of(maybe_tmp_did.as_id(),
-                                         Def::mention_state::used_and_mutated);
-        locals.push_back(maybe_tmp_did.as_id());
-        scrutinee_ref_eid = context.emplace_exec(
-            ExecVariable{.def_id = maybe_tmp_did.as_id(), .type_id = scrutinee_tid},
-            scrutinee_span);
+        const auto maybe_tmp_eid = materialize(maybe_consumed_eid.as_id(), false, true);
+        if (maybe_tmp_eid.empty()) {
+            return {};
+        }
+        scrutinee_eid = maybe_tmp_eid.as_id();
+        scrutinee_ref_eid = context.exec(scrutinee_eid).as<ExecAssignment>().lhs;
+        maybe_tmp_did = context.exec(scrutinee_ref_eid).as<ExecVariable>().def_id;
     }
 
     const TypeId pattern_tid = context.try_decay(scrutinee_tid);
@@ -1711,8 +1823,11 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                                           range_span);
     };
 
-    MatchCtx match_ctx{
-        .result_tid = maybe_into_tid, .base_map = lctx.map, .exit_maps = {}, .poisoned = false};
+    MatchCtx match_ctx{.result_tid = maybe_into_tid,
+                       .base_map = lctx.map,
+                       .drop_depth = static_cast<HirSize>(live_defs.size()),
+                       .exit_maps = {},
+                       .poisoned = false};
     MatchCtx* const outer_match = current_match;
     bool poisoned = false;
     llvm::SmallVector<ExecId> branch_eids{};
@@ -1807,15 +1922,13 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
             if (match_ctx.result_tid.empty()) {
                 match_ctx.result_tid = infer_type_from_exec(maybe_value_eid.as_id());
             }
-            block.push_back_exec(
-                context.emplace_exec(ExecYield{.yield_value = maybe_value_eid}, branch_span));
+            block.push_back_exec(context.emplace_exec(
+                ExecYield{.yield_value = push_exit_drops(block, branch_lctx, match_ctx.drop_depth,
+                                                         maybe_value_eid, branch_span)},
+                branch_span));
             match_ctx.exit_maps.push_back(branch_lctx.map);
         }
-        const ExecId body_eid = context.emplace_exec(
-            ExecBlock{context.emplace_block(Block{.execs = context.freeze_id_vec(block.execs),
-                                                  .defs = context.freeze_id_vec(block.defs),
-                                                  .lctx = branch_lctx})},
-            branch_span);
+        const ExecId body_eid = emplace_block_exec(block, branch_lctx, branch_span);
         branch_eids.push_back(context.emplace_exec(
             ExecMatchBranch{.patterns = context.freeze_id_vec(pattern_eids), .body = body_eid},
             branch_span));
@@ -1831,6 +1944,7 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         return {};
     }
 
+    assert(maybe_tmp_did.empty() || context.exec(scrutinee_eid).holds<ExecAssignment>());
     return context.emplace_exec(ExecMatch{.scrutinee = scrutinee_eid,
                                           .branches = context.freeze_id_vec(branch_eids),
                                           .scrutinee_tmp = maybe_tmp_did,
@@ -1893,8 +2007,10 @@ OptId<ExecId> RuntimeSolver::handle_ternary_if(FileId fid, LexicalCtx lctx, cons
                                .map = context.make_persistent_move_map(lctx.map)};
     const LexicalCtx else_lctx{.scope = lctx.scope,
                                .map = context.make_persistent_move_map(lctx.map)};
+    ++conditional_depth;
     const auto maybe_then_eid = solve_expr(fid, then_lctx, tif.happy_expr, maybe_into_tid);
     const auto maybe_else_eid = solve_expr(fid, else_lctx, tif.else_expr, maybe_into_tid);
+    --conditional_depth;
     write_back_moves(context, lctx.map,
                      {MoveExit{.map = then_lctx.map, .body = maybe_then_eid},
                       MoveExit{.map = else_lctx.map, .body = maybe_else_eid}});
@@ -2002,15 +2118,24 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
         const DefId did = context.register_def(name, false, false, 0, span, nullptr,
                                                DefVariable{.type_id = tid});
         context.insert_variable(branch_lctx.scope, name, did);
-        block.push_back_def(did);
+        push_local(block, did);
         locals.push_back(did);
-        block.push_back_exec(context.emplace_exec(
-            ExecAssignment{.lhs = context.mark_as_mutated(context.emplace_exec(
-                               ExecVariable{.def_id = did, .type_id = tid}, span)),
-                           .rhs = rhs_eid},
-            span));
+        block.push_back_exec(emplace_init(did,
+                                          context.mark_as_mutated(context.emplace_exec(
+                                              ExecVariable{.def_id = did, .type_id = tid}, span)),
+                                          rhs_eid, span));
     }
     if (ok && moves_variant) {
+        const Span span{context, fid, decomp_expr};
+        for (HirSize i = members.len(); i-- > decomp.vars.len;) {
+            const DefId member_did = context.def_id(members.get(i));
+            if (const auto eid = drop_place(
+                    context.emplace_exec(
+                        ExecMemberAccess{.owner = variant_eid, .member = member_did}, span),
+                    context.def(member_did).as<DefVariable>().type_id, span)) {
+                block.push_back_exec(eid.as_id());
+            }
+        }
         const auto maybe_move_eid = consume(branch_lctx, variant_eid);
         if (maybe_move_eid.empty()) {
             return false;
@@ -2029,10 +2154,14 @@ OptId<ExecId> RuntimeSolver::handle_borrow(FileId fid, LexicalCtx lctx, const as
         return {};
     }
 
+    const auto maybe_place_eid = materialize(maybe_inner_eid.as_id(), expr->expr.borrow.mut);
+    if (maybe_place_eid.empty()) {
+        return {};
+    }
     return try_checked_borrow(context,
                               expr->expr.borrow.mut
-                                  ? context.mark_as_mutated(maybe_inner_eid.as_id())
-                                  : maybe_inner_eid.as_id(),
+                                  ? context.mark_as_mutated(maybe_place_eid.as_id())
+                                  : maybe_place_eid.as_id(),
                               expr->expr.borrow.mut, Span{context, fid, expr});
 }
 
@@ -2524,12 +2653,21 @@ OptId<ExecId> RuntimeSolver::handle_assign(FileId fid, LexicalCtx lctx, const as
                                     Span{context, fid, expr});
     }
 
-    if (const auto var = context.exec(maybe_lhs_eid.as_id()).try_as<ExecVariable>();
-        plain_assign && var.has_value() && context.moved(lctx.map, var.value().def_id)) {
-        context.move_map(lctx.map).reinit(var.value().def_id);
+    OptId<DefId> maybe_flag{};
+    if (const auto var = context.exec(maybe_lhs_eid.as_id()).try_as<ExecVariable>()) {
+        const DefId did = var.value().def_id;
+        if (context.moved(lctx.map, did)) {
+            maybe_flag = drop_flag_for(did);
+            context.move_map(lctx.map).reinit(did);
+        } else if (const Owned* o = find_owned(did)) {
+            maybe_flag = o->flag;
+        }
     }
     return context.emplace_exec(
-        ExecAssignment{.lhs = maybe_lhs_eid.as_id(), .rhs = maybe_rhs_eid.as_id()},
+        ExecAssignment{.lhs = maybe_lhs_eid.as_id(),
+                       .rhs = maybe_rhs_eid.as_id(),
+                       .drop_old_glue = context.drop_glue_for(maybe_lhs_tid.as_id()),
+                       .drop_flag = maybe_flag},
         Span{context, fid, expr});
 }
 
@@ -2628,13 +2766,12 @@ OptId<ExecId> RuntimeSolver::handle_is(FileId fid, LexicalCtx lctx, const ast_ex
                                        lhs_span, nullptr, DefVariable{.type_id = lhs_tid});
             context.promote_mention_state_of(tmp_did, Def::mention_state::used);
             locals.push_back(tmp_did);
-            decomp_target->outer_block.push_back_def(tmp_did);
+            push_local(decomp_target->outer_block, tmp_did);
             scrutinee_eid = context.emplace_exec(
                 ExecVariable{.def_id = tmp_did, .type_id = lhs_tid}, lhs_span);
             decomp_target->outer_block.push_back_exec(
-                context.emplace_exec(ExecAssignment{.lhs = context.mark_as_mutated(scrutinee_eid),
-                                                    .rhs = maybe_consumed_eid.as_id()},
-                                     lhs_span));
+                emplace_init(tmp_did, context.mark_as_mutated(scrutinee_eid),
+                             maybe_consumed_eid.as_id(), lhs_span));
         }
         if (!decompose_variant(fid, decomp_target->then_lctx, decomp_target->then_block,
                                pattern_expr, hopefully_var_field, scrutinee_eid)) {
@@ -2882,6 +3019,13 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
     OptId<ExecId> maybe_lhs = solve_place(fid, lctx, expr->expr.binary.lhs);
     if (!maybe_lhs.has_value()) {
         return {}; // poisoned
+    }
+    if (const auto maybe_tid = infer_type_from_exec(maybe_lhs.as_id());
+        maybe_tid && !context.type_is_copyable(maybe_tid.as_id())) {
+        maybe_lhs = materialize(maybe_lhs.as_id(), false);
+        if (!maybe_lhs.has_value()) {
+            return {};
+        }
     }
     ExecId lhs_eid = maybe_lhs.as_id();
 
@@ -3223,7 +3367,10 @@ OptId<ExecId> RuntimeSolver::handle_arithmetic_logical_or_bool_binary(FileId fid
         }
     }
 
+    const bool short_circuits = op == binary_op::bool_or || op == binary_op::bool_and;
+    conditional_depth += short_circuits;
     OptId<ExecId> rhs = solve_expr(fid, lctx, expr->expr.binary.rhs);
+    conditional_depth -= short_circuits;
     if (!rhs.has_value()) {
         cooked = true;
     }
@@ -3545,12 +3692,237 @@ OptId<ExecId> RuntimeSolver::solve_binary_exec(ExecId lhs_eid, binary_op op, Exe
     return context.emplace_exec(ExecBinary{.lhs = lhs_eid, .rhs = rhs_eid, .op = op}, span);
 }
 
-ExecId RuntimeSolver::emplace_block_exec(const InProgressBlock& block, LexicalCtx lctx, Span span) {
+RuntimeSolver::~RuntimeSolver() {
+    for (const Owned& o : owned) {
+        if (o.init) {
+            context.set_reserved_exec_value(o.init.as_id(),
+                                            ExecAssignment{.lhs = o.lhs, .rhs = o.rhs});
+        }
+    }
+}
+
+void RuntimeSolver::set_params(IdSlice<DefId> params) {
+    this->params = params;
+    for (const auto didx : params) {
+        const DefId did = context.def_id(didx);
+        live_defs.push_back(did);
+        if (!context.type_is_copyable(context.def(did).as<DefVariable>().type_id)) {
+            push_owned(Owned{.did = did, .init = {}, .lhs = {}, .rhs = {}, .flag = {}});
+        }
+    }
+}
+
+ExecId RuntimeSolver::finish_fn_body(ExecId body_eid, LexicalCtx lctx) {
+    const Span span = context.exec(body_eid).span;
+    InProgressBlock block{};
+    llvm::SmallVector<DefId> param_dids{};
+    for (const auto didx : params) {
+        const DefId did = context.def_id(didx);
+        param_dids.push_back(did);
+        if (const Owned* o = find_owned(did); o && o->flag) {
+            block.push_back_exec(set_flag(o->flag.as_id(), true, span));
+        }
+    }
+    block.push_back_exec(body_eid);
+    if (!definitely_diverges(context, body_eid)) {
+        push_drops(block, param_dids, lctx.map, span);
+    }
+    return block.execs.size() == 1 ? body_eid : emplace_block_exec(block, lctx, span);
+}
+
+ExecId RuntimeSolver::finish_fn_expr_body(ExecId value_eid, LexicalCtx lctx, Span span) {
+    InProgressBlock block{};
+    push_return(block, lctx, value_eid, span);
+    return finish_fn_body(emplace_block_exec(block, lctx, span), lctx);
+}
+
+ExecId RuntimeSolver::push_return(InProgressBlock& block, LexicalCtx lctx, OptId<ExecId> value,
+                                  Span span) {
+    const ExecId eid = context.emplace_exec(
+        ExecReturn{.return_value = push_exit_drops(block, lctx, 0, value, span)}, span);
+    block.push_back_exec(eid);
+    return eid;
+}
+
+ExecId RuntimeSolver::emplace_block_exec(InProgressBlock& block, LexicalCtx lctx, Span span) {
+    for (const DefId did : block.defs) {
+        if (Owned* o = find_owned(did); o && o->init) {
+            context.set_reserved_exec_value(
+                o->init.as_id(),
+                ExecAssignment{.lhs = o->lhs, .rhs = o->rhs, .drop_flag = o->flag});
+            o->init = {};
+        }
+    }
+    if (block.execs.empty() || !definitely_diverges(context, block.execs.back())) {
+        push_drops(block, block.defs, lctx.map, span);
+    }
+    for (const DefId did : block.defs) {
+        if (const auto it = std::find(live_defs.rbegin(), live_defs.rend(), did);
+            it != live_defs.rend()) {
+            live_defs.erase(std::next(it).base());
+        }
+    }
     return context.emplace_exec(
         ExecBlock{context.emplace_block(Block{.execs = context.freeze_id_vec(block.execs),
                                               .defs = context.freeze_id_vec(block.defs),
                                               .lctx = lctx})},
         span);
+}
+
+void RuntimeSolver::push_local(InProgressBlock& block, DefId did) {
+    block.defs.push_back(did);
+    live_defs.push_back(did);
+}
+
+ExecId RuntimeSolver::emplace_init(DefId did, ExecId lhs, ExecId rhs, Span span) {
+    if (context.type_is_copyable(context.def(did).as<DefVariable>().type_id)) {
+        return context.emplace_exec(ExecAssignment{.lhs = lhs, .rhs = rhs}, span);
+    }
+    const ExecId eid = context.reserve_exec(span);
+    push_owned(Owned{.did = did, .init = eid, .lhs = lhs, .rhs = rhs, .flag = {}});
+    return eid;
+}
+
+void RuntimeSolver::push_owned(Owned o) {
+    owned.push_back(o);
+    owned_idx.insert(o.did, CountId{static_cast<HirSize>(owned.size())});
+}
+
+RuntimeSolver::Owned* RuntimeSolver::find_owned(DefId did) {
+    const auto idx = owned_idx.at(did);
+    return idx ? &owned[idx.as_id().raw() - 1] : nullptr;
+}
+
+OptId<DefId> RuntimeSolver::drop_flag_for(DefId did) {
+    Owned* o = find_owned(did);
+    if (!o) {
+        return {};
+    }
+    if (o->flag.empty()) {
+        const Span span = context.def(did).span;
+        o->flag = context.register_def(
+            context.symbol_id(std::string{context.symbol(context.def(did).name)} + " drop flag"),
+            false, false, 0, span, nullptr,
+            DefVariable{.type_id = context.emplace_type(
+                            context.type(context.type_for_builtin(builtin_type::boolean)).value,
+                            span, true)});
+        context.promote_mention_state_of(o->flag.as_id(), Def::mention_state::used_and_mutated);
+        locals.push_back(o->flag.as_id());
+    }
+    return o->flag;
+}
+
+OptId<ExecId> RuntimeSolver::drop_place(ExecId place, TypeId tid, Span span) {
+    const auto glue = context.drop_glue_for(tid);
+    if (!glue) {
+        return {};
+    }
+    return context.emplace_exec(
+        ExecFnCall{.callee = emplace_fn_ptr_exec(context, glue.as_id(), span),
+                   .args = context.freeze_id_vec(
+                       {context.emplace_exec(ExecBorrow{.borrowee = place, .mut = true}, span)})},
+        span);
+}
+
+ExecId RuntimeSolver::set_flag(DefId flag, bool value, Span span) {
+    return context.emplace_exec(
+        ExecAssignment{.lhs = context.emplace_exec(
+                           ExecVariable{.def_id = flag,
+                                        .type_id = context.def(flag).as<DefVariable>().type_id},
+                           span),
+                       .rhs = context.emplace_compt_exec(ExecConst{ConstantValue{value}}, span)},
+        span);
+}
+
+void RuntimeSolver::push_flag_resets(InProgressBlock& block, size_t depth, Span span) {
+    for (const DefId did : llvm::ArrayRef<DefId>{stmt_temps}.drop_front(depth)) {
+        if (const Owned* o = find_owned(did); o->conditional) {
+            block.push_back_exec(set_flag(o->flag.as_id(), false, span));
+        }
+    }
+}
+
+OptId<ExecId> RuntimeSolver::wrap_temps(LexicalCtx lctx, size_t depth, OptId<ExecId> maybe_eid) {
+    if (maybe_eid.empty() || stmt_temps.size() == depth) {
+        return maybe_eid;
+    }
+    const Span span = context.exec(maybe_eid.as_id()).span;
+    InProgressBlock block{};
+    push_flag_resets(block, depth, span);
+    block.push_back_exec(maybe_eid.as_id());
+    finish_stmt_temps(block, lctx, depth, {});
+    return emplace_block_exec(block, lctx, span);
+}
+
+OptId<ExecId> RuntimeSolver::drop_exec(DefId did, MoveMapId map, Span span) {
+    const auto maybe_var = context.def(did).try_as<DefVariable>();
+    if (!maybe_var || context.def(did).compt || context.def(did).statik) {
+        return {};
+    }
+    const TypeId tid = maybe_var.value().type_id;
+    const auto maybe_call = drop_place(
+        context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span), tid, span);
+    if (!maybe_call) {
+        return {};
+    }
+    context.promote_mention_state_of(did, Def::mention_state::used);
+    const ExecId call = maybe_call.as_id();
+    if (const Owned* o = find_owned(did);
+        context.moved(map, did).empty() && (!o || !o->conditional)) {
+        return call;
+    }
+    const auto flag = drop_flag_for(did);
+    if (!flag) {
+        return {};
+    }
+    InProgressBlock then_block{};
+    then_block.push_back_exec(call);
+    return context.emplace_exec(
+        ExecBranch{.condition = context.emplace_exec(
+                       ExecVariable{.def_id = flag.as_id(),
+                                    .type_id = context.def(flag.as_id()).as<DefVariable>().type_id},
+                       span),
+                   .then_block = emplace_block_exec(
+                       then_block, LexicalCtx{.scope = context.root_scope(), .map = map}, span),
+                   .else_block = {}},
+        span);
+}
+
+void RuntimeSolver::push_drops(InProgressBlock& block, llvm::ArrayRef<DefId> defs, MoveMapId map,
+                               Span span) {
+    for (const DefId did : llvm::reverse(defs)) {
+        if (const auto eid = drop_exec(did, map, span)) {
+            block.push_back_exec(eid.as_id());
+        }
+    }
+}
+
+OptId<ExecId> RuntimeSolver::push_exit_drops(InProgressBlock& block, LexicalCtx lctx, HirSize depth,
+                                             OptId<ExecId> value, Span span) {
+    InProgressBlock drops{};
+    push_drops(drops, llvm::ArrayRef<DefId>{live_defs}.drop_front(depth), lctx.map, span);
+    if (drops.execs.empty()) {
+        return value;
+    }
+    if (value && !context.exec(value.as_id()).compt) {
+        const auto maybe_tid = infer_type_from_exec(value.as_id());
+        if (maybe_tid) {
+            const DefId tmp_did
+                = context.register_def(context.symbol_id<"exit value">(), false, false, 0, span,
+                                       nullptr, DefVariable{.type_id = maybe_tid.as_id()});
+            context.promote_mention_state_of(tmp_did, Def::mention_state::used_and_mutated);
+            locals.push_back(tmp_did);
+            const auto tmp_var = [&] {
+                return context.emplace_exec(
+                    ExecVariable{.def_id = tmp_did, .type_id = maybe_tid.as_id()}, span);
+            };
+            block.push_back_exec(
+                context.emplace_exec(ExecAssignment{.lhs = tmp_var(), .rhs = value.as_id()}, span));
+            value = tmp_var();
+        }
+    }
+    block.execs.append(drops.execs);
+    return value;
 }
 
 DefId RuntimeSolver::emplace_hidden_local(InProgressBlock& block, SymbolId name, TypeId tid,
@@ -3559,13 +3931,12 @@ DefId RuntimeSolver::emplace_hidden_local(InProgressBlock& block, SymbolId name,
         = context.register_def(name, false, false, 0, span, nullptr, DefVariable{.type_id = tid});
     context.promote_mention_state_of(did, Def::mention_state::used);
     locals.push_back(did);
-    block.push_back_def(did);
+    push_local(block, did);
     if (maybe_init_eid.has_value()) {
-        block.push_back_exec(context.emplace_exec(
-            ExecAssignment{.lhs = context.mark_as_mutated(context.emplace_exec(
-                               ExecVariable{.def_id = did, .type_id = tid}, span)),
-                           .rhs = maybe_init_eid.as_id()},
-            span));
+        block.push_back_exec(emplace_init(did,
+                                          context.mark_as_mutated(context.emplace_exec(
+                                              ExecVariable{.def_id = did, .type_id = tid}, span)),
+                                          maybe_init_eid.as_id(), span));
     }
     return did;
 }
@@ -3656,16 +4027,15 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
     const DefId did
         = context.register_def(name, false, false, 0, span, nullptr, DefVariable{.type_id = tid});
     context.insert_variable(body_lctx.scope, name, did);
-    prelude.push_back_def(did);
+    push_local(prelude, did);
     locals.push_back(did);
 
     // push_back regardless of `ok` to minimize cascades
     if (maybe_rhs_eid.has_value()) {
-        prelude.push_back_exec(context.emplace_exec(
-            ExecAssignment{.lhs = context.mark_as_mutated(context.emplace_exec(
-                               ExecVariable{.def_id = did, .type_id = tid}, span)),
-                           .rhs = maybe_rhs_eid.as_id()},
-            span));
+        prelude.push_back_exec(emplace_init(did,
+                                            context.mark_as_mutated(context.emplace_exec(
+                                                ExecVariable{.def_id = did, .type_id = tid}, span)),
+                                            maybe_rhs_eid.as_id(), span));
     }
     return ok;
 }
@@ -3741,7 +4111,7 @@ OptId<ExecId> RuntimeSolver::solve_non_iterable_for_in(FileId fid, LexicalCtx lc
                                    = context.register_def(name, false, false, 0, each_span, nullptr,
                                                           DefVariable{.type_id = tid});
                                context.insert_variable(body_lctx.scope, name, did);
-                               prelude.push_back_def(did);
+                               push_local(prelude, did);
                                locals.push_back(did);
                                return false;
                            });
@@ -4232,7 +4602,7 @@ OptId<ExecId> RuntimeSolver::handle_for_compt(FileId fid, LexicalCtx lctx, InPro
                                    DefVariable{.type_id = tid, .compt_value = maybe_value_eid});
         context.insert_variable(iter_lctx.scope, name, did);
         InProgressBlock iteration{};
-        iteration.push_back_def(did);
+        push_local(iteration, did);
         const auto maybe_body_eid = solve_block(fid, iter_lctx, for_in.body_stmt);
         if (maybe_body_eid.empty()) {
             cooked = true;

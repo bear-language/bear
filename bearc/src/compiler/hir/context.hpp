@@ -685,6 +685,7 @@ class Context {
     // returns true on an invalid return type
     bool report_invalid_return_type(TypeId return_tid, bool is_compt);
     void report_if_c_abi_array(DefId fn_did, TypeId tid);
+    void report_if_compt_needs_drop(DefId did, TypeId tid);
 
     DiagRange report_invalid_contract(DefId did, IdSlice<SymbolId> contract_sid,
                                       Span contract_mention_span);
@@ -934,6 +935,10 @@ class Context {
     [[nodiscard]] bool type_is_copyable(TypeId tid);
 
     [[nodiscard]] OptId<DefId> non_copyable_cause_for_def(DefId did);
+
+    [[nodiscard]] OptId<DefId> drop_glue_for(TypeId tid);
+
+    [[nodiscard]] TypeId drop_normal_type(TypeId tid);
 
     [[nodiscard]] IdSet<DefId>& contract_set_for_struct_did(DefId struct_did);
 
@@ -1242,6 +1247,8 @@ class Context {
     IdHashMap<DefId, OffsetSliceId> def_id_to_offset_slice;
     DataArena canon_tid_to_offset_slice_arena;
     IdHashMap<CanonicalTypeId, OffsetSliceId> canon_tid_to_offset_slice;
+    DataArena canon_tid_to_drop_glue_arena;
+    IdHashMap<CanonicalTypeId, DefId> canon_tid_to_drop_glue;
 
     // for getting the scope for a given
     StableIdVecMap<FileId, std::vector<SpanScopePair>> file_to_spans_to_scopes;

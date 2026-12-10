@@ -937,6 +937,14 @@ class HirPrettyPrinter {
                 print_exec(t.lhs);
                 out += " = ";
                 print_exec(t.rhs);
+                if (t.drop_old_glue.has_value()) {
+                    out += " [drops old]";
+                }
+                if (t.drop_flag.has_value()) {
+                    out += " [sets ";
+                    out += ctx.symbol(ctx.def(t.drop_flag.as_id()).name);
+                    out += ']';
+                }
             },
             [&](const ExecMemberAccess& t) {
                 print_postfix_operand(t.owner);
@@ -1086,6 +1094,11 @@ class HirPrettyPrinter {
                 open('(');
                 print_exec(t.exec);
                 close(')');
+                if (t.drop_flag.has_value()) {
+                    out += " [clears ";
+                    out += ctx.symbol(ctx.def(t.drop_flag.as_id()).name);
+                    out += ']';
+                }
             },
         };
         ctx.exec(eid).visit(vs);
