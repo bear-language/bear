@@ -888,6 +888,18 @@ std::string static_global_name(CodeGen& cg, DefId did) {
     return name;
 }
 
+bool has_mut_storage(CodeGen& cg, TypeId tid) {
+    const Context& ctx = cg.get_hir_context();
+    while (!ctx.type(tid).mut) {
+        const Type& ty = ctx.type(strip_deftypes(cg, tid));
+        if (ty.mut || !ty.holds<TypeArr>()) {
+            return ty.mut;
+        }
+        tid = ty.as<TypeArr>().inner;
+    }
+    return true;
+}
+
 llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
     StaticGlobalMap& globals = cg.get_static_globals();
     if (const auto it = globals.find(did.raw()); it != globals.end()) {
@@ -917,7 +929,7 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
     }
 
     auto* global
-        = new llvm::GlobalVariable(cg.get_llvm_mod(), ty, !ctx.type(var.type_id).mut,
+        = new llvm::GlobalVariable(cg.get_llvm_mod(), ty, !has_mut_storage(cg, var.type_id),
                                    def.pub && def.top_level ? llvm::GlobalValue::ExternalLinkage
                                                             : llvm::GlobalValue::InternalLinkage,
                                    init, static_global_name(cg, did));

@@ -6,7 +6,7 @@ extern C {
     fn strlen(*char s) -> usize;
 }
 
-mut [4]i32 GLOBAL = [10, 20, 30, 40];
+[4]i32 mut GLOBAL = [10, 20, 30, 40];
 compt [3]u8 BYTES = [1, 2, 3];
 
 fn sum([&]i32 s) -> i32 {
@@ -26,6 +26,12 @@ fn fill([&] mut i32 s, i32 v) {
     for (mut usize i = 0; i < s.len; i++) {
         s[i] = v;
     }
+}
+
+fn counter() -> i32 {
+    static [1]i32 mut n = [1];
+    n[0] += 1;
+    return n[0];
 }
 
 fn pick(bool first, [2]i32 a, [2]i32 b) -> [2]i32 => a if first else b;
@@ -55,8 +61,8 @@ fn main() -> i32 {
     [&]i32 s = a;
     if sum(s) != 9 || s.len != 3 || sum(s[1...s.len]) != 8 { errs += 16; }
 
-    GLOBAL = [GLOBAL[1], GLOBAL[0], GLOBAL[2], 1];
-    if sum(GLOBAL) != 61 || GLOBAL[0] != 20 || BYTES[2] != 3 { errs += 32; }
+    GLOBAL[3] = 1;
+    if sum(GLOBAL) != 61 || counter() != 2 || counter() != 3 || BYTES[2] != 3 { errs += 32; }
 
     *i32 mut p = ^a[0];
     if p[2] != 4 { errs += 64; }

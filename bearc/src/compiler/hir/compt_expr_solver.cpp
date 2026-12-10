@@ -1635,7 +1635,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
                 const Type& inner_ty = context.type(inner_tid);
                 DiagLinker dl{context};
 
-                if (inner_ty.mut) {
+                if (inner_ty.mut && into_type.template holds<TypeSlice>()) {
                     dl.link(context.emplace_diagnostic_with_message_value(
                         context.exec(maybe_eid.as_id()).span,
                         diag_code::cannot_assign_compt_value_to_mutable_slice_type,

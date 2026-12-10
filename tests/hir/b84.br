@@ -1,0 +1,37 @@
+// tests/hir/b84.br
+
+// arrays w/ mut elems init'd from compt list literals
+
+compt [3]i32 K = [1, 2, 3];
+
+[3]i32 mut G0 = K; // fine
+[3]i32 mut G1 = [1, 2, 3]; // fine, the literal is copied into G1's storage
+[2][2] mut i32 mut G2 = [[1, 2], [3, 4]]; // fine
+
+fn statics() {
+    static [3]i32 mut s = [1, 2, 3]; // fine
+    s[0] = 4;
+    G1[0] = 5;
+    G2[1][1] = 6;
+    G2[0] = [7, 8];
+}
+
+fn nested() {
+    [3]i32 a = [1, 2, 3];
+    [2][3] mut i32 mut e = [[1, 2, 3], [4, 5, 6]];
+    e[0][0] = 9; // fine
+    e[1] = a; // fine
+}
+
+fn whole() {
+    [3]i32 a = [1, 2, 3];
+    [3] mut i32 mut b = [1, 2, 3];
+    b[0] = 9; // fine
+    b = a; // fine
+}
+
+fn main() {
+    statics();
+    nested();
+    whole();
+}
