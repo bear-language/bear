@@ -1,0 +1,72 @@
+// tests/cg/31.br
+
+union Bits {
+    f32 f;
+    u32 u;
+    u8 b;
+}
+
+union Wide {
+    u8 small;
+    i64 big;
+    [3]u16 parts;
+}
+
+struct Tagged {
+    u8 tag;
+    Bits bits;
+    bool flag;
+}
+
+compt Bits ONE = Bits{.f = 1.0};
+compt Wide SMALL = Wide{.small = 9};
+static mut Wide shared = Wide{.parts = [1, 2, 3]};
+compt [2]Bits MIXED = [Bits{.u = 5}, Bits{.b = 6}];
+compt Tagged TAGGED = Tagged{.tag = 4, .bits = {.b = 200}, .flag = true};
+
+fn as_bits(f32 f) -> u32 {
+    var bits = Bits{.f = f};
+    return bits.u;
+}
+
+fn flip(Bits b) -> Bits {
+    mut Bits copy = b;
+    copy.u ^= 0x80000000;
+    return copy;
+}
+
+fn mixed_u(usize i) -> u32 => MIXED[i].u
+fn mixed_b(usize i) -> u8 => MIXED[i].b
+fn tagged_b(&Tagged t) -> u8 => t.bits.b
+
+fn main() -> i32 {
+    var _size = @static_assert @sizeof(Wide) == 8 && @alignof(Wide) == 8;
+    var one = ONE;
+    if as_bits(1.0) != 0x3F800000 || one.u != 0x3F800000 {
+        return 1;
+    }
+    if (flip(Bits{.f = 2.0}).f != -2.0) {
+        return 2;
+    }
+    mut Wide w = Wide{.big = 0};
+    w.small = 0xAB;
+    if w.big != 0xAB || SMALL.small != 9 {
+        return 3;
+    }
+    shared.small = 7;
+    if shared.parts[0] + shared.parts[1] + shared.parts[2] != 12 {
+        return 4;
+    }
+    if mixed_u(0) != 5 || mixed_b(1) != 6 {
+        return 5;
+    }
+    mut Tagged t = Tagged{.tag = 1, .bits = {.u = 7}, .flag = true};
+    t.bits.b = 8;
+    if t.tag != 1 || t.bits.u != 8 || !t.flag {
+        return 6;
+    }
+    if tagged_b(&TAGGED) != 200 {
+        return 7;
+    }
+    return 77;
+}

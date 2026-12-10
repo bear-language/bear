@@ -131,6 +131,10 @@ llvm::DISubroutineType* di_subroutine_type(CodeGen& cg, IdSlice<TypeId> param_ty
 llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
     DebugInfoState& di = cg.get_debug_info();
     Context& ctx = cg.get_hir_context();
+    const DefId did = ctx.type(tid).as<TypeStruct>().def_id;
+    if (const auto it = di.composites.find(did.raw()); it != di.composites.end()) {
+        return it->second;
+    }
     const LoweredStruct* lowered = lower_struct(cg, tid);
     if (!lowered) {
         return nullptr;
@@ -139,14 +143,14 @@ llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
     const llvm::SmallVector<unsigned, 8> fields = lowered->fields;
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const llvm::StructLayout* layout = dl.getStructLayout(struct_ty);
-    const Def& def = ctx.def(ctx.type(tid).as<TypeStruct>().def_id);
+    const Def& def = ctx.def(did);
     llvm::DICompositeType* di_struct = di.builder->createStructType(
         di.cu, struct_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),
         layout->getSizeInBits(), dl.getABITypeAlign(struct_ty).value() * 8, llvm::DINode::FlagZero,
         nullptr, nullptr);
-    di.types[tid.raw()] = di_struct;
+    di.composites[did.raw()] = di_struct;
     llvm::SmallVector<llvm::Metadata*, 8> members;
-    const auto member_dids = ctx.ordered_defs_for(ctx.type(tid).as<TypeStruct>().def_id);
+    const auto member_dids = ctx.ordered_defs_for(did);
     for (HirSize i = 0; i < member_dids.len(); ++i) {
         const Def& member = ctx.def(member_dids.get(i));
         members.push_back(di.builder->createMemberType(
@@ -159,14 +163,49 @@ llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
     return di_struct;
 }
 
+llvm::DIType* di_union_type(CodeGen& cg, TypeId tid) {
+    DebugInfoState& di = cg.get_debug_info();
+    Context& ctx = cg.get_hir_context();
+    const DefId did = ctx.type(tid).as<TypeUnion>().def_id;
+    if (const auto it = di.composites.find(did.raw()); it != di.composites.end()) {
+        return it->second;
+    }
+    llvm::StructType* union_ty = lower_union(cg, tid);
+    if (!union_ty) {
+        return nullptr;
+    }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    const Def& def = ctx.def(did);
+    llvm::DICompositeType* di_union = di.builder->createUnionType(
+        di.cu, union_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),
+        size_in_bits(cg, union_ty), dl.getABITypeAlign(union_ty).value() * 8,
+        llvm::DINode::FlagZero, nullptr);
+    di.composites[did.raw()] = di_union;
+    llvm::SmallVector<llvm::Metadata*, 8> members;
+    for (const auto didx : ctx.ordered_defs_for(did)) {
+        const Def& member = ctx.def(didx);
+        if (!member.holds<DefVariable>()) {
+            continue;
+        }
+        const TypeId member_tid = member.as<DefVariable>().type_id;
+        members.push_back(di.builder->createMemberType(
+            di_union, cg.symbol_ref(member.name), di_file_for_span(cg, member.span),
+            dwarf_line(member.span), size_in_bits(cg, lower_type(cg, member_tid)), 0, 0,
+            llvm::DINode::FlagZero, di_type_for(cg, member_tid)));
+    }
+    di.builder->replaceArrays(di_union, di.builder->getOrCreateArray(members));
+    return di_union;
+}
+
 llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
     DebugInfoState& di = cg.get_debug_info();
-    if (const auto it = di.types.find(tid.raw()); it != di.types.end()) {
+    Context& ctx = cg.get_hir_context();
+    const Type& type = ctx.type(tid);
+    const auto canon = type.canonical.raw();
+    if (const auto it = di.types.find(canon); it != di.types.end()) {
         return it->second;
     }
 
-    Context& ctx = cg.get_hir_context();
-    const Type& type = ctx.type(tid);
     llvm::DIType* result = nullptr;
     if (type.holds<TypeBuiltin>()) {
         result = di_builtin_type(cg, type.as<TypeBuiltin>().type);
@@ -195,6 +234,8 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
         }
     } else if (type.holds<TypeStruct>()) {
         return di_struct_type(cg, tid);
+    } else if (type.holds<TypeUnion>()) {
+        return di_union_type(cg, tid);
     } else if (type.holds<TypeSlice>()) {
         if (llvm::DIType* elem = di_type_for(cg, type.as<TypeSlice>().inner)) {
             result = di_fat_ptr_type(cg, ("[&]" + elem->getName()).str(), elem);
@@ -212,7 +253,7 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
         }
     }
 
-    di.types[tid.raw()] = result;
+    di.types[canon] = result;
     return result;
 }
 

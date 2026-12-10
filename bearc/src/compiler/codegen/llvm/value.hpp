@@ -39,6 +39,8 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 
 [[nodiscard]] const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid);
 
+[[nodiscard]] llvm::StructType* lower_union(CodeGen& cg, hir::TypeId tid);
+
 [[nodiscard]] inline bool is_mem_type(llvm::Type* ty) {
     return ty->isArrayTy() || (ty->isStructTy() && !llvm::cast<llvm::StructType>(ty)->isLiteral());
 }

@@ -59,6 +59,7 @@ struct DebugInfoState {
     llvm::DICompileUnit* cu{};
     llvm::DenseMap<hir::HirId, llvm::DIFile*> files;
     llvm::DenseMap<hir::HirId, llvm::DIType*> types;
+    llvm::DenseMap<hir::HirId, llvm::DICompositeType*> composites;
 };
 
 struct FnState {

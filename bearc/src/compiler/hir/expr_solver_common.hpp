@@ -446,6 +446,11 @@ handle_struct_or_union_init_impl(Solver& solver, FileId fid, ScopeId scope,
             return {};
         }
         maybe_struct_did = context.try_def_for_type(into_tid.as_id());
+        if (maybe_struct_did.has_value()
+            && context.def(maybe_struct_did.as_id()).template holds<DefUnion>()) {
+            return solve_union_init(solver, fid, scope, maybe_move_map, maybe_struct_did.as_id(),
+                                    expr);
+        }
     } else {
         auto sid_slice = context.symbol_slice(expr->expr.struct_init.id);
         Span id_span{context, fid, id_slice};
@@ -528,7 +533,6 @@ solve_union_init(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> may
 
     const auto member_dids = context.def(union_did).template as<DefUnion>().ordered_members;
     auto sid_slice = context.symbol_slice(expr->expr.struct_init.id);
-    Span id_span{context, fid, expr->expr.struct_init.id};
     const ast_slice_of_exprs_t init_slice = expr->expr.struct_init.member_inits;
 
     if (init_slice.len > 1) {

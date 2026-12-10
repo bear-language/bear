@@ -91,7 +91,51 @@ llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
         const LoweredStruct* lowered = lower_struct(cg, tid);
         return lowered ? lowered->type : nullptr;
     }
+    if (type.holds<hir::TypeUnion>()) {
+        return lower_union(cg, tid);
+    }
     return nullptr;
+}
+
+llvm::StructType* lower_union(CodeGen& cg, hir::TypeId tid) {
+    hir::Context& ctx = cg.get_hir_context();
+    const hir::DefId did = ctx.type(tid).as<hir::TypeUnion>().def_id;
+    StructTypeMap& structs = cg.get_struct_types();
+    if (const auto it = structs.find(did.raw()); it != structs.end()) {
+        return it->second.type;
+    }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    llvm::Type* widest = nullptr;
+    for (const auto didx : ctx.ordered_defs_for(did)) {
+        const auto maybe_var = ctx.def(didx).try_as<hir::DefVariable>();
+        if (!maybe_var) {
+            continue;
+        }
+        llvm::Type* member_ty = lower_type(cg, maybe_var.value().type_id);
+        if (!member_ty || member_ty->isVoidTy()) {
+            return nullptr;
+        }
+        if (!widest || dl.getABITypeAlign(member_ty) > dl.getABITypeAlign(widest)
+            || (dl.getABITypeAlign(member_ty) == dl.getABITypeAlign(widest)
+                && dl.getTypeAllocSize(member_ty) > dl.getTypeAllocSize(widest))) {
+            widest = member_ty;
+        }
+    }
+    llvm::SmallVector<llvm::Type*, 2> elems;
+    if (widest) {
+        elems.push_back(widest);
+    }
+    const uint64_t width = ctx.layout_for_type(tid).width;
+    const uint64_t size = widest ? dl.getTypeAllocSize(widest).getFixedValue() : 0;
+    if (width > size) {
+        elems.push_back(
+            llvm::ArrayType::get(llvm::Type::getInt8Ty(cg.get_llvm_context()), width - size));
+    }
+    const std::string_view name = ctx.symbol(ctx.def(did).name);
+    llvm::StructType* union_ty = llvm::StructType::create(
+        cg.get_llvm_context(), elems, llvm::StringRef{name.data(), name.size()});
+    structs[did.raw()] = LoweredStruct{.type = union_ty, .fields = {}};
+    return union_ty;
 }
 
 const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {

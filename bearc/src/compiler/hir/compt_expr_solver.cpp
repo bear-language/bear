@@ -1040,6 +1040,11 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         }
         OptId<TypeId> maybe_inferred_tid{};
         if (const Exec& exec = context.exec(eid);
+            exec.holds<ExecUnionInit>() && into_type.holds<TypeUnion>()
+            && exec.as<ExecUnionInit>().union_def_id == into_type.as<TypeUnion>().def_id) {
+            return eid;
+        }
+        if (const Exec& exec = context.exec(eid);
             exec.holds<ExecStructInit>() && into_type.holds<TypeStruct>()) {
             if (exec.as<ExecStructInit>().struct_def_id == into_type.as<TypeStruct>().def_id) {
                 return eid;

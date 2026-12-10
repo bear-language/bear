@@ -11,7 +11,7 @@
     - [x] arrays + slices (by-value arrays, debug bounds panics)
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
-    - [ ] unions
+    - [x] unions
     - [ ] variants
         - [ ] init 
         - [ ] checking discrim
