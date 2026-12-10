@@ -29,7 +29,10 @@ bool file_exists_on_import_path(const char* file_name, const char* importer_dir,
 
 std::optional<std::filesystem::path>
 resolve_on_import_path(const std::filesystem::path& file_name,
-                       const std::filesystem::path& importer_dir, const bearc_args_t* args);
+                       const std::filesystem::path& importer_dir, const bearc_args_t* args,
+                       const std::filesystem::path& bear_dir = {});
+
+std::filesystem::path executable_path();
 #endif
 
 #endif

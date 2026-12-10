@@ -54,6 +54,34 @@
 #include <utility>
 namespace hir {
 
+static std::filesystem::path find_bear_dir_from(std::filesystem::path dir) {
+    std::error_code err;
+    while (!dir.empty()) {
+        for (std::filesystem::path candidate : {dir / "bear", dir / "lib" / "bear"}) {
+            if (std::filesystem::is_regular_file(candidate / "std" / "bear.br", err)) {
+                return candidate;
+            }
+        }
+        if (dir.parent_path() == dir) {
+            break;
+        }
+        dir = dir.parent_path();
+    }
+    return {};
+}
+
+static std::filesystem::path find_bear_dir(const std::filesystem::path& root_file) {
+    std::filesystem::path found = find_bear_dir_from(root_file.parent_path());
+    if (found.empty()) {
+        std::error_code err;
+        const std::filesystem::path exe = std::filesystem::weakly_canonical(executable_path(), err);
+        if (!err && !exe.empty()) {
+            found = find_bear_dir_from(exe.parent_path());
+        }
+    }
+    return found;
+}
+
 static constexpr size_t DEFAULT_ARENA_CAP = 0x4000;
 static constexpr size_t DEFAULT_SYMBOL_ARENA_CAP = DEFAULT_ARENA_CAP;
 static constexpr size_t DEFAULT_SCOPE_ARENA_CAP = DEFAULT_ARENA_CAP;
@@ -194,6 +222,7 @@ Context::Context(const bearc_args_t& args, instances instances,
     static_struct_member_dids.reserve(STARTING_STRUCT_STATIC_DID_CNT);
 
     const std::filesystem::path& root_file = maybe_root_file.value();
+    bear_dir = find_bear_dir(root_file);
 
     // this has to come first
     FileId root_id = provide_root_file(root_file.generic_string().c_str());
@@ -1200,7 +1229,7 @@ OptId<FileId> Context::try_file_from_import_statement(FileId importer_id,
     const std::filesystem::path parent = std::filesystem::path(path).parent_path();
 
     // DNE guard
-    auto maybe_path = resolve_on_import_path(path, parent, &this->args);
+    auto maybe_path = resolve_on_import_path(path, parent, &this->args, bear_dir);
     if (!maybe_path.has_value()) {
         emplace_diagnostic(Span(importer_id, ast(importer_id).buffer(), path_tkn),
                            diag_code::imported_file_dne, diag_type::error);
@@ -4641,7 +4670,7 @@ void Context::register_import_files_parallel(const char* const* file_paths, uint
     llvm::SmallVector<SymbolId, 128> symbol_vec{}; // decent size;
     for (uint32_t i = 0; i < count; ++i) {
         const std::optional<std::filesystem::path> maybe_path
-            = resolve_on_import_path(file_paths[i], ".", &args);
+            = resolve_on_import_path(file_paths[i], ".", &args, bear_dir);
         if (maybe_path.has_value()) {
             symbol_vec.push_back(symbol_id(maybe_path.value().generic_string()));
         }

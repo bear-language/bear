@@ -1,0 +1,217 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/cstd.br
+
+struct FILE;
+
+deftype CLong = i64;
+deftype CULong = u64;
+deftype CTime = i64;
+deftype CClock = i64;
+
+extern C {
+    // ctype.h
+    fn isalnum(i32 c) -> i32;
+    fn isalpha(i32 c) -> i32;
+    fn isblank(i32 c) -> i32;
+    fn iscntrl(i32 c) -> i32;
+    fn isdigit(i32 c) -> i32;
+    fn isgraph(i32 c) -> i32;
+    fn islower(i32 c) -> i32;
+    fn isprint(i32 c) -> i32;
+    fn ispunct(i32 c) -> i32;
+    fn isspace(i32 c) -> i32;
+    fn isupper(i32 c) -> i32;
+    fn isxdigit(i32 c) -> i32;
+    fn tolower(i32 c) -> i32;
+    fn toupper(i32 c) -> i32;
+
+    // locale.h
+    fn setlocale(i32 category, *char locale) -> *char;
+
+    // math.h
+    fn acos(f64 x) -> f64;
+    fn acosf(f32 x) -> f32;
+    fn asin(f64 x) -> f64;
+    fn asinf(f32 x) -> f32;
+    fn atan(f64 x) -> f64;
+    fn atanf(f32 x) -> f32;
+    fn atan2(f64 y, f64 x) -> f64;
+    fn atan2f(f32 y, f32 x) -> f32;
+    fn cos(f64 x) -> f64;
+    fn cosf(f32 x) -> f32;
+    fn sin(f64 x) -> f64;
+    fn sinf(f32 x) -> f32;
+    fn tan(f64 x) -> f64;
+    fn tanf(f32 x) -> f32;
+    fn acosh(f64 x) -> f64;
+    fn asinh(f64 x) -> f64;
+    fn atanh(f64 x) -> f64;
+    fn cosh(f64 x) -> f64;
+    fn sinh(f64 x) -> f64;
+    fn tanh(f64 x) -> f64;
+    fn exp(f64 x) -> f64;
+    fn expf(f32 x) -> f32;
+    fn exp2(f64 x) -> f64;
+    fn exp2f(f32 x) -> f32;
+    fn expm1(f64 x) -> f64;
+    fn frexp(f64 x, *mut i32 exp) -> f64;
+    fn ldexp(f64 x, i32 exp) -> f64;
+    fn log(f64 x) -> f64;
+    fn logf(f32 x) -> f32;
+    fn log10(f64 x) -> f64;
+    fn log10f(f32 x) -> f32;
+    fn log1p(f64 x) -> f64;
+    fn log2(f64 x) -> f64;
+    fn log2f(f32 x) -> f32;
+    fn modf(f64 x, *mut f64 int_part) -> f64;
+    fn cbrt(f64 x) -> f64;
+    fn cbrtf(f32 x) -> f32;
+    fn fabs(f64 x) -> f64;
+    fn fabsf(f32 x) -> f32;
+    fn hypot(f64 x, f64 y) -> f64;
+    fn hypotf(f32 x, f32 y) -> f32;
+    fn pow(f64 x, f64 y) -> f64;
+    fn powf(f32 x, f32 y) -> f32;
+    fn sqrt(f64 x) -> f64;
+    fn sqrtf(f32 x) -> f32;
+    fn erf(f64 x) -> f64;
+    fn erfc(f64 x) -> f64;
+    fn lgamma(f64 x) -> f64;
+    fn tgamma(f64 x) -> f64;
+    fn ceil(f64 x) -> f64;
+    fn ceilf(f32 x) -> f32;
+    fn floor(f64 x) -> f64;
+    fn floorf(f32 x) -> f32;
+    fn nearbyint(f64 x) -> f64;
+    fn rint(f64 x) -> f64;
+    fn round(f64 x) -> f64;
+    fn roundf(f32 x) -> f32;
+    fn lround(f64 x) -> CLong;
+    fn llround(f64 x) -> i64;
+    fn trunc(f64 x) -> f64;
+    fn truncf(f32 x) -> f32;
+    fn fmod(f64 x, f64 y) -> f64;
+    fn fmodf(f32 x, f32 y) -> f32;
+    fn remainder(f64 x, f64 y) -> f64;
+    fn copysign(f64 x, f64 y) -> f64;
+    fn copysignf(f32 x, f32 y) -> f32;
+    fn nextafter(f64 x, f64 y) -> f64;
+    fn fdim(f64 x, f64 y) -> f64;
+    fn fmax(f64 x, f64 y) -> f64;
+    fn fmaxf(f32 x, f32 y) -> f32;
+    fn fmin(f64 x, f64 y) -> f64;
+    fn fminf(f32 x, f32 y) -> f32;
+    fn fma(f64 x, f64 y, f64 z) -> f64;
+    fn fmaf(f32 x, f32 y, f32 z) -> f32;
+
+    // signal.h
+    fn signal(i32 sig, *fn(i32) handler) -> *fn(i32);
+    fn raise(i32 sig) -> i32;
+
+    // stdio.h
+    fn remove(*char path) -> i32;
+    fn rename(*char old_path, *char new_path) -> i32;
+    fn tmpfile() -> *mut FILE;
+    fn tmpnam(*mut char buf) -> *char;
+    fn fclose(*mut FILE stream) ~> i32;
+    fn fflush(*mut FILE stream) ~> i32;
+    fn fopen(*char path, *char mode) -> *mut FILE;
+    fn freopen(*char path, *char mode, *mut FILE stream) -> *mut FILE;
+    fn setbuf(*mut FILE stream, *mut char buf);
+    fn setvbuf(*mut FILE stream, *mut char buf, i32 mode, usize size) -> i32;
+    fn fprintf(*mut FILE stream, *char fmt, ...) ~> i32;
+    fn fscanf(*mut FILE stream, *char fmt, ...) -> i32;
+    fn printf(*char fmt, ...) ~> i32;
+    fn scanf(*char fmt, ...) -> i32;
+    fn snprintf(*mut char buf, usize n, *char fmt, ...) ~> i32;
+    fn sprintf(*mut char buf, *char fmt, ...) ~> i32;
+    fn sscanf(*char s, *char fmt, ...) -> i32;
+    fn fgetc(*mut FILE stream) -> i32;
+    fn fgets(*mut char buf, i32 n, *mut FILE stream) -> *mut char;
+    fn fputc(i32 c, *mut FILE stream) ~> i32;
+    fn fputs(*char s, *mut FILE stream) ~> i32;
+    fn getc(*mut FILE stream) -> i32;
+    fn getchar() -> i32;
+    fn putc(i32 c, *mut FILE stream) ~> i32;
+    fn putchar(i32 c) ~> i32;
+    fn puts(*char s) ~> i32;
+    fn ungetc(i32 c, *mut FILE stream) -> i32;
+    fn fread(*mut void buf, usize size, usize n, *mut FILE stream) -> usize;
+    fn fwrite(*void buf, usize size, usize n, *mut FILE stream) -> usize;
+    fn fseek(*mut FILE stream, CLong offset, i32 origin) -> i32;
+    fn ftell(*mut FILE stream) -> CLong;
+    fn rewind(*mut FILE stream);
+    fn clearerr(*mut FILE stream);
+    fn feof(*mut FILE stream) -> i32;
+    fn ferror(*mut FILE stream) -> i32;
+    fn perror(*char s);
+
+    // stdlib.h
+    fn atof(*char s) -> f64;
+    fn atoi(*char s) -> i32;
+    fn atol(*char s) -> CLong;
+    fn atoll(*char s) -> i64;
+    fn strtod(*char s, *mut *char end) -> f64;
+    fn strtof(*char s, *mut *char end) -> f32;
+    fn strtol(*char s, *mut *char end, i32 base) -> CLong;
+    fn strtoll(*char s, *mut *char end, i32 base) -> i64;
+    fn strtoul(*char s, *mut *char end, i32 base) -> CULong;
+    fn strtoull(*char s, *mut *char end, i32 base) -> u64;
+    fn rand() -> i32;
+    fn srand(u32 seed);
+    fn aligned_alloc(usize alignment, usize size) -> *mut void;
+    fn calloc(usize n, usize size) -> *mut void;
+    fn free(*mut void p);
+    fn malloc(usize size) -> *mut void;
+    fn realloc(*mut void p, usize size) -> *mut void;
+    fn abort();
+    fn atexit(*fn() f) -> i32;
+    fn at_quick_exit(*fn() f) -> i32;
+    fn exit(i32 status);
+    fn _Exit(i32 status);
+    fn getenv(*char name) -> *char;
+    fn quick_exit(i32 status);
+    fn system(*char command) -> i32;
+    fn bsearch(*void key, *void base, usize n, usize size, *fn(*void, *void) -> i32 cmp)
+        -> *void;
+    fn qsort(*mut void base, usize n, usize size, *fn(*void, *void) -> i32 cmp);
+    fn abs(i32 x) -> i32;
+    fn labs(CLong x) -> CLong;
+    fn llabs(i64 x) -> i64;
+
+    // string.h
+    fn memcpy(*mut void dst, *void src, usize n) ~> *mut void;
+    fn memmove(*mut void dst, *void src, usize n) ~> *mut void;
+    fn strcpy(*mut char dst, *char src) ~> *mut char;
+    fn strncpy(*mut char dst, *char src, usize n) ~> *mut char;
+    fn strcat(*mut char dst, *char src) ~> *mut char;
+    fn strncat(*mut char dst, *char src, usize n) ~> *mut char;
+    fn memcmp(*void a, *void b, usize n) -> i32;
+    fn strcmp(*char a, *char b) -> i32;
+    fn strcoll(*char a, *char b) -> i32;
+    fn strncmp(*char a, *char b, usize n) -> i32;
+    fn strxfrm(*mut char dst, *char src, usize n) -> usize;
+    fn memchr(*void p, i32 c, usize n) -> *void;
+    fn strchr(*char s, i32 c) -> *char;
+    fn strcspn(*char s, *char reject) -> usize;
+    fn strpbrk(*char s, *char accept) -> *char;
+    fn strrchr(*char s, i32 c) -> *char;
+    fn strspn(*char s, *char accept) -> usize;
+    fn strstr(*char haystack, *char needle) -> *char;
+    fn strtok(*mut char s, *char delims) -> *mut char;
+    fn memset(*mut void dst, i32 c, usize n) ~> *mut void;
+    fn strerror(i32 errnum) -> *char;
+    fn strlen(*char s) -> usize;
+
+    // time.h
+    fn clock() -> CClock;
+    fn difftime(CTime end, CTime start) -> f64;
+    fn time(*mut CTime t) -> CTime;
+}

@@ -1307,6 +1307,7 @@ class Context {
 
     // args (passed in at construction)
     const bearc_args_t& args;
+    std::filesystem::path bear_dir;
 
     // args/flags ~~~~~~~~~~~~~
 
