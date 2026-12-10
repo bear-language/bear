@@ -35,13 +35,8 @@
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
 - [ ] better main 
-    - [x] resolve empty args vs. `[&]str args` or something similar
     - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
     - [ ] juicy? or maybe just a bit juicy
-
-- [x] handle debug-build dependent panicking on array/slice out-of-boundss 
-
-- [x] optimization flags `-O0`, ..., `-O3` (in cli)
 
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
