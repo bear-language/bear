@@ -1,7 +1,7 @@
 ### todos
 
 #### priority
-- [ ] minimal LLVM slice
+- [ ] LLVM (minus closures)
     - [x] `main` + builtins 
     - [x] exprs w/ operators on builtins
     - [x] var decls 
