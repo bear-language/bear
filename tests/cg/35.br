@@ -1,0 +1,35 @@
+// tests/cg/35.br
+
+extern C {
+    fn printf(*char fmt, ...) ~> i32;
+    fn malloc(usize n) -> *mut void;
+    fn free(*mut void p);
+}
+
+struct Loud has Destruct {
+    i32 id;
+    mt mut destruct() {
+        printf("drop %d\n", self.id);
+    }
+}
+fn take(Loud l) {
+    printf("take %d\n", l.id);
+}
+fn main() -> i32 {
+    *mut Loud p = malloc(@sizeof(Loud)) as *mut Loud;
+    printf("write 1\n");
+    @ptr_write(p, Loud{.id = 1});
+    printf("read 1\n");
+    Loud got = @ptr_read(p);
+    printf("got %d\n", got.id);
+    Loud two = Loud{.id = 2};
+    @ptr_write(p, two);
+    printf("read 2 into call\n");
+    take(@ptr_read(p));
+    @ptr_write(p, Loud{.id = 3});
+    printf("read 3 discarded\n");
+    var _ = @ptr_read(p);
+    free(p as *mut void);
+    printf("end\n");
+    return 0;
+}

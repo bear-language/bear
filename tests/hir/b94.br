@@ -1,0 +1,13 @@
+// tests/hir/b94.br
+
+compt i32 C = @ptr_read(null);
+fn f(*i32 imm, *mut void v, i32 n, *mut i32 ok) {
+    @ptr_write(imm, 1);
+    @ptr_write(v, 1);
+    @ptr_write(n, 1);
+    var _r = @ptr_read(v);
+    @ptr_write(ok, "str");
+    @ptr_write(ok, 2);
+    i32 _x = @ptr_read(ok);
+}
+fn main() {}

@@ -1,0 +1,35 @@
+// tests/cg/36.br
+
+import "std/sync.br";
+import "std/print.br";
+
+deftype Shared = struct(*mut std..Mutex<i32>, i32);
+
+fn work(Shared s) -> i32 {
+    for (mut i32 i = 0; i < s.1; i++) {
+        std..MutexGuard<i32> g = s.0.*.lock();
+        g.get() += 1;
+    }
+    return s.1;
+}
+
+fn main() -> i32 {
+    mut var m = std..Mutex..new::<i32>(0);
+    *mut var pm = ^mut m;
+    mut var a = std..spawn(work, (pm, 100000));
+    mut var b = std..spawn(work, (pm, 200000));
+    {
+        std..Thread<i32> _c = std..spawn::<Shared, i32>(work, (pm, 300000));
+    }
+    i32 ra = a.join();
+    i32 rb = b.join();
+    if ra != 100000 || rb != 200000 {
+        return 1;
+    }
+    if m.load() != 600000 {
+        return 2;
+    }
+    m.store(7);
+    std..MutexGuard<i32> g = m.lock();
+    return (g.get() == 7) as i32 * 42;
+}

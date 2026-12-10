@@ -1,0 +1,19 @@
+// tests/cg/37.br
+
+struct Pair { i32 a; i32 b; }
+fn pick(&mut Pair p) -> &mut i32 => &mut p.b;
+fn pass(&mut Pair p) -> &mut i32 => &mut pick(&mut p);
+fn bump(&mut i32 x) { x += 1; }
+fn read(&i32 x) -> i32 => x;
+fn main() -> i32 {
+    mut Pair p = Pair{.a = 1, .b = 2};
+    pick(&mut p) += 10;
+    var _ = pick(&mut p);
+    bump(&mut pick(&mut p));
+    &mut i32 r = &mut pass(&mut p);
+    r += 1;
+    i32 v = pick(&mut p);
+    *fn(&mut Pair) -> &mut i32 f = pick;
+    f(&mut p) += 5;
+    return v + read(&pick(&mut p)) - 33 + (p.b == 19) as i32 * 42;
+}

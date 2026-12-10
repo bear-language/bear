@@ -106,6 +106,7 @@
 - [ ] `@volatile_load(src)` / `@volatile_store(dst, src)`
 
 - [ ] intrinsic atomics (not builtin types but special-cased structs)
+    - [ ] use them to lazily allocate the `pthread_mutex_t` in `std..Mutex` on first `lock()` 
 
 - [ ] `@embed_str` to embed bytes of a file. make sure it's within the root file's parent path and also set a size limit. probably 64 MB
     - [ ] use a replacement cpp data structure that isn't strimap for the intern pool cuz:
