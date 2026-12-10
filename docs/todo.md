@@ -40,7 +40,7 @@
                 - [ ] `x = foo()` where `x` is unmoved must destruct old value first (drop glue call before the store)
                 - [x] ban partial moves of structs / variants / unions / arrays
                 - [x] `match`/`is` on a `Destruct` scrutinee moves it: yes except for refs
-                - [ ] handle `f(make_thing())` destructing temporaries after the end of the statement if they're not moved out (currently won't work easily w/ `MoveMap` which has `DefId` keys, maybe create temp `DefId`s?)
+                - [ ] handle `f(make_thing())` destructing temporaries after the end of the statement if they're not moved out (prolly create temp `DefId` s)
                 - [x] ban `foo.destruct()` but provide `drop(foo)` which just moves foo out
 
 - [ ] finish runtime (and some compt) solving 
