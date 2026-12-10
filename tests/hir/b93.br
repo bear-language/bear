@@ -1,0 +1,22 @@
+// tests/hir/b93.br
+
+extern C {
+    i32 with_init = 5; // oops
+    struct NotAllowed; // oops
+    compt i32 no_compt; // oops
+    var untyped; // oops
+    *mut i32 fine;
+    fn also_fine();
+}
+
+export C {
+    i32 not_exportable; // oops
+    fn exported() {;}
+}
+
+compt i32 FOLDED = fine.*; // oops
+
+fn main() {
+    var _p = fine;
+    also_fine();
+}

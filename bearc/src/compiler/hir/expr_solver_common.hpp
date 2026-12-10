@@ -1599,7 +1599,8 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
     const Type& pointee = context.type(ty.as<TypePtr>().inner);
     return !pointee.mut && pointee.holds<TypeBuiltin>()
            && (pointee.as<TypeBuiltin>().type == builtin_type::charr
-               || pointee.as<TypeBuiltin>().type == builtin_type::u8);
+               || pointee.as<TypeBuiltin>().type == builtin_type::u8
+               || pointee.as<TypeBuiltin>().type == builtin_type::voidd);
 }
 
 template <IsExprSolver Solver>

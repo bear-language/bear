@@ -66,6 +66,12 @@
         - [ ] consider: `-fuse-ld=lld`, `-flto`
     - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
 
+- [ ] std on windows
+    - [ ] compt target query (`@target_os`?) for per-platform decls
+    - [ ] `print`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
+    - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
+    - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
+
 - [ ] function purity recording, see TODO in `may_have_side_effects`
     - [ ] automatic detection 
     - [ ] enforce user defined `pure` functions (new keyword)

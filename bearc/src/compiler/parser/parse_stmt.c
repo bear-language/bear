@@ -1278,11 +1278,10 @@ ast_stmt_t* parse_stmt_static_modifier(parser_t* p, ast_stmt_t* (*call)(parser_t
     return vis;
 }
 
-static ast_stmt_t* parse_non_fn_in_extern_or_export_block(parser_t* p) {
+static ast_stmt_t* parse_invalid_decl_in_extern_or_export_block(parser_t* p, error_code_e code) {
     token_t* first = parser_peek(p);
     token_t* last = first;
-    compiler_error_list_emplace(p->error_list, first,
-                                ERR_ONLY_FUNCTIONS_ARE_ALLOWED_IN_EXTERN_AND_EXPORT_BLOCKS);
+    compiler_error_list_emplace(p->error_list, first, code);
     size_t depth = 0;
     while (!parser_eof(p)) {
         const token_type_e t = parser_peek(p)->type;
@@ -1302,16 +1301,33 @@ static ast_stmt_t* parse_non_fn_in_extern_or_export_block(parser_t* p) {
     return parser_invalid_stmt(p, first, last);
 }
 
+static ast_stmt_t* parse_extern_var_decl(parser_t* p) {
+    ast_stmt_t* decl = parse_var_decl_from_id_or_mut(p, NULL, false);
+    if (decl->type != AST_STMT_VAR_INIT_DECL) {
+        return decl;
+    }
+    compiler_error_list_emplace(p->error_list, decl->stmt.var_init_decl.assign_op,
+                                ERR_EXTERN_VARIABLES_CANNOT_HAVE_INITIALIZERS);
+    return parser_invalid_stmt(p, decl->first, decl->last);
+}
+
 static ast_stmt_t* parse_extern_block_decl(parser_t* p) {
-    return token_is_function_leading_kw(parser_peek(p)->type)
-               ? parse_fn_prototype(p)
-               : parse_non_fn_in_extern_or_export_block(p);
+    const token_type_e t = parser_peek(p)->type;
+    if (token_is_function_leading_kw(t)) {
+        return parse_fn_prototype(p);
+    }
+    if (token_is_builtin_type_or_id(t) || token_is_non_id_type_idicator(t)) {
+        return parse_extern_var_decl(p);
+    }
+    return parse_invalid_decl_in_extern_or_export_block(
+        p, ERR_ONLY_FUNCTIONS_AND_VARIABLES_ARE_ALLOWED_IN_EXTERN_BLOCKS);
 }
 
 static ast_stmt_t* parse_export_block_decl(parser_t* p) {
     return token_is_function_leading_kw(parser_peek(p)->type)
                ? parse_fn_decl(p)
-               : parse_non_fn_in_extern_or_export_block(p);
+               : parse_invalid_decl_in_extern_or_export_block(
+                     p, ERR_ONLY_FUNCTIONS_ARE_ALLOWED_IN_EXPORT_BLOCKS);
 }
 
 ast_stmt_t* parse_stmt_extern_block(parser_t* p) {
@@ -1326,7 +1342,6 @@ ast_stmt_t* parse_stmt_extern_block(parser_t* p) {
     if (!lbrace) {
         return parser_sync_stmt(p);
     }
-    // only parse fn protos in extern blocks
     stmt->stmt.extern_export_block.decls
         = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_extern_block_decl);
     token_t* rbrace = parser_expect_token(p, TOK_RBRACE);

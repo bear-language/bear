@@ -1,0 +1,25 @@
+// tests/cg/32.br
+
+struct FILE;
+
+extern C {
+    *mut FILE stdout;
+    mut i32 optind;
+    fn fwrite(*void buf, usize size, usize n, *mut FILE stream) ~> usize;
+    fn fputs(*char s, *mut FILE stream) ~> i32;
+    fn fflush(*mut FILE stream) ~> i32;
+}
+
+fn main() -> i32 {
+    str s = "a%d|";
+    fwrite(s, 1, s.len, stdout);
+    fputs("tail", stdout);
+    fflush(stdout);
+    if optind != 1 {
+        return 1;
+    }
+    optind = 5;
+    var p = ^mut optind;
+    p.* += 2;
+    return optind;
+}

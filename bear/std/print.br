@@ -1,0 +1,41 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/print.br
+
+import "std/cstd.br";
+import "std/posix.br";
+
+mod std {
+    hid fn write_all(i32 fd, *char buf, usize len) {
+        mut *char at = buf;
+        mut usize left = len;
+        while left != 0 {
+            CSSize n = write(fd, at as *void, left);
+            if n <= 0 {
+                return;
+            }
+            at += n as usize;
+            left -= n as usize;
+        }
+    }
+
+    fn print<T>(T val) {
+        compt var _ = @err(!(@same_type(T, str) || @same_type(T, CStr)),
+                           "`" + @type_to_str(decay T) + "` is not printable");
+        if compt @same_type(T, str) {
+            if val.len != 0 {
+                write_all(1, ^val[0], val.len);
+            }
+        } else {
+            if compt @same_type(T, CStr) {
+                write_all(1, val, strlen(val));
+            }
+        }
+    }
+}

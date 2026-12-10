@@ -1,0 +1,30 @@
+// tests/cg/33.br
+
+struct FILE;
+
+extern C {
+    *mut FILE stdout;
+    fn fwrite(*void buf, usize size, usize n, *mut FILE stream) ~> usize;
+}
+
+compt str NUL_MID = "x\0y";
+
+var _a = @static_assert "a\0b" != "a";
+var _b = @static_assert "a\0b" == "a\0b";
+var _c = @static_assert "a\0b".len == 3;
+var _d = @static_assert "\x41Z" == "AZ";
+var _e = @static_assert "\0101Z" == "AZ";
+var _f = @static_assert "q\n".len == 2;
+
+fn emit(str s) {
+    fwrite(s, 1, s.len, stdout);
+}
+
+fn main() -> i32 {
+    emit("a\0b|");
+    emit("\x41Z\0101Z|");
+    emit(NUL_MID[1...3]);
+    str plain = "a";
+    str nul = "a\0b";
+    return (nul.len * 10 + plain.len) as i32;
+}

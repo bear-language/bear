@@ -50,16 +50,20 @@ void strimap_destroy(strimap_t* map) {
 
 // inserts integer value index at specified key
 void strimap_emplace(strimap_t* map, const char* key, int32_t val) {
+    strimap_emplacen(map, key, strlen(key), val);
+}
+
+void strimap_emplacen(strimap_t* map, const char* key, size_t key_len, int32_t val) {
     if ((double)map->size / (double)map->capacity >= STRIMAP_LOAD_FACTOR) {
         strimap_rehash(map, 2 * map->capacity);
     }
-    uint64_t raw_hash = hash_str(key);
+    uint64_t raw_hash = hash_strn(key, key_len);
     uint64_t bucket_idx = raw_hash % map->capacity;
 
     strimap_entry_t* curr = map->buckets[bucket_idx];
 
     while (curr) {
-        if (strcmp(key, curr->key) == 0) {
+        if (curr->len == key_len && memcmp(key, curr->key, key_len) == 0) {
             curr->val = val;
             return; // if key already exists, update val
         }
@@ -67,12 +71,12 @@ void strimap_emplace(strimap_t* map, const char* key, int32_t val) {
     }
     // if we skipped traverse loop because curr bucket is null, just insert straight into the bucket
     strimap_entry_t* entry = arena_alloc(map->arena, sizeof(strimap_entry_t));
-    size_t key_size = strlen(key) + 1;
-    char* fresh_key = arena_alloc(map->arena, key_size);
-    memcpy(fresh_key, key, key_size);
+    char* fresh_key = arena_alloc(map->arena, key_len + 1);
+    memcpy(fresh_key, key, key_len);
+    fresh_key[key_len] = '\0';
     entry->key = fresh_key;
     entry->val = val;
-    entry->len = key_size - 1; // subtract away null term
+    entry->len = key_len;
     entry->next = map->buckets[bucket_idx];
     map->buckets[bucket_idx] = entry;
     ++map->size;
@@ -80,13 +84,14 @@ void strimap_emplace(strimap_t* map, const char* key, int32_t val) {
 
 // remove an entry from the map
 void strimap_remove(strimap_t* map, const char* key) {
-    uint64_t raw_hash = hash_str(key);
+    const size_t key_len = strlen(key);
+    uint64_t raw_hash = hash_strn(key, key_len);
     uint64_t bucket_idx = raw_hash % map->capacity;
 
     strimap_entry_t* curr = map->buckets[bucket_idx];
     strimap_entry_t* prev = NULL;
     while (curr) {
-        if (strcmp(key, curr->key) == 0) {
+        if (curr->len == key_len && memcmp(key, curr->key, key_len) == 0) {
             if (prev) {
                 prev->next = curr->next; // stitch chain around removed node
             } else {
@@ -102,20 +107,7 @@ void strimap_remove(strimap_t* map, const char* key) {
 }
 
 // gets a mutatable pointer to the value at a specified key
-int32_t* strimap_at(strimap_t* map, const char* key) {
-    uint64_t raw_hash = hash_str(key);
-    uint64_t bucket_idx = raw_hash % map->capacity;
-
-    strimap_entry_t* curr = map->buckets[bucket_idx];
-
-    while (curr) {
-        if (strcmp(key, curr->key) == 0) {
-            return &curr->val;
-        }
-        curr = curr->next;
-    }
-    return NULL; // not found
-}
+int32_t* strimap_at(strimap_t* map, const char* key) { return strimap_atn(map, key, strlen(key)); }
 
 // gets a mutatable pointer to the value at a specified key and finds string by length, so the
 // key does not have to be null-terminated
@@ -126,7 +118,7 @@ int32_t* strimap_atn(strimap_t* map, const char* key, size_t key_len) {
     strimap_entry_t* curr = map->buckets[bucket_idx];
 
     while (curr) {
-        if (curr->len == key_len && strncmp(key, curr->key, key_len) == 0) {
+        if (curr->len == key_len && memcmp(key, curr->key, key_len) == 0) {
             return &curr->val;
         }
         curr = curr->next;
@@ -136,18 +128,7 @@ int32_t* strimap_atn(strimap_t* map, const char* key, size_t key_len) {
 
 // gets an immutatable pointer to the value at a specified key
 const int32_t* strimap_view(const strimap_t* map, const char* key) {
-    uint64_t raw_hash = hash_str(key);
-    uint64_t bucket_idx = raw_hash % map->capacity;
-
-    const strimap_entry_t* curr = map->buckets[bucket_idx];
-
-    while (curr) {
-        if (strcmp(key, curr->key) == 0) {
-            return &curr->val;
-        }
-        curr = curr->next;
-    }
-    return NULL; // not found
+    return strimap_viewn(map, key, strlen(key));
 }
 
 // gets an immutatable pointer to the value at a specified key and finds string by length, so the
@@ -159,7 +140,7 @@ const int32_t* strimap_viewn(const strimap_t* map, const char* key, size_t key_l
     const strimap_entry_t* curr = map->buckets[bucket_idx];
 
     while (curr) {
-        if (curr->len == key_len && strncmp(key, curr->key, key_len) == 0) {
+        if (curr->len == key_len && memcmp(key, curr->key, key_len) == 0) {
             return &curr->val;
         }
         curr = curr->next;
@@ -185,7 +166,7 @@ void strimap_rehash(strimap_t* map, size_t new_capacity) {
         while (curr) {
             strimap_entry_t* next = curr->next;
 
-            uint64_t raw_hash = hash_str(curr->key);
+            uint64_t raw_hash = hash_strn(curr->key, curr->len);
             uint64_t bucket_idx = raw_hash % new_capacity;
 
             // ins node at head of new bucket

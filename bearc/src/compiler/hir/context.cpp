@@ -370,7 +370,7 @@ bool Context::try_warn_unnecessarily_declared_mut(DefId did) {
     const Def& def = this->def(did);
 
     // no need to check || poisoned
-    if (!def.holds<DefVariable>() || def.compt) {
+    if (!def.holds<DefVariable>() || def.compt || def.abi == abi_lang::c) {
         return false;
     }
 
@@ -488,7 +488,7 @@ SymbolId Context::symbol_id(const char* start, size_t len) {
     // make sym
     SymbolId sym_id = this->symbols.emplace_and_get_id(std::string_view{sym_data, len});
     // register sym into map for future fast and cosistent access
-    str_to_symbol_id_map.emplace(sym_data, sym_id);
+    str_to_symbol_id_map.emplacen(sym_data, len, sym_id);
     // give sym_id now that it's fully interned
     return sym_id;
 }
@@ -651,6 +651,7 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
                         oct_str += start[i];
                         ++i;
                     }
+                    --i;
                     c = parse_oct(*this, fid, oct_str, oct_lit_start, tkn);
                 } else {
                     c = '\0';
@@ -707,6 +708,7 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
                         hex_str += start[i];
                         ++i;
                     }
+                    --i;
                     c = parse_hex(*this, fid, hex_str, hex_lit_start, tkn);
                 } else {
                     token_t temp = *tkn;
@@ -732,20 +734,7 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
             temp += c;
         }
     }
-    OptId<SymbolId> maybe_symbol = str_to_symbol_id_map.at(temp.data());
-    if (maybe_symbol.has_value()) {
-        return maybe_symbol.as_id();
-    }
-    char* sym_start = this->symbol_storage_arena.alloc_as<char*>(
-        len + 1); // +1 for null-term, this is the possible len we'll need
-    strncpy(sym_start, temp.data(), temp.size() + 1);
-
-    // make sym
-    SymbolId sym_id = this->symbols.emplace_and_get_id(std::string_view{sym_start, len});
-    // register sym into map for future fast and cosistent access
-    str_to_symbol_id_map.emplace(sym_start, sym_id);
-    // give sym_id now that it's fully interned
-    return sym_id;
+    return symbol_id(temp);
 }
 
 FileId Context::provide_root_file(const char* file_name) {

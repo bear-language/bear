@@ -1,0 +1,17 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+
+// std/posix.br
+
+import "std/ctypes.br";
+
+extern C {
+    // unistd.h
+    fn write(i32 fd, *void buf, usize n) -> CSSize;
+}

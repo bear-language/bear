@@ -8,12 +8,7 @@
 
 // std/cstd.br
 
-struct FILE;
-
-deftype CLong = i64;
-deftype CULong = u64;
-deftype CTime = i64;
-deftype CClock = i64;
+import "std/ctypes.br";
 
 extern C {
     // ctype.h

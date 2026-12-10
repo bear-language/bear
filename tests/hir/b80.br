@@ -1,7 +1,7 @@
 // tests/hir/b80.br
 
 extern C {
-    **char environ; // oops
+    **char environ;
     fn strlen(*char s) -> usize;
     struct Nope { i32 a; i32 b; } // oops
     fn abs(i32 x) -> i32;

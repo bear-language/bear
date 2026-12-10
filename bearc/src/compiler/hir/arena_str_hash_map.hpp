@@ -24,6 +24,7 @@ template <hir::IsId I> class StrIdHashMap {
         : arena{arena},
           map{strimap_create_from_arena(DEFAULT_ARENA_STR_HASH_MAP_SIZE, arena.arena())} {}
     void emplace(const char* key, I id) { strimap_emplace(&map, key, id.raw()); }
+    void emplacen(const char* key, size_t len, I id) { strimap_emplacen(&map, key, len, id.raw()); }
     bool contains(const char* key) { return strimap_contains(&map, key); }
     OptId<I> at(const char* key) {
         int32_t* id = strimap_at(&map, key);

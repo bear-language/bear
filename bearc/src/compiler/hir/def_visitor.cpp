@@ -165,7 +165,9 @@ DefId DefVisitor::resolve_def(DefId did) {
             // this function emits diagnostics if there's a problem and
             // returns an optional, which is what we need here
             .compt_value
-            = (!def.statik && (parent_is_struct(context, def) || parent_is_union(context, def)))
+            = (def.abi == abi_lang::c
+               || (!def.statik
+                   && (parent_is_struct(context, def) || parent_is_union(context, def))))
                   ? std::nullopt
                   : context.try_default_value_for_type(maybe_tid.as_id(), def.span)
 

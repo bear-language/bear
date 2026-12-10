@@ -293,6 +293,32 @@ llvm::Value* lower_short_circuit(CodeGen& cg, const ExecBinary& bin) {
     return result;
 }
 
+llvm::Value* lower_ptr_offset(CodeGen& cg, ExecId eid, binary_op op, ExecId ptr_eid,
+                              ExecId offset_eid, llvm::Value* ptr, llvm::Value* offset) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    const auto maybe_ptr_tid = ctx.infer_type_from_exec(ptr_eid);
+    const auto offset_bt = exec_builtin(cg, offset_eid);
+    const Type* ptr_ty = maybe_ptr_tid.has_value()
+                             ? &ctx.type(strip_deftypes(cg, maybe_ptr_tid.as_id()))
+                             : nullptr;
+    llvm::Type* pointee_ty = ptr_ty && ptr_ty->holds<TypePtr>()
+                                 ? lower_type(cg, ptr_ty->as<TypePtr>().inner)
+                                 : nullptr;
+    if (!pointee_ty || pointee_ty->isVoidTy() || !offset_bt.has_value()
+        || !offset->getType()->isIntegerTy()) {
+        cg.report_unsupported(eid, "this pointer arithmetic");
+        return nullptr;
+    }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    llvm::Value* index = b.CreateIntCast(offset, dl.getIndexType(ptr->getType()),
+                                         builtin_is_signed_int(offset_bt.value()));
+    if (op == binary_op::minus) {
+        index = b.CreateNeg(index);
+    }
+    return b.CreateGEP(b.getInt8Ty(), ptr, index);
+}
+
 llvm::Value* lower_binary(CodeGen& cg, ExecId eid, const ExecBinary& bin) {
     if (bin.op == binary_op::bool_and || bin.op == binary_op::bool_or) {
         return lower_short_circuit(cg, bin);
@@ -309,6 +335,10 @@ llvm::Value* lower_binary(CodeGen& cg, ExecId eid, const ExecBinary& bin) {
 
     if (lhs->getType()->isPointerTy() && bin_op_is_eq_neq(bin.op)) {
         return cg.get_builder().CreateCmp(cmp_predicate(bin.op, false, false), lhs, rhs);
+    }
+    if (lhs->getType()->isPointerTy()
+        && (bin.op == binary_op::plus || bin.op == binary_op::minus)) {
+        return lower_ptr_offset(cg, eid, bin.op, bin.lhs, bin.rhs, lhs, rhs);
     }
 
     const auto bt = exec_builtin(cg, bin.lhs);
@@ -406,7 +436,9 @@ std::optional<WriteResult> lower_compound_assignment(CodeGen& cg, ExecId eid,
                                                      const ExecCompoundAssignment& compound) {
     auto& b = cg.get_builder();
     const auto bt = exec_builtin(cg, compound.lhs);
-    if (!bt.has_value()) {
+    const bool ptr_offset
+        = !bt.has_value() && (compound.op == binary_op::plus || compound.op == binary_op::minus);
+    if (!bt.has_value() && !ptr_offset) {
         cg.report_unsupported(eid, "compound assignment on non-builtin types");
         return {};
     }
@@ -419,7 +451,10 @@ std::optional<WriteResult> lower_compound_assignment(CodeGen& cg, ExecId eid,
     if (!rhs) {
         return {};
     }
-    llvm::Value* new_value = lower_arith(cg, eid, compound.op, bt.value(), old_value, rhs);
+    llvm::Value* new_value
+        = ptr_offset
+              ? lower_ptr_offset(cg, eid, compound.op, compound.lhs, compound.rhs, old_value, rhs)
+              : lower_arith(cg, eid, compound.op, bt.value(), old_value, rhs);
     if (!new_value) {
         return {};
     }
@@ -1097,6 +1132,14 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         return nullptr;
     }
 
+    if (def.abi == abi_lang::c) {
+        auto* global = new llvm::GlobalVariable(cg.get_llvm_mod(), ty, false,
+                                                llvm::GlobalValue::ExternalLinkage, nullptr,
+                                                cg.symbol_ref(def.name));
+        global->setAlignment(cg.get_llvm_mod().getDataLayout().getABITypeAlign(ty));
+        globals[did.raw()] = global;
+        return global;
+    }
     if (var.compt_value.empty()) {
         cg.report_unsupported_def(did, "statics without a constant initializer");
         return nullptr;
