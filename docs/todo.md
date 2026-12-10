@@ -15,6 +15,8 @@
         - [ ] init 
         - [ ] checking discrim
         - [ ] match 
+        - [ ] `ExecMatch::scrutinee` is now the temp's init assignment
+    - [ ] lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`
     - [x] static var decls (globals, struct statics, local statics)
     - [ ] debug info (`-g`)
         - [x] line tables, subprograms, lexical blocks, per-trap locations
@@ -29,7 +31,6 @@
     - `RuntimeSolver` 
         - [ ] closures (rust-like capture semantics): delayable until after backend
         - [ ] perhaps warn on `T has Destruct` generic bounds (meaningless since everything gets destructed)
-        - [ ] codegen: lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`; `ExecMatch::scrutinee` is now the temp's init assignment
     - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
