@@ -2522,6 +2522,9 @@ std::string exec_to_string(Context& ctx, ExecId eid) {
             return str;
         },
         [&ctx](const ExecDeref& t) -> std::string {
+            if (t.read) {
+                return "@ptr_read(" + exec_to_string(ctx, t.dereferenced) + ")";
+            }
             std::string str{};
             str += '*';
             str += exec_to_string(ctx, t.dereferenced);

@@ -316,6 +316,12 @@ class RuntimeSolver {
     DiagRange warn_short_circuit(FileId fid, const ast_expr_t* expr, bool always);
     std::optional<DiagRange> try_warn_suspicious_assignment_in_cond(ExecId eid);
     [[nodiscard]] OptId<ExecId> handle_addr_of(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> solve_intrinsic_ptr(FileId fid, LexicalCtx lctx,
+                                                    const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> handle_ptr_write(FileId fid, LexicalCtx lctx,
+                                                 const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> handle_ptr_read(FileId fid, LexicalCtx lctx,
+                                                const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_preunary(FileId fid, LexicalCtx lctx,
                                                 const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_postunary(FileId fid, LexicalCtx lctx,

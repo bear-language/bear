@@ -773,6 +773,15 @@ void pretty_print_expr(const ast_expr_t* expression) {
         }
         print_closing_green_brace();
         break;
+    case AST_EXPR_PTR_WRITE:
+    case AST_EXPR_PTR_READ:
+        print_title(expr.type == AST_EXPR_PTR_WRITE ? "@ptr_write" : "@ptr_read");
+        pretty_print_expr(expr.expr.ptr_intrinsic.ptr);
+        if (expr.expr.ptr_intrinsic.value) {
+            pretty_print_expr(expr.expr.ptr_intrinsic.value);
+        }
+        print_closing_green_brace();
+        break;
     }
     puts(",");
     printer_deindent();

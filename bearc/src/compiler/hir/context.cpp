@@ -3809,7 +3809,9 @@ OptId<DefId> Context::try_def_for_type(TypeId tid) const {
 OptId<DefId> Context::try_def_for_exec(ExecId eid) const {
     const auto vs = Ovld{
         [](const ExecVariable& e) -> OptId<DefId> { return e.def_id; },
-        [this](const ExecDeref& e) -> OptId<DefId> { return try_def_for_exec(e.dereferenced); },
+        [this](const ExecDeref& e) -> OptId<DefId> {
+            return e.read ? OptId<DefId>{} : try_def_for_exec(e.dereferenced);
+        },
         [this](const ExecBorrow& e) -> OptId<DefId> { return try_def_for_exec(e.borrowee); },
         [this](const ExecMemberAccess& e) -> OptId<DefId> { return try_def_for_exec(e.owner); },
         [this](const ExecAssignment& e) -> OptId<DefId> { return try_def_for_exec(e.lhs); },
@@ -5188,7 +5190,7 @@ std::string Context::pretty_preview_for_def(DefId did, string_preview_mode previ
 [[nodiscard]] bool Context::is_lvalue(ExecId eid) {
     const auto vs = Ovld{
         // possible / yes
-        [](const ExecDeref&) -> bool { return true; },
+        [](const ExecDeref& e) -> bool { return !e.read; },
         [](const ExecVariable&) -> bool { return true; },
         // yielding old value is a temporary
         [](const ExecCompoundAssignment& e) -> bool { return !e.yield_old; },

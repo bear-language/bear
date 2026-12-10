@@ -504,6 +504,7 @@ struct ExecBorrow {
 struct ExecDeref {
     ExecId dereferenced;
     bool mut;
+    bool read = false;
 };
 
 struct ExecAddrOf {

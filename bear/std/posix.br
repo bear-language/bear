@@ -11,7 +11,18 @@
 
 import "std/ctypes.br";
 
+struct PthreadMutex;
+
 extern C {
     // unistd.h
     fn write(i32 fd, *void buf, usize n) -> CSSize;
+
+    // pthread.h
+    fn pthread_create(*mut CPthread thread, *void attr, *fn(*mut void) -> *mut void start,
+                      *mut void arg) -> i32;
+    fn pthread_join(CPthread thread, *mut *mut void ret) -> i32;
+    fn pthread_mutex_init(*mut PthreadMutex mutex, *void attr) -> i32;
+    fn pthread_mutex_lock(*mut PthreadMutex mutex) ~> i32;
+    fn pthread_mutex_unlock(*mut PthreadMutex mutex) ~> i32;
+    fn pthread_mutex_destroy(*mut PthreadMutex mutex) ~> i32;
 }

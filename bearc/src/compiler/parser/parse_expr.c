@@ -346,6 +346,28 @@ static ast_expr_t* parse_expr_type_id(parser_t* p) {
     return ex;
 }
 
+static ast_expr_t* parse_expr_ptr_intrinsic(parser_t* p) {
+    ast_expr_t* ex = parser_alloc_expr(p);
+    token_t* first_tkn = parser_eat(p);
+    const bool write = first_tkn->type == TOK_PTR_WRITE;
+    ex->type = write ? AST_EXPR_PTR_WRITE : AST_EXPR_PTR_READ;
+
+    if (!parser_expect_token(p, TOK_LPAREN)) {
+        return parser_sync_expr(p);
+    }
+    ex->expr.ptr_intrinsic.ptr = parse_expr(p);
+    ex->expr.ptr_intrinsic.value = NULL;
+    if (write) {
+        parser_expect_token(p, TOK_COMMA);
+        ex->expr.ptr_intrinsic.value = parse_expr(p);
+    }
+    parser_expect_token(p, TOK_RPAREN);
+
+    ex->first = first_tkn;
+    ex->last = parser_prev(p);
+    return ex;
+}
+
 static ast_expr_t* parse_expr_todo(parser_t* p) {
     ast_expr_t* ex = parser_alloc_expr(p);
     ex->type = AST_EXPR_TUDU;
@@ -460,6 +482,9 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
         return parse_expr_type_id(p);
     case TOK_TUDU:
         return parse_expr_todo(p);
+    case TOK_PTR_WRITE:
+    case TOK_PTR_READ:
+        return parse_expr_ptr_intrinsic(p);
     default:
         break;
     }

@@ -74,6 +74,8 @@
         - `@id` Expression 
         - `@scoped_id` `(` Identifier `,` Expression `)`
         - `@todo` [`(` Expression `)`]?
+        - `@ptr_write` `(` Expression `,` Expression `)`, moves the value into the pointee without dropping the old one (runtime only)
+        - `@ptr_read` `(` Expression `)`, moves the pointee out bitwise without dropping the source (runtime only)
 
 #### Statements
 - *File*: TopLevelStatement(s)

@@ -68,6 +68,9 @@ typedef enum ast_expr_type {
 
     AST_EXPR_TUDU,
 
+    AST_EXPR_PTR_WRITE,
+    AST_EXPR_PTR_READ,
+
     // structs
     AST_EXPR_STRUCT_INIT,
     AST_EXPR_STRUCT_MEMBER_INIT,
@@ -250,6 +253,11 @@ typedef struct ast_expr_two_types {
     ast_type_t* rhs_type;
 } ast_expr_two_types_t;
 
+typedef struct ast_expr_ptr_intrinsic {
+    ast_expr_t* ptr;
+    ast_expr_t* value;
+} ast_expr_ptr_intrinsic_t;
+
 typedef struct ast_expr_wrapped_id {
     token_ptr_slice_t id;
 } ast_expr_wrapped_id_t;
@@ -325,6 +333,7 @@ typedef union ast_expr_u {
     ast_expr_tuple_init_t tuple;
     ast_expr_type_t type_id;
     ast_expr_wrapped_t todo;
+    ast_expr_ptr_intrinsic_t ptr_intrinsic;
 } ast_expr_u;
 
 /// underlying expr is 0-offset aligned so this struct can be safely downcasted

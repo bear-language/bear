@@ -16,3 +16,4 @@ deftype CTime = i64;
 deftype CClock = i64;
 deftype CSSize = i64;
 deftype CStr = *char;
+deftype CPthread = u64;

@@ -249,6 +249,12 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_ADDR_OF:
         maybe_eid = handle_addr_of(fid, lctx, expr);
         break;
+    case AST_EXPR_PTR_WRITE:
+        maybe_eid = handle_ptr_write(fid, lctx, expr);
+        break;
+    case AST_EXPR_PTR_READ:
+        maybe_eid = handle_ptr_read(fid, lctx, expr);
+        break;
     case AST_EXPR_BINARY:
         maybe_eid = handle_binary_expr(fid, lctx, expr);
         break;
@@ -1597,6 +1603,10 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_postunary(fid, lctx, expr);
     case AST_EXPR_ADDR_OF:
         return handle_addr_of(fid, lctx, expr);
+    case AST_EXPR_PTR_WRITE:
+        return handle_ptr_write(fid, lctx, expr);
+    case AST_EXPR_PTR_READ:
+        return handle_ptr_read(fid, lctx, expr);
     case AST_EXPR_BINARY:
         return handle_binary_expr(fid, lctx, expr);
     case AST_EXPR_SUBSCRIPT:
@@ -2369,6 +2379,65 @@ OptId<ExecId> RuntimeSolver::handle_deref(FileId fid, LexicalCtx lctx, const ast
     // unlike refs, top level ptr mut only means the ptr is rebindable, so the pointee type
     // carries its own mutability
     return context.emplace_exec(ExecDeref{.dereferenced = inner_eid, .mut = false},
+                                Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::solve_intrinsic_ptr(FileId fid, LexicalCtx lctx,
+                                                 const ast_expr_t* expr) {
+    const auto maybe_ptr_eid = solve_expr(fid, lctx, expr->expr.ptr_intrinsic.ptr);
+    if (maybe_ptr_eid.empty()) {
+        return {};
+    }
+    const auto maybe_ptr_tid = infer_type_from_exec(maybe_ptr_eid.as_id());
+    if (maybe_ptr_tid.empty()) {
+        return {};
+    }
+    const Type& ty = context.type(maybe_ptr_tid.as_id());
+    bool viable = ty.holds<TypePtr>();
+    if (viable) {
+        const Type& pointee = context.type(ty.as<TypePtr>().inner);
+        viable = !pointee.holds<TypeBuiltin>()
+                 || pointee.as<TypeBuiltin>().type != builtin_type::voidd;
+    }
+    if (!viable) {
+        diag_invalid_unary_operand(context, Span{context, fid, expr->first},
+                                   context.exec(maybe_ptr_eid.as_id()).span, maybe_ptr_tid.as_id());
+        return {};
+    }
+    return maybe_ptr_eid;
+}
+
+OptId<ExecId> RuntimeSolver::handle_ptr_read(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    const auto maybe_ptr_eid = solve_intrinsic_ptr(fid, lctx, expr);
+    if (maybe_ptr_eid.empty()) {
+        return {};
+    }
+    return context.emplace_exec(
+        ExecDeref{.dereferenced = maybe_ptr_eid.as_id(), .mut = false, .read = true},
+        Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::handle_ptr_write(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    const auto maybe_ptr_eid = solve_intrinsic_ptr(fid, lctx, expr);
+    if (maybe_ptr_eid.empty()) {
+        return {};
+    }
+    const ExecId ptr_eid = maybe_ptr_eid.as_id();
+    const TypeId pointee_tid
+        = context.type(infer_type_from_exec(ptr_eid).as_id()).as<TypePtr>().inner;
+    if (!context.type(pointee_tid).mut) {
+        context.emplace_diagnostic(context.exec(ptr_eid).span,
+                                   diag_code::immutable_value_is_not_assignable, diag_type::error);
+        return {};
+    }
+    const auto maybe_value_eid = solve_expr(fid, lctx, expr->expr.ptr_intrinsic.value, pointee_tid);
+    if (maybe_value_eid.empty()) {
+        return {};
+    }
+    const ExecId place_eid = context.emplace_exec(ExecDeref{.dereferenced = ptr_eid, .mut = false},
+                                                  context.exec(ptr_eid).span);
+    context.mark_as_mutated(place_eid);
+    return context.emplace_exec(ExecAssignment{.lhs = place_eid, .rhs = maybe_value_eid.as_id()},
                                 Span{context, fid, expr});
 }
 

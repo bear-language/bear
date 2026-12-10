@@ -1002,6 +1002,13 @@ class HirPrettyPrinter {
                 print_operand(t.addressed);
             },
             [&](const ExecDeref& t) {
+                if (t.read) {
+                    keyword("@ptr_read");
+                    open('(');
+                    print_exec(t.dereferenced);
+                    close(')');
+                    return;
+                }
                 out += '*';
                 print_operand(t.dereferenced);
             },

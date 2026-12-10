@@ -931,9 +931,13 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     }
     const bool args_main = is_entry_main && fn_def.params.len();
     const bool external = (is_entry_main && !args_main) || def.pub || fn_def.body.empty();
-    auto* fn = llvm::Function::Create(
-        fn_ty, external ? llvm::Function::ExternalLinkage : llvm::Function::InternalLinkage,
-        args_main ? "bear.main" : cg.symbol_ref(def.name), cg.get_llvm_mod());
+    const llvm::StringRef name = args_main ? "bear.main" : cg.symbol_ref(def.name);
+    llvm::Function* fn = cg.get_llvm_mod().getFunction(name);
+    if (!fn || !fn_def.body.empty() || !fn->isDeclaration() || fn->getFunctionType() != fn_ty) {
+        fn = llvm::Function::Create(
+            fn_ty, external ? llvm::Function::ExternalLinkage : llvm::Function::InternalLinkage,
+            name, cg.get_llvm_mod());
+    }
     // like clang at -O0, keep every definition out of the optimizer
     if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
         fn->addFnAttr(llvm::Attribute::NoInline);

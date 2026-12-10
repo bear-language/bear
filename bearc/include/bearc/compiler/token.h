@@ -137,6 +137,8 @@ typedef enum token_type {
     TOK_REFLECTED_SCOPED_ID, // @scoped_id
     TOK_TYPE_ID,             // @type_id
     TOK_TUDU,                // @todo
+    TOK_PTR_WRITE,           // @ptr_write
+    TOK_PTR_READ,            // @ptr_read
 
     // constructs
     TOK_REQUIRES,

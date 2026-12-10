@@ -378,7 +378,7 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
                 return false;
             }
             const auto o = other.as<ExecDeref>();
-            return equivalent_exec_impl<E>(ctx, o.dereferenced, t.dereferenced);
+            return o.read == t.read && equivalent_exec_impl<E>(ctx, o.dereferenced, t.dereferenced);
         },
         [&ctx, &other](const ExecAddrOf& t) -> bool {
             if (!other.holds<ExecAddrOf>()) {

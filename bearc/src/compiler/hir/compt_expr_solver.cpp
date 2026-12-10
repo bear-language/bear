@@ -294,6 +294,8 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
+    case AST_EXPR_PTR_WRITE:
+    case AST_EXPR_PTR_READ:
     case AST_EXPR_POST_UNARY:
     case AST_EXPR_LITERAL:
     case AST_EXPR_TYPE:
@@ -615,6 +617,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
         return solve_todo(fid, scope, expr);
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
+    case AST_EXPR_PTR_WRITE:
+    case AST_EXPR_PTR_READ:
     case AST_EXPR_STATICS_OF:
     case AST_EXPR_TUPLE_INIT:
     case AST_EXPR_TYPE:
@@ -1028,6 +1032,8 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_MATCH_BRANCH:
     case AST_EXPR_ELSE_MATCH_PATTERN:
     case AST_EXPR_ADDR_OF:
+    case AST_EXPR_PTR_WRITE:
+    case AST_EXPR_PTR_READ:
     case AST_EXPR_INVALID:
         break;
     }
@@ -1743,6 +1749,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
         return solve_todo(fid, scope, expr);
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
+    case AST_EXPR_PTR_WRITE:
+    case AST_EXPR_PTR_READ:
     case AST_EXPR_GROUPING:
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
