@@ -478,7 +478,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b99", 12);
     ASSERT_EQ_ERR("hir/c00", 21);
     ASSERT_EQ_ERR("hir/c01", 25);
-    ASSERT_EQ_ERR("hir/c02", 22);
+    ASSERT_EQ_ERR("hir/c02", 61);
     ASSERT_EQ_ERR("std/arrlist_hir", 2);
 
     return TEST_RESULT;

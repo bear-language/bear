@@ -2194,7 +2194,11 @@ OptId<DefId> Context::look_up_scoped_bypassing_visibility(auto on_first, auto on
                                          ? look_up_type(curr_scope, sid)
                                          : look_up_local_type(curr_scope, sid);
                    maybe_type.has_value()) {
-            curr_scope = scope_for_def(maybe_type.as_id());
+            const OptId<ScopeId> maybe_type_scope = try_scope_for_def(maybe_type.as_id());
+            if (maybe_type_scope.empty()) {
+                return {};
+            }
+            curr_scope = maybe_type_scope.as_id();
         } else {
             return {}; // not found
         }

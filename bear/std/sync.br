@@ -25,101 +25,103 @@ export C {
 }
 
 mod std {
-    hid compt usize PTHREAD_MUTEX_BYTES = 64;
 
-    struct MutexGuard<T> has Destruct {
-        *mut PthreadMutex raw;
-        *mut T data;
+hid compt usize PTHREAD_MUTEX_BYTES = 64;
 
-        mt get() -> &mut T => &mut self.data.*
+struct MutexGuard<T> has Destruct {
+    *mut PthreadMutex raw;
+    *mut T data;
 
-        mt mut destruct() {
-            pthread_mutex_unlock(self.raw);
-        }
-    }
+    mt get() -> &mut T => &mut self.data.*
 
-    struct Mutex<T> has Destruct {
-        *mut PthreadMutex raw;
-        T value;
-
-        fn new(T value) -> Self {
-            *mut PthreadMutex raw = malloc(PTHREAD_MUTEX_BYTES) as *mut PthreadMutex;
-            if pthread_mutex_init(raw, null) != 0 {
-                @panic("std..Mutex: pthread_mutex_init failed");
-            }
-            return Self{.raw = raw, .value = value};
-        }
-
-        mt lock() -> MutexGuard<T> {
-            pthread_mutex_lock(self.raw);
-            return MutexGuard::<T>{.raw = self.raw, .data = ^self.value as *mut T};
-        }
-
-        mt load() -> T {
-            MutexGuard<T> g = self.lock();
-            return g.get();
-        }
-
-        mt store(T value) {
-            MutexGuard<T> g = self.lock();
-            g.get() = value;
-        }
-
-        mt mut destruct() {
-            pthread_mutex_destroy(self.raw);
-            free(self.raw as *mut void);
-        }
-    }
-
-    hid struct ThreadStart<T, R> {
-        *fn(*mut void) run;
-        *fn(T) -> R f;
-        *mut R result;
-        T arg;
-    }
-
-    hid fn run_thread<T, R>(*mut void raw) {
-        *mut ThreadStart<T, R> start = raw as *mut ThreadStart<T, R>;
-        *fn(T) -> R f = start.*.f;
-        *mut R result = start.*.result;
-        T arg = @ptr_read(^start.*.arg);
-        free(raw);
-        @ptr_write(result, f(arg));
-    }
-
-    struct Thread<R> has Destruct {
-        CPthread id;
-        *mut R result;
-        bool joined;
-
-        mt mut join() -> R {
-            if self.joined {
-                @panic("std..Thread: joined twice");
-            }
-            var _ = pthread_join(self.id, null);
-            self.joined = true;
-            R value = @ptr_read(self.result);
-            free(self.result as *mut void);
-            return value;
-        }
-
-        mt mut destruct() {
-            if !self.joined {
-                var _ = self.join();
-            }
-        }
-    }
-
-    fn spawn<T, R>(*fn(T) -> R f, T arg) -> Thread<R> {
-        *mut R result = malloc(@sizeof(R)) as *mut R;
-        *mut var start
-            = malloc(@sizeof(ThreadStart<T, R>)) as *mut ThreadStart<T, R>;
-        @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .f = f, .result = result,
-                                              .arg = arg});
-        mut CPthread id = 0;
-        if pthread_create(^mut id, null, bear_std_thread_entry, start as *mut void) != 0 {
-            @panic("std..spawn: pthread_create failed");
-        }
-        return {.id = id, .result = result, .joined = false};
+    mt mut destruct() {
+        pthread_mutex_unlock(self.raw);
     }
 }
+
+struct Mutex<T> has Destruct {
+    *mut PthreadMutex raw;
+    T value;
+
+    fn new(T value) -> Self {
+        *mut PthreadMutex raw = malloc(PTHREAD_MUTEX_BYTES) as *mut PthreadMutex;
+        if pthread_mutex_init(raw, null) != 0 {
+            @panic("std..Mutex: pthread_mutex_init failed");
+        }
+        return Self{.raw = raw, .value = value};
+    }
+
+    mt lock() -> MutexGuard<T> {
+        pthread_mutex_lock(self.raw);
+        return MutexGuard::<T>{.raw = self.raw, .data = ^self.value as *mut T};
+    }
+
+    mt load() -> T {
+        MutexGuard<T> g = self.lock();
+        return g.get();
+    }
+
+    mt store(T value) {
+        MutexGuard<T> g = self.lock();
+        g.get() = value;
+    }
+
+    mt mut destruct() {
+        pthread_mutex_destroy(self.raw);
+        free(self.raw as *mut void);
+    }
+}
+
+hid struct ThreadStart<T, R> {
+    *fn(*mut void) run;
+    *fn(T) -> R f;
+    *mut R result;
+    T arg;
+}
+
+hid fn run_thread<T, R>(*mut void raw) {
+    *mut ThreadStart<T, R> start = raw as *mut ThreadStart<T, R>;
+    *fn(T) -> R f = start.*.f;
+    *mut R result = start.*.result;
+    T arg = @ptr_read(^start.*.arg);
+    free(raw);
+    @ptr_write(result, f(arg));
+}
+
+struct Thread<R> has Destruct {
+    CPthread id;
+    *mut R result;
+    bool joined;
+
+    mt mut join() -> R {
+        if self.joined {
+            @panic("std..Thread: joined twice");
+        }
+        var _ = pthread_join(self.id, null);
+        self.joined = true;
+        R value = @ptr_read(self.result);
+        free(self.result as *mut void);
+        return value;
+    }
+
+    mt mut destruct() {
+        if !self.joined {
+            var _ = self.join();
+        }
+    }
+}
+
+fn spawn<T, R>(*fn(T) -> R f, T arg) -> Thread<R> {
+    *mut R result = malloc(@sizeof(R)) as *mut R;
+    *mut var start
+        = malloc(@sizeof(ThreadStart<T, R>)) as *mut ThreadStart<T, R>;
+    @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .f = f, .result = result,
+                                          .arg = arg});
+    mut CPthread id = 0;
+    if pthread_create(^mut id, null, bear_std_thread_entry, start as *mut void) != 0 {
+        @panic("std..spawn: pthread_create failed");
+    }
+    return {.id = id, .result = result, .joined = false};
+}
+
+} // mod std

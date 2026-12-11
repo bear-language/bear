@@ -18,7 +18,7 @@ hid mod internal {
 
 fn c_realloc(*mut void p, usize size) -> *mut void => realloc(p, size);
 
-}
+} // mod internal
 
 struct ArrList<T> has Default + Destruct {
     hid *mut T elems;
@@ -134,4 +134,4 @@ fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
 
 fn arrlist_from_arr<T, usize N>([N]T arr) -> ArrList<T> => ArrList..from_arr::<T, N>(arr);
 
-}
+} // mod std

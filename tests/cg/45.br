@@ -1,0 +1,20 @@
+fn f(i32 x) -> i32 {
+    mut i32 r = 0;
+    if x < 0 {
+        r = 1;
+    } else if compt false {
+        r = 2;
+    }
+    if x > 100 {
+        r += 10;
+    } else if compt false {
+        r += 20;
+    } else if x > 0 {
+        r += 30;
+    }
+    if compt false {
+        r += 1000;
+    }
+    return r;
+}
+fn main() -> i32 => f(-5) + f(5) * 2;

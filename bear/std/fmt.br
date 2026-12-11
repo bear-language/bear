@@ -1,0 +1,285 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/fmt.br
+
+import "std/cstd.br";
+import "std/math.br";
+import "std/string.br";
+
+mod std {
+
+mod fmt {
+
+hid fn push_printable<W, T>(&mut W out, &T val) {
+    if compt @same_type(T, W) {
+        out.push_string(&val);
+    } else if compt @has_contract(W, From<T>) {
+        out.push_from::<T>(val);
+    } else {
+        compt var _ = @err(true, "`" + @type_to_str(decay T) + "` is not printable");
+        var _ = out.size();
+        var _ = val;
+    }
+}
+
+hid compt fn fmt_is_escape(str f, usize i) -> bool
+    => i + 1 < f.len && (f[i] == '{' || f[i] == '}') && f[i + 1] == f[i]
+
+hid compt fn fmt_close_of(str f, usize i) -> usize
+    => f.len if i >= f.len else i if f[i] == '}' else fmt_close_of(f, i + 1)
+
+hid compt fn fmt_has_open(str f, usize i, usize end) -> bool
+    => false if i >= end else true if f[i] == '{' else fmt_has_open(f, i + 1, end)
+
+hid compt fn fmt_hole_at(str f, usize n, usize i) -> usize
+    => f.len if i >= f.len
+       else fmt_hole_at(f, n, i + 2) if fmt_is_escape(f, i)
+       else (i if n == 0 else fmt_hole_at(f, n - 1, fmt_close_of(f, i) + 1)) if f[i] == '{'
+       else fmt_hole_at(f, n, i + 1)
+
+hid compt fn fmt_hole_cnt(str f, usize i) -> usize
+    => 0 if i >= f.len
+       else fmt_hole_cnt(f, i + 2) if fmt_is_escape(f, i)
+       else 1 + fmt_hole_cnt(f, fmt_close_of(f, i) + 1) if f[i] == '{'
+       else fmt_hole_cnt(f, i + 1)
+
+hid compt fn fmt_hole_is_valid(str f, usize i) -> bool
+    => fmt_close_of(f, i) < f.len && !fmt_has_open(f, i + 1, fmt_close_of(f, i))
+       && (fmt_close_of(f, i) == i + 1 || f[i + 1] == ':')
+
+hid compt fn fmt_is_valid(str f, usize i) -> bool
+    => true if i >= f.len
+       else fmt_is_valid(f, i + 2) if fmt_is_escape(f, i)
+       else (fmt_hole_is_valid(f, i) && fmt_is_valid(f, fmt_close_of(f, i) + 1)) if f[i] == '{'
+       else false if f[i] == '}'
+       else fmt_is_valid(f, i + 1)
+
+hid compt fn fmt_hole_spec(str f, usize hole) -> str
+    => "" if fmt_close_of(f, hole) == hole + 1 else f[hole + 2...fmt_close_of(f, hole)]
+
+hid compt fn fmt_arg_cnt_str(usize n) -> str => n as str + (" arg" if n == 1 else " args")
+
+hid compt fn fmt_segment_start(str f, usize n) -> usize
+    => 0 if n == 0 else fmt_close_of(f, fmt_hole_at(f, n - 1, 0)) + 1
+
+hid compt fn spec_char_is(str s, usize i, char c) -> bool => i < s.len && s[i] == c
+
+hid compt fn spec_is_align(char c) -> bool => c == '<' || c == '>' || c == '^'
+
+hid compt fn spec_align_pos(str s) -> usize
+    => 1 if s.len >= 2 && spec_is_align(s[1]) else 0 if s.len >= 1 && spec_is_align(s[0]) else s.len
+
+hid compt fn spec_has_align(str s) -> bool => spec_align_pos(s) < s.len
+
+hid compt fn spec_align(str s) -> char => s[spec_align_pos(s)] if spec_has_align(s) else '\0'
+
+hid compt fn spec_fill(str s) -> char => s[0] if spec_has_align(s) && spec_align_pos(s) == 1 else ' '
+
+hid compt fn spec_after_align(str s) -> usize => spec_align_pos(s) + 1 if spec_has_align(s) else 0
+
+hid compt fn spec_sign(str s) -> char
+    => s[spec_after_align(s)]
+           if spec_char_is(s, spec_after_align(s), '+') || spec_char_is(s, spec_after_align(s), '-')
+              || spec_char_is(s, spec_after_align(s), ' ')
+           else '\0'
+
+hid compt fn spec_after_sign(str s) -> usize => spec_after_align(s) + (1 if spec_sign(s) != '\0' else 0)
+
+hid compt fn spec_alt(str s) -> bool => spec_char_is(s, spec_after_sign(s), '#')
+
+hid compt fn spec_after_alt(str s) -> usize => spec_after_sign(s) + (1 if spec_alt(s) else 0)
+
+hid compt fn spec_zero(str s) -> bool => spec_char_is(s, spec_after_alt(s), '0')
+
+hid compt fn spec_width_pos(str s) -> usize => spec_after_alt(s) + (1 if spec_zero(s) else 0)
+
+hid compt fn spec_digits_end(str s, usize i) -> usize
+    => i if i >= s.len || s[i] < '0' || s[i] > '9' else spec_digits_end(s, i + 1)
+
+hid compt fn spec_digits_val(str s, usize i, usize end, usize acc) -> usize
+    => acc if i >= end else spec_digits_val(s, i + 1, end, acc * 10 + (s[i] as usize - '0' as usize))
+
+hid compt fn spec_width(str s) -> usize
+    => spec_digits_val(s, spec_width_pos(s), spec_digits_end(s, spec_width_pos(s)), 0)
+
+hid compt fn spec_after_width(str s) -> usize => spec_digits_end(s, spec_width_pos(s))
+
+hid compt fn spec_has_prec(str s) -> bool => spec_char_is(s, spec_after_width(s), '.')
+
+hid compt fn spec_prec_end(str s) -> usize => spec_digits_end(s, spec_after_width(s) + 1)
+
+hid compt fn spec_prec(str s) -> usize => spec_digits_val(s, spec_after_width(s) + 1, spec_prec_end(s), 0)
+
+hid compt fn spec_after_prec(str s) -> usize => spec_prec_end(s) if spec_has_prec(s) else spec_after_width(s)
+
+hid compt fn spec_type(str s) -> char => s[spec_after_prec(s)] if spec_after_prec(s) < s.len else '\0'
+
+hid compt fn spec_is_well_formed(str s) -> bool
+    => spec_after_prec(s) + (1 if spec_type(s) != '\0' else 0) == s.len
+       && (!spec_has_prec(s) || spec_prec_end(s) > spec_after_width(s) + 1)
+
+hid compt fn is_signed_int<T>() -> bool
+    => @same_type(T, i8) || @same_type(T, i16) || @same_type(T, i32) || @same_type(T, i64)
+
+hid compt fn is_unsigned_int<T>() -> bool
+    => @same_type(T, u8) || @same_type(T, u16) || @same_type(T, u32) || @same_type(T, u64)
+
+hid compt fn is_float<T>() -> bool => @same_type(T, f32) || @same_type(T, f64)
+
+hid compt fn spec_fits<T>(str s) -> bool
+    => spec_is_well_formed(s)
+       && ((is_signed_int::<T>() || is_unsigned_int::<T>())
+               && !spec_has_prec(s)
+               && (spec_type(s) == '\0' || spec_type(s) == 'd' || spec_type(s) == 'x'
+                   || spec_type(s) == 'X' || spec_type(s) == 'b' || spec_type(s) == 'o')
+           || is_float::<T>()
+               && (spec_type(s) == '\0' || spec_type(s) == 'f' || spec_type(s) == 'e'
+                   || spec_type(s) == 'g')
+           || !is_signed_int::<T>() && !is_unsigned_int::<T>() && !is_float::<T>()
+               && spec_sign(s) == '\0' && !spec_alt(s) && !spec_zero(s) && !spec_has_prec(s)
+               && spec_type(s) == '\0')
+
+hid compt fn spec_radix(char ty) -> u64 => 16 if ty == 'x' || ty == 'X' else 2 if ty == 'b' else 8 if ty == 'o' else 10
+
+hid compt fn spec_prefix(char ty) -> str
+    => "0x" if ty == 'x' else "0X" if ty == 'X' else "0b" if ty == 'b' else "0o" if ty == 'o' else ""
+
+hid compt fn spec_prefix_len(str s) -> usize => spec_prefix(spec_type(s)).len if spec_alt(s) else 0
+
+hid compt fn spec_c_fmt(str s) -> str
+    => "%" + ("+" if spec_sign(s) == '+' else " " if spec_sign(s) == ' ' else "") + ("#" if spec_alt(s) else "")
+       + ("." + spec_prec(s) as str if spec_has_prec(s) else "")
+       + (spec_type(s) as str if spec_type(s) != '\0' else "g")
+
+hid fn int_is_neg<T>(T v) -> bool {
+    if compt is_signed_int::<T>() {
+        return v < 0;
+    } else {
+        var _ = v;
+        return false;
+    }
+}
+
+hid fn int_magnitude<T>(T v) -> u64 {
+    if compt is_signed_int::<T>() {
+        u64 m = v as i64 as u64;
+        return 0 - m if v < 0 else m;
+    } else {
+        return v as u64;
+    }
+}
+
+hid compt fn is_numeric<T>() -> bool => is_signed_int::<T>() || is_unsigned_int::<T>() || is_float::<T>()
+
+hid compt fn spec_effective_align<T>(str s) -> char
+    => '=' if spec_zero(s) && !spec_has_align(s) && is_numeric::<T>()
+       else spec_align(s) if spec_has_align(s)
+       else '>' if is_numeric::<T>()
+       else '<'
+
+hid fn sign_len<W>(&W out, usize start) -> usize {
+    [&]char written = out.to_slice();
+    return 1 if written.len > start && (written[start] == '-' || written[start] == '+' || written[start] == ' ') else 0;
+}
+
+hid fn pad_left_amount(char align, usize pad) -> usize
+    => pad if align == '>' || align == '=' else pad / 2 if align == '^' else 0
+
+hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val) {
+    var _ = @static_assert(spec_fits::<T>(SPEC), "invalid format spec \"{:" + SPEC + "}\" for `" + @type_to_str(decay T) + "`");
+    usize start = out.size();
+    if compt is_signed_int::<T>() || is_unsigned_int::<T>() {
+        if int_is_neg::<T>(val) {
+            out.push('-');
+        } else if compt spec_sign(SPEC) == '+' || spec_sign(SPEC) == ' ' {
+            out.push(spec_sign(SPEC));
+        }
+        if compt spec_alt(SPEC) {
+            out.push_str(spec_prefix(spec_type(SPEC)));
+        }
+        out.push_uint_radix(int_magnitude::<T>(val), spec_radix(spec_type(SPEC)), spec_type(SPEC) == 'X');
+    } else if compt is_float::<T>() {
+        [64]mut char buf;
+        i32 n = snprintf(^mut buf[0], 64, spec_c_fmt(SPEC), val as f64);
+        out.push_slice(buf[0...min(max(n, 0) as usize, 63)]);
+    } else {
+        push_printable(&mut out, &val);
+    }
+    compt char ALIGN = spec_effective_align::<T>(SPEC);
+    usize body = start + sign_len(&out, start) + spec_prefix_len(SPEC);
+    usize len = out.size() - start;
+    usize pad = spec_width(SPEC) - len if len < spec_width(SPEC) else 0;
+    usize left = pad_left_amount(ALIGN, pad);
+    out.insert_fill(out.size(), pad - left, spec_fill(SPEC));
+    if compt ALIGN == '=' {
+        out.insert_fill(body, left, '0');
+    } else {
+        out.insert_fill(start, left, spec_fill(SPEC));
+        var _ = body;
+    }
+}
+
+hid fn push_fmt_segment<W>(&mut W out, str f, usize from, usize to) {
+    mut usize i = from;
+    while i < to {
+        out.push(f[i]);
+        i += 2 if i + 1 < to && ((f[i] == '{' && f[i + 1] == '{') || (f[i] == '}' && f[i + 1] == '}')) else 1;
+    }
+}
+
+hid compt fn is_fmt_out<W>() -> bool
+    => @defined(W..push) && @defined(W..push_str) && @defined(W..push_slice) && @defined(W..push_string)
+       && @defined(W..push_from) && @defined(W..push_uint_radix) && @defined(W..insert_fill)
+       && @defined(W..size) && @defined(W..to_slice)
+
+/// formats `args` onto the end of `out` per `FMT`, which is checked at compile time
+/// - `out` is any `String`-like output: it needs `push`, `push_str`, `push_slice`, `push_string`,
+///   `push_from`, `push_uint_radix`, `insert_fill`, `size`, and `to_slice` (checked at compile time)
+/// - holes are `{}` or `{:spec}`, and literal braces are written `{{` and `}}`
+/// - spec: `[[fill]align][sign][#][0][width][.precision][type]`
+///   - align: `<` left, `>` right, `^` center; numbers default right, everything else left
+///   - sign: `+` always, `-` only negatives (default), ` ` space for non-negatives
+///   - `#`: prefix integers with `0x`/`0X`/`0b`/`0o`, alternate form for floats
+///   - `0`: zero-pad numbers after the sign and prefix (ignored with an explicit align)
+///   - width: minimum width in chars, padded with fill (default ` `)
+///   - precision: digits after the point for floats
+///   - type: integers take `d` `x` `X` `b` `o`, floats take `f` `e` `g` (default `g`)
+/// - other printable types (`W` itself or `T` with `W has From<T>`) take only fill, align, and width
+fn format_into<str FMT, W, T>(&mut W out, str FMT, T ... args) {
+    var _ = @static_assert(is_fmt_out::<W>(), "`" + @type_to_str(decay W) + "` can't be formatted into: it needs `push`, `push_str`, `push_slice`, `push_string`, `push_from`, `push_uint_radix`, `insert_fill`, `size`, and `to_slice`");
+    var _ = @static_assert(fmt_is_valid(FMT, 0), "malformed format string \"" + FMT + "\" (holes are `{}` or `{:spec}`, literal braces are `{{` and `}}`)");
+    var _ = @static_assert(!fmt_is_valid(FMT, 0) || fmt_hole_cnt(FMT, 0) == @members_of(T).len, "format string \"" + FMT + "\" asked for " + fmt_arg_cnt_str(fmt_hole_cnt(FMT, 0)) + " but got " + @members_of(T).len as str);
+    if compt is_fmt_out::<W>() && fmt_is_valid(FMT, 0) && fmt_hole_cnt(FMT, 0) == @members_of(T).len {
+        for compt var i in 0...@members_of(T).len {
+            push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, i), fmt_hole_at(FMT, i, 0));
+            compt str SPEC = fmt_hole_spec(FMT, fmt_hole_at(FMT, i, 0));
+            if compt SPEC.len == 0 {
+                push_printable(&mut out, &args.(i));
+            } else {
+                (push_formatted::<SPEC>(&mut out, &args.(i)));
+            }
+        }
+        push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, @members_of(T).len), FMT.len);
+        var _ = args;
+    } else {
+        var _ = args;
+        var _ = ^out;
+    }
+}
+
+/// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
+fn format<str FMT, T>(str FMT, T ... args) -> String {
+    mut String out = String..new();
+    format_into(&mut out, FMT, args);
+    return out;
+}
+
+} // mod fmt
+
+} // mod std

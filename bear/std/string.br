@@ -9,6 +9,7 @@
 // std/string.br
 
 import "std/cstd.br";
+import "std/fmt.br";
 import "std/math.br";
 
 
@@ -43,6 +44,13 @@ struct String has Default + Destruct
     fn from<P>(P val) -> Self {
         mut String s = new();
         s.push_from(val);
+        return s;
+    }
+
+    /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
+    fn from_fmt<str FMT, T>(str FMT, T ... args) -> Self {
+        mut String s = new();
+        fmt..format_into(&mut s, FMT, args);
         return s;
     }
 
@@ -134,16 +142,38 @@ struct String has Default + Destruct
         }
     }
 
-    hid mt mut push_uint(u64 val) {
-        [NUM_BUF_LEN]mut char digits;
-        mut usize i = NUM_BUF_LEN;
-        mut u64 v = val;
-        while i == NUM_BUF_LEN || v != 0 {
-            --i;
-            digits[i] = ('0' as u64 + v % 10) as char;
-            v /= 10;
+    mt mut push_uint_radix(u64 val, u64 radix, bool upper) {
+        if radix < 2 || radix > 16 {
+            @panic("std..String: radix must be in 2...=16");
         }
-        self.push_slice(digits[i...NUM_BUF_LEN]);
+        str digit_chars = "0123456789ABCDEF" if upper else "0123456789abcdef";
+        [NUM_BUF_LEN * 2]mut char digits;
+        mut usize i = NUM_BUF_LEN * 2;
+        mut u64 v = val;
+        while i == NUM_BUF_LEN * 2 || v != 0 {
+            --i;
+            digits[i] = digit_chars[v % radix];
+            v /= radix;
+        }
+        self.push_slice(digits[i...NUM_BUF_LEN * 2]);
+    }
+
+    hid mt mut push_uint(u64 val) => self.push_uint_radix(val, 10, false)
+
+    mt mut insert_fill(usize at, usize n, char c) {
+        if at > self.sz {
+            @panic("std..String: index out-of-bounds");
+        }
+        if n == 0 {
+            return;
+        }
+        self.reserve(self.sz + n);
+        memmove((self.chars + at + n) as *mut void, (self.chars + at) as *void, self.sz - at);
+        for (mut usize i = 0; i < n; i++) {
+            self.chars[at + i] = c;
+        }
+        self.sz += n;
+        self.chars[self.sz] = NUL;
     }
 
     mt mut pop() -> char {
@@ -189,4 +219,4 @@ struct String has Default + Destruct
     }
 }
 
-}
+} // mod std

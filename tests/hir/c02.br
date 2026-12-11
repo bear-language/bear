@@ -14,13 +14,22 @@ fn nested<T>(T _) {
 
 fn main() -> i32 {
     nested(1 as i64); // error: too big
-    std..println_fmt("{} and {}", 1); // error: too few args
-    std..println_fmt("{}", 1, 2); // error: too many args
-    std..println_fmt("open { brace", 1); // error: stray `{`
-    std..println_fmt("close } brace"); // error: stray `}`
+    std..fmt..println("{} and {}", 1); // error: too few args
+    std..fmt..println("{}", 1, 2); // error: too many args
+    std..fmt..println("open { brace", 1); // error: stray `{`
+    std..fmt..println("close } brace"); // error: stray `}`
     std..println(Point{.x = 1}); // error: not printable
-    std..println_fmt("{}", Other{.y = 1}); // error: not printable
-    std..println_fmt("{{}} {}", 1); // fine
-    std..print_fmt("{}{}{}", 'a', "b", 3.0); // fine
+    std..fmt..println("{}", Other{.y = 1}); // error: not printable
+    std..fmt..println("{:x}", "str"); // error: `x` is for integers
+    std..fmt..println("{:.2}", 5); // error: integers take no precision
+    std..fmt..println("{:#}", 'c'); // error: `#` is for numbers
+    std..fmt..println("{:5q}", 1.0); // error: unknown float type
+    std..fmt..println("{:.}", 1.0); // error: precision needs digits
+    std..fmt..println("{x}", 1); // error: holes take `:spec`
+    std..fmt..println("{:*^8} {:+08.3e} {:#b}", "ok", 1.5, 3 as u8); // fine
+    std..fmt..println("{{}} {}", 1); // fine
+    mut i32 not_out = 0;
+    std..fmt..format_into(&mut not_out, "{}", 1); // error: `i32` isn't String-like
+    std..fmt..print("{}{}{}", 'a', "b", 3.0); // fine
     return 0;
 }

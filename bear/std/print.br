@@ -13,108 +13,49 @@ import "std/posix.br";
 import "std/string.br";
 
 mod std {
-    hid fn write_all(i32 fd, *char buf, usize len) {
-        mut *char at = buf;
-        mut usize left = len;
-        while left != 0 {
-            CSSize n = write(fd, at as *void, left);
-            if n <= 0 {
-                return;
-            }
-            at += n as usize;
-            left -= n as usize;
+
+hid fn write_all(i32 fd, *char buf, usize len) {
+    mut *char at = buf;
+    mut usize left = len;
+    while left != 0 {
+        CSSize n = write(fd, at as *void, left);
+        if n <= 0 {
+            return;
         }
+        at += n as usize;
+        left -= n as usize;
     }
+}
 
-    hid fn write_string(i32 fd, &String s) => write_all(fd, s.cstr(), s.size())
+hid fn write_string(i32 fd, &String s) => write_all(fd, s.cstr(), s.size())
 
-    hid fn push_printable<T>(&mut String out, &T val) {
-        if compt @same_type(T, String) {
-            out.push_string(&val);
-        } else if compt @has_contract(String, From<T>) {
-            out.push_from::<T>(val);
-        } else {
-            compt var _ = @err(true, "`" + @type_to_str(decay T) + "` is not printable");
-            var _ = out.size();
-            var _ = val;
+fn print<T>(T val) {
+    if compt @same_type(T, str) {
+        if val.len != 0 {
+            write_all(1, ^val[0], val.len);
         }
-    }
-
-    hid compt fn fmt_is_escape(str f, usize i) -> bool
-        => i + 1 < f.len && (f[i] == '{' || f[i] == '}') && f[i + 1] == f[i]
-
-    hid compt fn fmt_is_hole(str f, usize i) -> bool => i + 1 < f.len && f[i] == '{' && f[i + 1] == '}'
-
-    hid compt fn fmt_hole_at(str f, usize n, usize i) -> usize
-        => f.len if i >= f.len
-           else fmt_hole_at(f, n, i + 2) if fmt_is_escape(f, i)
-           else (i if n == 0 else fmt_hole_at(f, n - 1, i + 2)) if fmt_is_hole(f, i)
-           else fmt_hole_at(f, n, i + 1)
-
-    hid compt fn fmt_hole_cnt(str f, usize i) -> usize
-        => 0 if i >= f.len
-           else fmt_hole_cnt(f, i + 2) if fmt_is_escape(f, i)
-           else 1 + fmt_hole_cnt(f, i + 2) if fmt_is_hole(f, i)
-           else fmt_hole_cnt(f, i + 1)
-
-    hid compt fn fmt_is_valid(str f, usize i) -> bool
-        => true if i >= f.len
-           else fmt_is_valid(f, i + 2) if fmt_is_escape(f, i) || fmt_is_hole(f, i)
-           else false if f[i] == '{' || f[i] == '}'
-           else fmt_is_valid(f, i + 1)
-
-    hid compt fn fmt_segment_start(str f, usize n) -> usize => 0 if n == 0 else fmt_hole_at(f, n - 1, 0) + 2
-
-    hid fn push_fmt_segment(&mut String out, str f, usize from, usize to) {
-        mut usize i = from;
-        while i < to {
-            out.push(f[i]);
-            i += 2 if i + 1 < to && ((f[i] == '{' && f[i + 1] == '{') || (f[i] == '}' && f[i + 1] == '}')) else 1;
-        }
-    }
-
-    fn format<str FMT, T>(str FMT, T ... args) -> String {
-        var _ = @static_assert(fmt_is_valid(FMT, 0), "unmatched `{` or `}` in format string \"" + FMT + "\"");
-        var _ = @static_assert(!fmt_is_valid(FMT, 0) || fmt_hole_cnt(FMT, 0) == @members_of(T).len, "format string \"" + FMT + "\" doesn't match its number of arguments");
-        mut String out = String..new();
-        for compt var i in 0...@members_of(T).len {
-            push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, i), fmt_hole_at(FMT, i, 0));
-            push_printable(&mut out, &args.(i));
-        }
-        push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, @members_of(T).len), FMT.len);
-        var _ = args;
-        return out;
-    }
-
-    fn print<T>(T val) {
-        if compt @same_type(T, str) {
-            if val.len != 0 {
-                write_all(1, ^val[0], val.len);
-            }
-        } else if compt @same_type(T, String) {
-            write_string(1, &val);
-        } else {
-            mut String out = String..new();
-            push_printable(&mut out, &val);
-            write_string(1, &out);
-        }
-    }
-
-    fn println<T>(T val) {
-        mut String out = String..new();
-        push_printable(&mut out, &val);
-        out.push('\n');
-        write_string(1, &out);
-    }
-
-    fn print_fmt<str FMT, T>(str FMT, T ... args) {
-        String out = format(FMT, args);
-        write_string(1, &out);
-    }
-
-    fn println_fmt<str FMT, T>(str FMT, T ... args) {
-        mut String out = format(FMT, args);
-        out.push('\n');
+    } else if compt @same_type(T, String) {
+        write_string(1, &val);
+    } else {
+        String out = String..from_fmt("{}", val);
         write_string(1, &out);
     }
 }
+
+fn println<T>(T val) => fmt..println("{}", val)
+
+mod fmt {
+
+/// prints `args` formatted per `FMT` in one write; see `std..fmt..format_into` for the syntax
+fn print<str FMT, T>(str FMT, T ... args) => std..print(String..from_fmt(FMT, args))
+
+/// like `std..fmt..print`, with a trailing newline in the same write
+fn println<str FMT, T>(str FMT, T ... args) {
+    mut String out = String..from_fmt(FMT, args);
+    out.push('\n');
+    std..print(out);
+}
+
+} // mod fmt
+
+} // mod std
