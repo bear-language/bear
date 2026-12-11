@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
     printf("%s -----------------------------%s\n", ansi_bold_reset(), ansi_reset());
-    printf(" |%s        test results       %s|\n", ansi_bold_blue(), ansi_bold_reset());
+    printf(" |%s     unit test results     %s|\n", ansi_bold_blue(), ansi_bold_reset());
     printf("%s -----------------------------%s\n", ansi_bold_reset(), ansi_reset());
     for (size_t i = 0; i < results.size; i++) {
         br_test_result_t* res = (br_test_result_t*)vector_at(&results, i);
