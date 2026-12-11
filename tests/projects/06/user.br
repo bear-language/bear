@@ -1,0 +1,6 @@
+// tests/projects/06/user.br
+
+import "std/string.br";
+
+fn make_new() -> std..String => std..String..new();
+fn make_from() -> std..String => std..String..from("hi");

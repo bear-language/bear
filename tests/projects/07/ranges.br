@@ -1,0 +1,10 @@
+// tests/projects/07/ranges.br
+
+struct Foo<Range::i32 a> {}
+
+compt var foo_incl = @type_id Foo::(0...=100);
+compt var foo_excl = @type_id Foo::(0...101);
+compt var foo_other = @type_id Foo::(0...100);
+
+var _0 = @static_assert foo_incl == foo_excl; // fine
+var _1 = @static_assert foo_incl != foo_other; // fine

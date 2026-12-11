@@ -245,7 +245,7 @@ Context::Context(const bearc_args_t& args, instances instances,
     for (FileId id = files.rbegin_id(); id != files.rend_id(); --id) {
         File& f = files.at(id);
         const FileAst& ast = file_asts.at(f.ast_id);
-        if (!has_flag(CLI_FLAG_PARSE_ONLY)) {
+        if (!has_flag(CLI_FLAG_PARSE_ONLY) && !file_is_intrinsic(id)) {
             FileAstVisitor visitor{*this, id};
             visitor.register_top_level_declarations();
         }
@@ -415,6 +415,45 @@ void Context::attach_instantiation_notes() {
     for (const DiagnosticId diag : diags_without_instantiation_notes) {
         instance_for_diag[diag.raw() - 1] = OptId<DefId>{};
     }
+    struct ChainNode;
+    using NodeId = Id<ChainNode>;
+    struct ChainNode {
+        Span span;
+        OptId<NodeId> next;
+    };
+    const auto overlaps = [](Span a, Span b) { return a.contained_in(b) || b.contained_in(a); };
+    llvm::SmallVector<ChainNode> nodes;
+    const auto node = [&](NodeId id) -> const ChainNode& { return nodes[id.raw() - 1]; };
+    llvm::SmallVector<OptTombId<NodeId>> chain_of(end_def_id().raw(), OptTombId<NodeId>::tomb);
+    llvm::SmallVector<DefId> pending;
+    const auto chain_head = [&](DefId instance) {
+        for (OptId<DefId> cur = instance;
+             cur.has_value() && chain_of[cur.as_id().raw()].is_tomb();) {
+            pending.push_back(cur.as_id());
+            const InstanceRequest* req = instance_request(cur.as_id());
+            cur = req ? req->requester : OptId<DefId>{};
+        }
+        while (!pending.empty()) {
+            const DefId cur = pending.pop_back_val();
+            const InstanceRequest* req = instance_request(cur);
+            OptId<NodeId> head{};
+            if (req) {
+                if (req->requester.has_value()) {
+                    head = chain_of[req->requester.as_id().raw()].as_opt();
+                }
+                if (req->span.has_value()) {
+                    while (head.has_value()
+                           && overlaps(node(head.as_id()).span, req->span.value())) {
+                        head = node(head.as_id()).next;
+                    }
+                    nodes.push_back(ChainNode{req->span.value(), head});
+                    head = NodeId{static_cast<HirId>(nodes.size())};
+                }
+            }
+            chain_of[cur.raw()] = head;
+        }
+        return chain_of[instance.raw()].as_opt();
+    };
     for (HirSize i = 0; i < diag_cnt; ++i) {
         if (instance_for_diag[i].empty()) {
             continue;
@@ -428,15 +467,13 @@ void Context::attach_instantiation_notes() {
         while (diagnostic(tail).next.has_value()) {
             tail = diagnostic(tail).next.as_id();
         }
-        for (const InstanceRequest* req = instance_request(instance_for_diag[i].as_id()); req;
-             req
-             = req->requester.has_value() ? instance_request(req->requester.as_id()) : nullptr) {
-            if (!req->span.has_value() || req->span->contained_in(diagnostic(tail).span)
-                || diagnostic(tail).span.contained_in(req->span.value())) {
+        for (OptId<NodeId> cur = chain_head(instance_for_diag[i].as_id()); cur.has_value();
+             cur = node(cur.as_id()).next) {
+            if (overlaps(node(cur.as_id()).span, diagnostic(tail).span)) {
                 continue;
             }
             const DiagnosticId note = emplace_diagnostic(
-                req->span.value(), diag_code::in_generic_instantiation_requested_here,
+                node(cur.as_id()).span, diag_code::in_generic_instantiation_requested_here,
                 diag_type::note);
             link_diagnostic(tail, note);
             tail = note;
@@ -1045,6 +1082,15 @@ use Iterator;
 }
         )";
     file_intrinsic(symbol_id(iterator_name), iterator_src);
+
+    if (has_flag(CLI_FLAG_PARSE_ONLY)) {
+        return;
+    }
+    for (FileId id = files.begin_id(); id != files.end_id(); ++id) {
+        if (file_is_intrinsic(id)) {
+            FileAstVisitor{*this, id}.register_top_level_declarations();
+        }
+    }
 }
 
 FileId Context::file_parallel(SymbolId path_symbol) {

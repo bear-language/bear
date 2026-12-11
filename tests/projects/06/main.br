@@ -1,0 +1,10 @@
+// tests/projects/06/main.br
+
+// testing a struct's methods resolving before the struct itself:
+// `std/string.br` is imported here first, then `user.br` calls `String` methods
+
+import "std/string.br";
+import "user.br";
+
+var _0 = @static_assert @defined(make_new); // fine
+var _1 = @static_assert @defined(make_from); // fine

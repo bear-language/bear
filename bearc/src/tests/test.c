@@ -357,6 +357,10 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR_FROM_ARGSN(args04, 2, 3);
     char* args05[] = {"bearc", "tests/projects/05/main.br", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGSN(args05, 0, 1);
+    char* args06[] = {"bearc", "tests/projects/06/main.br", "--check", "--lib"};
+    ASSERT_EQ_ERR_FROM_ARGSN(args06, 0, 1);
+    char* args07[] = {"bearc", "tests/projects/07/main.br", "--check", "--lib"};
+    ASSERT_EQ_ERR_FROM_ARGSN(args07, 0, 1);
     ASSERT_EQ_ERR("hir/a84", 10);
     ASSERT_EQ_ERR("hir/a85", 2);
     ASSERT_EQ_ERR("hir/a86", 6);

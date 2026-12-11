@@ -41,6 +41,18 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
         || resol_st == Def::resol_state::attempting_insantiation) {
         return def;
     }
+    if (const OptId<DefId> parent = context.def(def).parent;
+        parent.has_value() && context.def_ast_node(parent.as_id())
+        && context.is_struct_def(parent.as_id())
+        && context.resol_state_of(parent.as_id()) == Def::resol_state::top_level_visited) {
+        visit_and_resolve_if_needed(parent.as_id());
+        const auto after_parent = context.resol_state_of(def);
+        if (after_parent == Def::resol_state::resolved
+            || after_parent == Def::resol_state::in_progress
+            || after_parent == Def::resol_state::attempting_insantiation) {
+            return def;
+        }
+    }
     def_stack.push_back(def);
     const OptId<DefId> resolving_generic = context.enter_resolving(def);
     const Context::InstanceResolution instance = context.enter_instance_diags(def);

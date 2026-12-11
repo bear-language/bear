@@ -1,0 +1,5 @@
+// tests/projects/07/main.br
+
+// testing intrinsics (here `Range`) being registered before non-root files
+
+import "ranges.br";
