@@ -1037,6 +1037,14 @@ template <class Solver>
         eid_vec.push_back(maybe_eid.as_id());
     }
 
+    return make_tuple_init(solver, eid_vec, Span{context, fid, expr}, all_compt);
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> make_tuple_init(Solver& solver,
+                                            const llvm::SmallVectorImpl<ExecId>& eid_vec, Span span,
+                                            bool all_compt) {
+    Context& context = solver.get_context();
     llvm::SmallVector<TypeId> tid_vec{};
 
     for (const auto eid : eid_vec) {
@@ -1063,7 +1071,7 @@ template <class Solver>
     return context.emplace_exec(ExecStructInit{.member_inits = context.freeze_id_vec(eid_vec),
                                                .struct_def_id = ty.as<TypeStruct>().def_id,
                                                .anonymous = true},
-                                Span{context, fid, expr}, should_be_compt || all_compt);
+                                span, should_be_compt || all_compt);
 }
 
 struct FuncLookUp {
@@ -1691,7 +1699,82 @@ template <IsExprSolver Solver>
 
     HirSize total_arg_cnt = 0;
     bool issue = false;
-    const ast_slice_of_exprs_t exprs = expr->expr.fn_call.args;
+    ast_slice_of_exprs_t exprs = expr->expr.fn_call.args;
+    ast_expr_t pack_tuple{};
+    llvm::SmallVector<ast_expr_t*, 8> packed_exprs{};
+    if (const auto maybe_pack = context.pack_param_index(func_did);
+        maybe_pack.has_value() && exprs.len >= maybe_pack.value()) {
+        const HirSize k = maybe_pack.value();
+        const bool has_trailing = exprs.len > k;
+        pack_tuple.type = AST_EXPR_TUPLE_INIT;
+        pack_tuple.expr.tuple.exprs = {.start = exprs.start + k, .len = exprs.len - k};
+        pack_tuple.first = has_trailing ? exprs.start[k]->first : expr->last;
+        pack_tuple.last = has_trailing ? exprs.start[exprs.len - 1]->last : expr->last;
+        packed_exprs.append(exprs.start, exprs.start + k);
+        packed_exprs.push_back(&pack_tuple);
+        exprs = {.start = packed_exprs.data(), .len = packed_exprs.size()};
+    }
+    const auto solve_arg
+        = [&](const ast_expr_t* arg, OptId<TypeId> maybe_arg_into_tid) -> OptId<ExecId> {
+        if (arg != &pack_tuple) {
+            return solve_expr_helper(solver, fid, scope, maybe_move_map, arg, maybe_arg_into_tid);
+        }
+        const ast_slice_of_exprs_t elems = pack_tuple.expr.tuple.exprs;
+        IdSlice<DefId> members{};
+        if (maybe_arg_into_tid.has_value()) {
+            const Type& into_ty = context.type(maybe_arg_into_tid.as_id());
+            if (into_ty.holds<TypeStruct>()) {
+                members
+                    = context.def(into_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members;
+            }
+        }
+        const auto member_tid = [&](HirSize i) -> OptId<TypeId> {
+            if (members.len() != elems.len) {
+                return {};
+            }
+            return context.def(members.get(i)).as<DefVariable>().type_id;
+        };
+        llvm::SmallVector<ExecId> eid_vec{};
+        bool all_compt = true;
+        for (HirSize i = 0; i < elems.len; i++) {
+            const auto maybe_eid
+                = solve_expr_helper(solver, fid, scope, maybe_move_map, elems.start[i],
+                                    elems.len == 1 ? OptId<TypeId>{} : member_tid(i));
+            if (maybe_eid.empty()) {
+                return {};
+            }
+            all_compt &= context.exec(maybe_eid.as_id()).compt;
+            eid_vec.push_back(maybe_eid.as_id());
+        }
+        if (elems.len == 1) {
+            const auto maybe_only_tid = context.infer_type_from_exec(eid_vec[0]);
+            if (maybe_only_tid.empty()) {
+                return {};
+            }
+            const Type& only_ty = context.type(context.try_decay(maybe_only_tid.as_id()));
+            if (only_ty.holds<TypeStruct>() && only_ty.as<TypeStruct>().anonymous) {
+                return maybe_arg_into_tid.has_value()
+                           ? check_solved_exec_against<Solver>(context, eid_vec[0],
+                                                               maybe_arg_into_tid.as_id())
+                           : OptId<ExecId>{eid_vec[0]};
+            }
+            if (const auto maybe_member_tid = member_tid(0)) {
+                const auto maybe_checked = check_solved_exec_against<Solver>(
+                    context, eid_vec[0], maybe_member_tid.as_id());
+                if (maybe_checked.empty()) {
+                    return {};
+                }
+                eid_vec[0] = maybe_checked.as_id();
+            }
+        }
+        const auto maybe_tuple
+            = make_tuple_init(solver, eid_vec, Span{context, fid, arg}, all_compt);
+        if (maybe_tuple.empty() || !maybe_arg_into_tid.has_value()) {
+            return maybe_tuple;
+        }
+        return check_solved_exec_against<Solver>(context, maybe_tuple.as_id(),
+                                                 maybe_arg_into_tid.as_id());
+    };
     IdSlice<DefId> params{};
 
     const auto check_too_many_args =
@@ -1789,8 +1872,7 @@ template <IsExprSolver Solver>
                             fid, scope, exprs.start[p - self_offset]);
                     }
                 } else {
-                    solved_args[p] = solve_expr_helper(solver, fid, scope, maybe_move_map,
-                                                       exprs.start[p - self_offset]);
+                    solved_args[p] = solve_arg(exprs.start[p - self_offset], {});
                 }
                 issue |= solved_args[p].empty();
             }
@@ -1859,8 +1941,7 @@ template <IsExprSolver Solver>
                                           context, solved_args[p].as_id(), maybe_param_tid.as_id())
                                     : solved_args[p];
             } else {
-                maybe_arg_eid = solve_expr_helper(solver, fid, scope, maybe_move_map,
-                                                  exprs.start[i], maybe_param_tid);
+                maybe_arg_eid = solve_arg(exprs.start[i], maybe_param_tid);
             }
             if (maybe_arg_eid.empty()) {
                 issue = true;
@@ -1893,8 +1974,7 @@ template <IsExprSolver Solver>
                 maybe_arg_eid = solve_c_string_arg<Solver>(solver, fid, scope, maybe_move_map, arg,
                                                            maybe_into_tid.as_id());
             } else {
-                maybe_arg_eid
-                    = solve_expr_helper(solver, fid, scope, maybe_move_map, arg, maybe_into_tid);
+                maybe_arg_eid = solve_arg(arg, maybe_into_tid);
             }
             if (maybe_arg_eid.empty()) {
                 issue = true;

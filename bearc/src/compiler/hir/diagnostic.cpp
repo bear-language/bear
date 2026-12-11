@@ -341,6 +341,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "raw use of generic type";
     case diag_code::no_generic_args_provided_for:
         return "no generic args provided for";
+    case diag_code::pack_param_must_have_a_tuple_type:
+        return "a pack parameter must have a tuple type";
+    case diag_code::pack_params_are_not_allowed_in_prototypes_or_c_functions:
+        return "pack parameters are not allowed in prototypes or C functions";
     case diag_code::param_binding_generic_expected_type:
         return "parameter binding a generic expected type";
     case diag_code::arg_does_not_match_bound_generic:

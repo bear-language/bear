@@ -3886,6 +3886,18 @@ void Context::put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_
     canon_type_ids_to_layout_ids.insert(canon_tid, lay_id);
 }
 
+[[nodiscard]] std::optional<HirSize> Context::pack_param_index(DefId func_did) {
+    const ast_stmt_t* node = def_ast_node(func_did);
+    if (!node || node->type != AST_STMT_FN_DECL) {
+        return std::nullopt;
+    }
+    const ast_slice_of_params_t params = node->stmt.fn_decl->params;
+    if (params.len == 0 || !params.start[params.len - 1]->pack) {
+        return std::nullopt;
+    }
+    return params.len - 1;
+}
+
 [[nodiscard]] bool Context::param_binds_generic(DefId func_did, SymbolId param_name) {
     const ast_stmt_t* node = def_ast_node(func_did);
     if (!node || node->type != AST_STMT_FN_DECL || !node->stmt.fn_decl->is_generic) {

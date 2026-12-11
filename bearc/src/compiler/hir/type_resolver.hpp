@@ -509,6 +509,7 @@ class TypeResolver {
             mem_vec.push_back(context.register_compt_def(sid, context.type(tid).span, {},
                                                          DefVariable{.type_id = tid}));
             context.def(mem_vec.back()).member_idx = accum;
+            context.def(mem_vec.back()).statik = false;
             ++accum;
         }
 

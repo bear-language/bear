@@ -184,6 +184,8 @@ enum class diag_code : uint16_t {
     raw_use_of_generic_type,
     raw_use_of_generic_contract,
     no_generic_args_provided_for,
+    pack_param_must_have_a_tuple_type,
+    pack_params_are_not_allowed_in_prototypes_or_c_functions,
     param_binding_generic_expected_type,
     arg_does_not_match_bound_generic,
     use_of_undeclared_type,

@@ -299,7 +299,7 @@ static void print_param(ast_param_t* param) {
         printf("%sinvalid parameter,\n%s", ansi_bold_red(), ansi_reset());
         return;
     }
-    print_title("parameter");
+    print_title(param->pack ? "pack parameter" : "parameter");
     print_type(param->type);
     print_var_name(param->name);
     print_closing_green_brace();

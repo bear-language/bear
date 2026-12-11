@@ -1,0 +1,94 @@
+struct Ticket has Destruct {
+    *mut i32 drops;
+    mt mut destruct() {
+        self.drops.* += 1;
+    }
+}
+
+fn count<T>(T ... _) -> usize => @members_of(T).len;
+
+fn total<T>(T ... args) -> i64 {
+    mut i64 sum = 0;
+    for compt var i in 0...@members_of(T).len {
+        sum += args.(i) as i64;
+    }
+    return sum;
+}
+
+fn pair_sum(struct(i32, i32) ... p) -> i32 => p.0 + p.1;
+fn offset<T>(i64 base, T ... rest) -> i64 => base + total(rest);
+fn fmt_len<str FMT, T>(str FMT, T ... _) -> usize => FMT.len + @members_of(T).len;
+fn consume<T>(T ... _) => @members_of(T).len;
+fn take_tuple(struct(Ticket, Ticket) _) => 2;
+
+fn sum_refs<T>(T ... args) -> i32 {
+    &i32 r = args.0;
+    return r + args.1;
+}
+
+struct Acc {
+    i64 base;
+    mt add<T>(T ... xs) -> i64 => self.base + total(xs);
+}
+
+fn main() -> i32 {
+    var t = (4, 5);
+    if count() != 0 || count(1, 2.0, "three") != 3 {
+        return 1;
+    }
+    if count(t) != 2 || count((1, 2, 3)) != 3 || count(7) != 1 || count((7,)) != 1 {
+        return 2;
+    }
+    if total(1, 2 as u8, 3 as i64) != 6 || total(t) != 9 {
+        return 3;
+    }
+    if pair_sum(10, 20) != 30 || pair_sum(t) != 9 {
+        return 4;
+    }
+    if offset(100, 1, 2) != 103 || offset(100, 0) != 100 {
+        return 5;
+    }
+    if fmt_len("{} {}", 1, 2) != 7 || fmt_len::<"ab">("ab") != 2 {
+        return 6;
+    }
+    Acc acc = {.base = 1000};
+    if acc.add(1, 2, 3) != 1006 {
+        return 7;
+    }
+    i32 x = 40;
+    if sum_refs(&x, 2) != 42 {
+        return 8;
+    }
+    struct(u8, u8) bytes = (200 as u8, 100 as u8);
+    if total::<struct(u8, u8)>(200, 100) != total(bytes) {
+        return 9;
+    }
+    mut i32 drops = 0;
+    {
+        Ticket a = {.drops = ^mut drops};
+        Ticket b = {.drops = ^mut drops};
+        var _ = consume(a, 3, b);
+        if drops != 2 {
+            return 10;
+        }
+        Ticket c = {.drops = ^mut drops};
+        Ticket d = {.drops = ^mut drops};
+        var _ = consume((c, d));
+        if drops != 4 {
+            return 11;
+        }
+        Ticket e = {.drops = ^mut drops};
+        Ticket f = {.drops = ^mut drops};
+        var _ = take_tuple((e, f));
+        Ticket g = {.drops = ^mut drops};
+        Ticket h = {.drops = ^mut drops};
+        struct(Ticket, Ticket) kept = (g, h);
+        if drops != 6 {
+            return 12;
+        }
+    }
+    if drops != 8 {
+        return 13;
+    }
+    return 42;
+}

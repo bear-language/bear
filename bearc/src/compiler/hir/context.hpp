@@ -971,6 +971,7 @@ class Context {
                                    IdSlice<GenericParamId> gen_params);
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
+    [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericParamId> gen_params);
 

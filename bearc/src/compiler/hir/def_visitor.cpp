@@ -906,6 +906,20 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
             return freeze_params(true); // poisoned
         }
         vec.push_back(maybe_param.as_id());
+        if (param->pack) {
+            const Span span{context, fid, param->first, param->last};
+            const ast_stmt_t* fn_node = context.def_ast_node(func_def);
+            const Type& pack_ty = context.type(
+                context.try_decay(context.def(maybe_param.as_id()).as<DefVariable>().type_id));
+            if (fn_node->type != AST_STMT_FN_DECL || context.def(func_def).abi == abi_lang::c) {
+                context.emplace_diagnostic(
+                    span, diag_code::pack_params_are_not_allowed_in_prototypes_or_c_functions,
+                    diag_type::error);
+            } else if (!pack_ty.holds<TypeStruct>() || !pack_ty.as<TypeStruct>().anonymous) {
+                context.emplace_diagnostic(span, diag_code::pack_param_must_have_a_tuple_type,
+                                           diag_type::error);
+            }
+        }
         context.report_if_c_abi_array(func_def,
                                       context.def(maybe_param.as_id()).as<DefVariable>().type_id);
     }

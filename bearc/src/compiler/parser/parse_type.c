@@ -84,7 +84,12 @@ ast_slice_of_params_t parse_slice_of_fn_params(parser_t* p, token_t** out_variad
             }
             continue;
         }
-        spill_arr_ptr_push(&sarr, parse_param(p));
+        ast_param_t* param = parse_param(p);
+        spill_arr_ptr_push(&sarr, param);
+        if (param->pack && !parser_peek_match(p, TOK_RPAREN)) {
+            compiler_error_list_emplace(p->error_list, parser_peek(p),
+                                        ERR_VARIADIC_MUST_BE_LAST_PARAMETER);
+        }
         if (!parser_peek_match(p, TOK_RPAREN)) {
             parser_expect_token(p, TOK_COMMA);
         }

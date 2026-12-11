@@ -22,6 +22,7 @@ typedef struct ast_param {
     token_t* first;
     token_t* last;
     bool valid;
+    bool pack;
 } ast_param_t;
 
 typedef struct ast_slice_of_params_t {

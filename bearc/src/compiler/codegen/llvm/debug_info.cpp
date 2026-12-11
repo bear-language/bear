@@ -305,7 +305,8 @@ void begin_fn_debug_info(CodeGen& cg, DefId did, llvm::Function* fn) {
     const DefFunction& fn_def = def.as<DefFunction>();
 
     const llvm::StringRef name = cg.symbol_ref(def.name);
-    llvm::DIFile* file = di_file_for(cg, def.span.file_id);
+    llvm::DIFile* file
+        = di_file_for(cg, def.span.is_generated() ? Context::root_file() : def.span.file_id);
     const uint32_t line = dwarf_line(def.span);
     llvm::DISubprogram* sp = di.builder->createFunction(
         file, name, fn->getName() == name ? llvm::StringRef{} : fn->getName(), file, line,
@@ -393,7 +394,8 @@ void pop_debug_scope(CodeGen& cg) {
 }
 
 void set_debug_loc(CodeGen& cg, Span span) {
-    if (!cg.emitting_debug_info() || span.is_generated()) {
+    if (!cg.emitting_debug_info()
+        || (span.is_generated() && cg.get_builder().getCurrentDebugLocation())) {
         return;
     }
     cg.get_builder().SetCurrentDebugLocation(

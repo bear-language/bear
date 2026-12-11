@@ -463,6 +463,7 @@ ast_param_t* parse_param(parser_t* p) {
     ast_param_t* param = arena_alloc(p->arena, sizeof(ast_param_t));
     // set type
     param->type = parse_type(p);
+    param->pack = parser_match_token(p, TOK_ELLIPSE) != NULL;
     // try set name
     token_t* next = parser_peek(p);
     bool match = next->type == TOK_IDENTIFIER || next->type == TOK_SELF_ID;
