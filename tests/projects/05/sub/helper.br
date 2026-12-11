@@ -1,0 +1,5 @@
+// tests/projects/05/sub/helper.br
+
+import "sibling.br"; // resolves next to this file, not the cwd or main.br
+
+fn helper() -> i32 => sibling() + 1

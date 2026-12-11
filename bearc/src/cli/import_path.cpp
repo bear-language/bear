@@ -89,6 +89,13 @@ resolve_on_import_path(const std::filesystem::path& file_name,
         return try_resolve(file_name);
     }
 
+    // std imports always resolve to the real std first
+    if (!bear_dir.empty() && !file_name.empty() && *file_name.begin() == "std") {
+        if (auto r = try_resolve(bear_dir / file_name)) {
+            return r;
+        }
+    }
+
     // check importer directly
     if (!importer_dir.empty()) {
         if (auto r = try_resolve(importer_dir / file_name)) {

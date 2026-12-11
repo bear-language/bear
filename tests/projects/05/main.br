@@ -1,0 +1,11 @@
+// tests/projects/05/main.br
+
+// testing import resolution: importer-relative first, but `std/` always means the real std
+
+import "std/math.br";
+import "sub/helper.br";
+
+var _0 = @static_assert @defined(std..max); // fine, the real std
+var _1 = @static_assert !@defined(std..shadowed); // fine, the local std/ is never used
+var _2 = @static_assert @defined(helper); // fine, imported relative to main.br
+var _3 = @static_assert @defined(sibling); // fine, imported relative to sub/helper.br

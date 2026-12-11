@@ -145,7 +145,7 @@ br_test_result_t test_hir(void) {
 
     char* args1[] = {"bearc", "07.br", "-I", "tests/hir", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args1, 0);
-    ASSERT_EQ_ERR("hir/07", 5);
+    ASSERT_EQ_ERR("hir/07", 0);
     char* args3[]
         = {"bearc", "tests/hir/04.br", "--compile", "--import-path", ".", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args3, 10);
@@ -355,6 +355,8 @@ br_test_result_t test_hir(void) {
     char* args04[]
         = {"bearc", "main.br", "-I", "tests/projects/04", "tests/lib", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGSN(args04, 2, 3);
+    char* args05[] = {"bearc", "tests/projects/05/main.br", "--check", "--lib"};
+    ASSERT_EQ_ERR_FROM_ARGSN(args05, 0, 1);
     ASSERT_EQ_ERR("hir/a84", 10);
     ASSERT_EQ_ERR("hir/a85", 2);
     ASSERT_EQ_ERR("hir/a86", 6);

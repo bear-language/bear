@@ -1,0 +1,9 @@
+// tests/projects/05/std/math.br
+
+// a local std/ that must never shadow the real std
+
+mod std {
+
+fn shadowed() -> i32 => 1
+
+} // mod std

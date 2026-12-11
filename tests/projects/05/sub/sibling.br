@@ -1,0 +1,3 @@
+// tests/projects/05/sub/sibling.br
+
+fn sibling() -> i32 => 41

@@ -1353,10 +1353,11 @@ OptId<FileId> Context::try_file_from_import_statement(FileId importer_id,
     SymbolId path_symbol_id = symbol_id_for_str_lit_tkn(path_tkn, importer_id);
     const char* path = symbol_id_to_cstr(path_symbol_id);
 
-    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    const std::filesystem::path importer_dir
+        = std::filesystem::path(symbol_id_to_cstr(files.at(importer_id).path)).parent_path();
 
     // DNE guard
-    auto maybe_path = resolve_on_import_path(path, parent, &this->args, bear_dir);
+    auto maybe_path = resolve_on_import_path(path, importer_dir, &this->args, bear_dir);
     if (!maybe_path.has_value()) {
         emplace_diagnostic(Span(importer_id, ast(importer_id).buffer(), path_tkn),
                            diag_code::imported_file_dne, diag_type::error);
