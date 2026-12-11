@@ -233,6 +233,14 @@ MODES = {
 HEADER = f"{'mode':<10}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
 
 
+def failed(name: str, res) -> bool:
+    if res is None:
+        return True
+    if any(e.startswith("sig") for e in res["errors"]):
+        return True
+    return name != "check-err" and res["errors"] != {"0"}
+
+
 def bench(roots, args, label: str = ""):
     results = {}
     for name in args.modes:
@@ -243,6 +251,7 @@ def bench(roots, args, label: str = ""):
             res = run_once([BEARC, root, *flags], args.timeout)
             if res is None:
                 print(f"{label}{name:<10}{'timed out':>10}", flush=True)
+                results[name] = None
                 break
             elapsed, peak, errors = res
             times.append(elapsed)
@@ -260,7 +269,7 @@ def summarize(runs, args):
     print(f"\nacross {len(runs)} seeds ({runs[0][0]}..{runs[-1][0]}), median of {args.reps} reps each:")
     print(f"{'mode':<10}{'mean':>9}{'stdev':>9}{'fastest':>14}{'slowest':>14}{'kLoC/s':>9}{'peak RSS':>12}{'errors':>14}")
     for name in args.modes:
-        per_seed = [(seed, res[name]) for seed, res in runs if name in res]
+        per_seed = [(seed, res[name]) for seed, res in runs if res.get(name) is not None]
         if not per_seed:
             print(f"{name:<10}{'no results':>9}")
             continue
@@ -299,13 +308,14 @@ def main():
     if not 0 < args.sample <= 1:
         parser.error("--sample must be in (0, 1]")
 
+    print("(perf tests) running:", flush=True)
     build()
     usable = pools(args)
     if args.multiseed is None:
         roots = generate(args, usable, args.seed)
         print(f"\n{HEADER}")
-        bench(roots, args)
-        return
+        results = bench(roots, args)
+        return sum(failed(name, res) for name, res in results.items())
 
     runs = []
     print(f"\n{'seed':<6}{HEADER}")
@@ -313,7 +323,8 @@ def main():
         roots = generate(args, usable, seed, verbose=False)
         runs.append((seed, bench(roots, args, label=f"{seed:<6}")))
     summarize(runs, args)
+    return sum(failed(name, res) for _, results in runs for name, res in results.items())
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

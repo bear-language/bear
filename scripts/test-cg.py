@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,6 +116,28 @@ def build():
             sys.exit(1)
 
 
+IS_TTY = sys.stdout.isatty()
+
+
+def status(text):
+    if IS_TTY:
+        width = shutil.get_terminal_size().columns - 1
+        print(f"\r\033[K{text[:width]}", end="", flush=True)
+
+
+def collect(label, jobs):
+    failures = []
+    status(f"({label}) 0/{len(jobs)} done")
+    for done, job in enumerate(as_completed(jobs), 1):
+        if msg := job.result():
+            failures.append(msg)
+            status("")
+            print(f" [!] TEST FAILED: {msg}", flush=True)
+        status(f"({label}) {done}/{len(jobs)} done, {len(failures)} failure(s)")
+    status("")
+    return failures
+
+
 def step(cmd, **kwargs):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, **kwargs)
@@ -183,10 +206,7 @@ def main():
             pool.submit(run, i, args, expected, tmp, *stdout)
             for i, (args, expected, *stdout) in enumerate(cases)
         ]
-        failures = [msg for job in jobs if (msg := job.result())]
-
-    for msg in failures:
-        print(f" [!] TEST FAILED: {msg}", flush=True)
+        failures = collect("cg tests", jobs)
 
     total = len(cases)
     print(f"(cg tests) {total - len(failures)}/{total} passed")

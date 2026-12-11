@@ -75,10 +75,7 @@ def main():
             for i, (args, expected, *stdout) in enumerate(cases)
         ]
         jobs += [pool.submit(check_diags, path, expected) for path, expected in DIAG_TESTS]
-        failures = [msg for job in jobs if (msg := job.result())]
-
-    for msg in failures:
-        print(f" [!] TEST FAILED: {msg}", flush=True)
+        failures = cg.collect("std tests", jobs)
 
     total = len(jobs)
     print(f"(std tests) {total - len(failures)}/{total} passed")

@@ -6,6 +6,7 @@
 import argparse
 import os
 import random
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -73,6 +74,20 @@ def run(src, label, data):
     return None
 
 
+IS_TTY = sys.stdout.isatty()
+
+
+def status(text):
+    if IS_TTY:
+        width = shutil.get_terminal_size().columns - 1
+        print(f"\r\033[K{text[:width]}", end="", flush=True)
+
+
+def clear_status():
+    if IS_TTY:
+        print("\r\033[K", end="", flush=True)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -107,8 +122,9 @@ def main():
     failures = 0
     total = 0
     with ThreadPoolExecutor(WORKERS) as pool:
-        for src in files:
-            print(f"fuzzing {src.relative_to(ROOT)}", flush=True)
+        for idx, src in enumerate(files, 1):
+            rel = src.relative_to(ROOT)
+            status(f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}")
             jobs = [
                 pool.submit(run, src, label, data)
                 for label, data in cases(src.read_bytes())
@@ -118,10 +134,13 @@ def main():
             for job in jobs:
                 if msg := job.result():
                     failures += 1
-                    print(f"  {msg}", flush=True)
+                    clear_status()
+                    print(f"{rel}: {msg}", flush=True)
+                    status(f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}")
+    clear_status()
 
     print(
-        f"\n(fuzz tests) {total - failures}/{total} passed; {failures} failure(s) saved to {OUT_DIR}"
+        f"(fuzz tests) {total - failures}/{total} passed; {failures} failure(s) saved to {OUT_DIR}"
     )
     print(f"seed: {seed}")
     sys.exit(1 if failures else 0)
