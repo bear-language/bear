@@ -11,6 +11,7 @@
 #include "compiler/ast/stmt.h"
 #include "compiler/hir/compt_expr_solver.hpp"
 #include "compiler/hir/context.hpp"
+#include "compiler/hir/deduction.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/diagnostic.hpp"
 #include "compiler/hir/indexing.hpp"
@@ -1027,6 +1028,28 @@ void DefVisitor::resolve_fn_body_block(FileId fid, DefId func_did) {
     solved_func.locals = context.freeze_id_vec(solver.get_locals());
 }
 
+OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did) {
+    if (!context.def(generic_fn_did).holds<DefGenericFunction>()
+        || !context.def(ct_func_did).holds<DefFunctionPrototype>()) {
+        return {};
+    }
+    const auto maybe_guide = context.deduction_guide_for_def(generic_fn_did);
+    if (maybe_guide.empty()) {
+        return {};
+    }
+    const DefFunctionPrototype& ct_func = context.def(ct_func_did).as<DefFunctionPrototype>();
+    llvm::SmallVector<OptId<TypeId>> tids_by_param{};
+    for (HirSize i = ct_func.takes_self ? 1 : 0; i < ct_func.param_types.len(); ++i) {
+        tids_by_param.push_back(context.type_id(ct_func.param_types.get(i)));
+    }
+    const auto maybe_gen_args
+        = try_generic_args_from_deduction_guide(context, maybe_guide.as_id(), tids_by_param);
+    if (maybe_gen_args.empty()) {
+        return {};
+    }
+    return context.try_generic_instantiation(*this, generic_fn_did, maybe_gen_args.as_id());
+}
+
 bool DefVisitor::try_satisfy_contract(DefId struct_did, DefId contract_did) {
 
     const Def struct_def = context.def(struct_did);
@@ -1085,6 +1108,10 @@ bool DefVisitor::try_satisfy_contract(DefId struct_did, DefId contract_did) {
         // ensure resolved
         auto matched_fn_did
             = visit_and_resolve_if_needed(maybe_matching_named_func_in_struct.as_id());
+
+        if (const auto maybe_instance = try_instance_for_contract_fn(matched_fn_did, ct_func_did)) {
+            matched_fn_did = maybe_instance.as_id();
+        }
 
         const Def& matching_def = context.def(matched_fn_did);
 

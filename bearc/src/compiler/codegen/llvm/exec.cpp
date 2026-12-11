@@ -1442,9 +1442,10 @@ llvm::Value* lower_slice(CodeGen& cg, ExecId eid, const ExecSlice& slice) {
     }
     llvm::Value* len = nullptr;
     llvm::ArrayType* arr_ty = array_type_of(cg, slice.base);
+    const bool from_ptr = ctx.type(ctx.infer_type_from_exec(slice.base).as_id()).holds<TypePtr>();
     if (arr_ty) {
         len = llvm::ConstantInt::get(cg.usize_type(), arr_ty->getNumElements());
-    } else {
+    } else if (!from_ptr) {
         len = b.CreateExtractValue(ptr, 1);
         ptr = b.CreateExtractValue(ptr, 0);
     }
@@ -1460,8 +1461,12 @@ llvm::Value* lower_slice(CodeGen& cg, ExecId eid, const ExecSlice& slice) {
     llvm::Value* end_excl
         = range.inclusive ? b.CreateAdd(end, llvm::ConstantInt::get(end->getType(), 1)) : end;
     if (ctx.is_debug_build() && !(arr_ty && ctx.exec(slice.range.as_id()).compt)) {
-        llvm::Value* past_len
-            = range.inclusive ? b.CreateICmpUGE(end, len) : b.CreateICmpUGT(end, len);
+        if (!len) {
+            len = end_excl;
+        }
+        llvm::Value* past_len = from_ptr          ? b.getFalse()
+                                : range.inclusive ? b.CreateICmpUGE(end, len)
+                                                  : b.CreateICmpUGT(end, len);
         cg.emit_panic_if(
             b.CreateOr(b.CreateICmpUGT(start, end_excl), past_len), rt_panic::slice,
             {start, cg.str_global_for(ctx.symbol_id(range.inclusive ? "...=" : "...")), end, len},

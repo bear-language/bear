@@ -98,6 +98,8 @@ TESTS = [
     (["cg/44.br", "-g"], 42),
     (["std/arrlist_cg.br"], 42),
     (["std/arrlist_cg.br", "-g"], 42),
+    (["std/string_cg.br"], 42),
+    (["std/string_cg.br", "-g"], 42),
     (["cg/28.br", "-g"], 42),
     (["cg/29.br"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
     (["cg/29.br", "-g"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),

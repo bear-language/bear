@@ -59,7 +59,7 @@ fn oops([4]i32 a, [&]i32 s, *i32 p, str st, i32 x, i32 si, usize i) {
     var _1 = a[2...1]; // oops, starts after it ends
     var _2 = a[0...5]; // oops, out of bounds
     var _3 = a[1...=4]; // oops, out of bounds
-    var _4 = p[0...1]; // oops, ptrs don't have a length
+    var _4 = p[0...1]; // fine, ptrs slice unchecked
     var _5 = st[0...1]; // oops, only compt strs can be sliced
     var _9 = S[0...i]; // oops, str slice bounds must be compt
     var _6 = x[0...1]; // oops, i32 isn't sliceable

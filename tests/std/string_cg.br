@@ -1,0 +1,94 @@
+// tests/hir/string_cg.br
+
+import "std/string.br";
+import "std/arrlist.br";
+import "std/cstd.br";
+
+fn describe<T>(T val) -> std..String => std..String..from(val);
+
+fn digit_sum(&std..String s) -> i32 {
+    mut i32 sum = 0;
+    for var c in s.to_slice() {
+        sum += (c as i32 - '0' as i32) if c >= '0' && c <= '9' else 0;
+    }
+    return sum;
+}
+
+fn main() -> i32 {
+    use std..String;
+
+    mut String s = String..new();
+    if s.size() != 0 || strlen(s.cstr()) != 0 || s.to_slice().len != 0 {
+        return 1;
+    }
+    s.push_str("bear");
+    s.push('-');
+    s.push_str("lang");
+    if !s.equals_str("bear-lang") || strlen(s.cstr()) != 9 || s.cstr()[9] != '\0' {
+        return 2;
+    }
+    if s.pop() != 'g' || !s.equals_str("bear-lan") || strlen(s.cstr()) != 8 {
+        return 3;
+    }
+    s.at(0) = 'B';
+    if s.to_slice()[0] != 'B' {
+        return 4;
+    }
+
+    mut String big = String..with_capacity(4);
+    for var _ in 0...100 {
+        big.push_str("ab");
+    }
+    if big.size() != 200 || strlen(big.cstr()) != 200 || big.capacity() < 200 {
+        return 5;
+    }
+    big.clear();
+    if !big.is_empty() || strlen(big.cstr()) != 0 {
+        return 6;
+    }
+
+    if !String..from(0).equals_str("0") || !String..from(-1234).equals_str("-1234") {
+        return 7;
+    }
+    if !String..from(-128 as i8).equals_str("-128") || !String..from(65535 as u16).equals_str("65535") {
+        return 8;
+    }
+    if !String..from(18446744073709551615 as u64).equals_str("18446744073709551615") {
+        return 9;
+    }
+    if !String..from(-9223372036854775807 as i64 - 1).equals_str("-9223372036854775808") {
+        return 10;
+    }
+    if !String..from(true).equals_str("true") || !String..from('x').equals_str("x") {
+        return 11;
+    }
+    if !String..from(0.5).equals_str("0.5") || !String..from(1.5 as f32).equals_str("1.5") {
+        return 12;
+    }
+    if !String..from("").is_empty() || !String..from_cstr(s.cstr()).equals(&s) {
+        return 13;
+    }
+    str view_str = s.as_str();
+    if view_str.len != 8 || view_str[0] != 'B' || !String..from(view_str).equals(&s) {
+        return 17;
+    }
+
+    mut String joined = describe(42);
+    joined.push_string(&describe(-7));
+    joined.push_string(&describe(false));
+    if !joined.equals_str("42-7false") || digit_sum(&joined) != 13 {
+        return 14;
+    }
+
+    mut std..ArrList<i32> list = std..arrlist_from_arr([5, 6, 7]);
+    [&]i32 view = list.to_slice();
+    if view.len != 3 || view[0] + view[2] != 12 {
+        return 15;
+    }
+    list.at(1) = 9;
+    if list.to_slice()[1] != 9 {
+        return 16;
+    }
+
+    return 42;
+}

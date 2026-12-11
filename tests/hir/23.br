@@ -7,7 +7,7 @@ compt void c = 12; // oops
 
 compt i32 letter_c = 'a' + 2; // fine  
 
-compt char letter_c_as_char_0 = letter_c as u8 as char; // oops
+compt char letter_c_as_char_0 = letter_c as u8 as char; // fine, casts chain left-to-right
 
 compt char letter_c_as_char_1 = (letter_c as u8) as char; // fine
 

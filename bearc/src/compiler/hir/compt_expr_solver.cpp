@@ -1121,7 +1121,51 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     return solve_builtin_cast(eid, tid);
 }
 
+[[nodiscard]] OptId<ExecId> ComptExprSolver::try_fold_str_char_slice_cast(ExecId eid,
+                                                                          TypeId into_tid) {
+    const Exec exec = context.exec(eid);
+    const Span span = Span::combine(exec.span, context.type(into_tid).span);
+    if (exec.holds<ExecConst>() && exec.as<ExecConst>().holds<SymbolId>()
+        && context.is_char_slice_type(into_tid, false)) {
+        const std::string_view sv = context.symbol(exec.as<ExecConst>().as<SymbolId>());
+        llvm::SmallVector<ExecId> chars{};
+        for (const char c : sv) {
+            chars.push_back(context.emplace_exec(ExecConst{c}, exec.span, true));
+        }
+        return context.emplace_exec(
+            ExecListLiteral{.elems = context.freeze_id_vec(chars),
+                            .elem_type_id = context.type(into_tid).as<TypeSlice>().inner},
+            span, true);
+    }
+    if (exec.holds<ExecListLiteral>() && context.is_str_type(into_tid)) {
+        const auto maybe_from_tid = infer_type_from_exec(eid);
+        if (maybe_from_tid.empty()) {
+            return {};
+        }
+        const Type& from_ty = context.type(maybe_from_tid.as_id());
+        const auto maybe_inner = from_ty.try_inner();
+        if (!from_ty.holds_any_of<TypeArr, TypeSlice>() || maybe_inner.empty()
+            || !context.type(maybe_inner.as_id()).holds<TypeBuiltin>()
+            || context.type(maybe_inner.as_id()).as<TypeBuiltin>().type != builtin_type::charr) {
+            return {};
+        }
+        std::string str{};
+        for (const auto idx : exec.as<ExecListLiteral>().elems) {
+            const Exec& elem = context.exec(context.exec_id(idx));
+            if (!elem.holds<ExecConst>() || !elem.as<ExecConst>().holds<char>()) {
+                return {};
+            }
+            str.push_back(elem.as<ExecConst>().as<char>());
+        }
+        return context.emplace_exec(ExecConst{context.symbol_id(str)}, span, true);
+    }
+    return {};
+}
+
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_builtin_cast(ExecId eid, TypeId into_tid) {
+    if (const auto maybe_folded = try_fold_str_char_slice_cast(eid, into_tid)) {
+        return maybe_folded;
+    }
     const Exec& exec = context.exec(eid);
     const Type& type = context.type(into_tid);
     if (!exec.holds<ExecConst>() || !type.holds<TypeBuiltin>()) {

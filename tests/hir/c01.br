@@ -1,0 +1,60 @@
+struct Celsius has From<i32> + From<f64> {
+    f64 deg;
+    fn from<P>(P val) -> Self => {.deg = val as f64}
+}
+
+struct Named has From<str> {
+    str name;
+    fn from(str val) -> Self => {.name = val}
+}
+
+struct OnlyInts has From<i32> + From<str> {
+    i32 v;
+    fn from<P>(P val) -> Self => {.v = val as i32} // error: in the `str` instance
+}
+
+struct Missing has From<u8> {} // error: no `from`
+
+struct WrongShape has From<u8> {
+    fn from<P>(P a, P b) -> Self => {} // error: arity can't match
+}
+
+contract Into2<T> {
+    mt into() -> T;
+}
+
+struct Wrapper has Into2<i64> {
+    i64 v;
+    mt into<P>() -> P => self.v as P // error: nothing to deduce P from
+}
+
+fn make<T has From<i32>>(i32 x) -> T => T..from(x);
+
+compt Celsius warm = make::<Celsius>(30);
+
+fn ptrs(*mut u8 bytes, *void raw, *i32 ints) {
+    [&]mut u8 a = bytes[0...4];
+    [&]i32 b = ints[1...=2];
+    var c = raw[0...4]; // error: void pointers can't be sliced
+    [&]mut i32 d = ints[0...2]; // error: pointee isn't mut
+    var _ = a.len + b.len;
+}
+
+fn casts(i32 x) -> u64 {
+    u64 a = x as i64 as u64;
+    u8 b = x as u16 as u8 + 1 as u8;
+    bool c = x as u8 as i32 == x;
+    return a + b as u64 + c as u64;
+}
+
+compt [&]char HI = "hi" as [&]char;
+compt str OK = ['o', 'k'] as str;
+var _0 = @static_assert(HI.len == 2 && OK == "ok" && ("ab" as [&]char) as str == "ab");
+
+fn strs(str s, [&]mut char m, [&]u8 bytes) -> usize {
+    [&]char a = s as [&]char;
+    str b = m as str;
+    [&]mut char c = s as [&]mut char; // error: strs are immutable
+    str d = bytes as str; // error: only char slices
+    return a.len + b.len + c.len + d.len;
+}

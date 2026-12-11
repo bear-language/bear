@@ -3045,7 +3045,12 @@ OptId<ExecId> RuntimeSolver::handle_slice_subscript(FileId fid, LexicalCtx lctx,
         return handle_str_slice_subscript(fid, lctx, expr, base_eid, range_expr);
     }
     const Type& base_ty = context.type(base_tid);
-    if (!base_ty.holds_any_of<TypeArr, TypeSlice>()) {
+    const auto is_void = [&](TypeId tid) {
+        const Type& ty = context.type(tid);
+        return ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::voidd;
+    };
+    const bool sliceable_ptr = base_ty.holds<TypePtr>() && !is_void(base_ty.as<TypePtr>().inner);
+    if (!base_ty.holds_any_of<TypeArr, TypeSlice>() && !sliceable_ptr) {
         const Span base_span = context.exec(base_eid).span;
         DiagLinker dl{context};
         dl.link(context.emplace_diagnostic(base_span, diag_code::value_is_not_sliceable,

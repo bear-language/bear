@@ -840,6 +840,17 @@ use Copy;
 }
         )";
     file_intrinsic(symbol_id(copy_name), copy_src);
+    const char* from_name = "intrinsic/from";
+    const char* from_src =
+        R"(
+contract From<T> {
+    fn from(T val) -> Self;
+}
+mod std {
+use From;
+}
+        )";
+    file_intrinsic(symbol_id(from_name), from_src);
     const char* destruct_name = "intrinsic/destruct";
     const char* destruct_src =
         R"(
@@ -2786,7 +2797,26 @@ bool Context::type_castable_to(TypeId from, TypeId to) const {
     if (equivalent_type(from, to)) {
         return true;
     }
+    if ((is_str_type(from) && is_char_slice_type(to, false))
+        || (is_char_slice_type(from, true) && is_str_type(to))) {
+        return true;
+    }
     return type(from).castable_to(type(to));
+}
+
+bool Context::is_str_type(TypeId tid) const {
+    const Type& ty = type(tid);
+    return ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::str;
+}
+
+bool Context::is_char_slice_type(TypeId tid, bool allow_mut) const {
+    const Type& ty = type(tid);
+    if (!ty.holds<TypeSlice>()) {
+        return false;
+    }
+    const Type& inner = type(ty.as<TypeSlice>().inner);
+    return inner.holds<TypeBuiltin>() && inner.as<TypeBuiltin>().type == builtin_type::charr
+           && (allow_mut || !inner.mut);
 }
 
 bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span from_span) {

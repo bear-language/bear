@@ -82,6 +82,8 @@ struct ArrList<T> has Default + Destruct {
 
     mt is_empty() -> bool => self.sz == 0
 
+    mt to_slice() -> [&]T => self.elems[0...self.sz]
+
     mt capacity() -> usize => self.cap
 
     mt mut push(T elem) {

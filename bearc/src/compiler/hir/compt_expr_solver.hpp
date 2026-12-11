@@ -112,6 +112,7 @@ class ComptExprSolver {
                        bool need_layout_info = false);
 
     /// eid - must be a compt exec
+    [[nodiscard]] OptId<ExecId> try_fold_str_char_slice_cast(ExecId eid, TypeId into_tid);
     [[nodiscard]] OptId<ExecId> solve_builtin_cast(ExecId eid, TypeId into_tid);
 
     /// lhs_eid - must be a compt exec

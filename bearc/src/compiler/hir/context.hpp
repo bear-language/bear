@@ -674,6 +674,8 @@ class Context {
     [[nodiscard]] bool equivalent_type_slice(IdSlice<TypeId> s1, IdSlice<TypeId> s2) const;
 
     [[nodiscard]] bool type_castable_to(TypeId from, TypeId to) const;
+    [[nodiscard]] bool is_str_type(TypeId tid) const;
+    [[nodiscard]] bool is_char_slice_type(TypeId tid, bool allow_mut) const;
 
     /// returns true on mismatch, else false
     /// - emplaces appropriate diagnostics, including help messages

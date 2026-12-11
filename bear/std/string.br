@@ -1,0 +1,188 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/string.br
+
+import "std/cstd.br";
+import "std/math.br";
+
+
+mod std {
+
+struct String has Default + Destruct
+        + From<str> + From<char> + From<bool>
+        + From<i8> + From<i16> + From<i32> + From<i64>
+        + From<u8> + From<u16> + From<u32> + From<u64>
+        + From<f32> + From<f64> {
+    hid *mut char chars;
+    hid usize sz;
+    hid usize cap;
+
+    hid compt char NUL = '\0';
+    compt usize DEFAULT_STARTING_CAP = 16;
+    compt usize GROWN_FACTOR = 2;
+    hid compt usize NUM_BUF_LEN = 32;
+
+    fn new() -> Self => {
+        .chars = null,
+        .sz = 0,
+        .cap = 0,
+    }
+
+    fn with_capacity(usize n) -> Self {
+        mut String s = new();
+        s.reserve(n);
+        return s;
+    }
+
+    fn from<P>(P val) -> Self {
+        mut String s = new();
+        if compt @same_type(P, str) {
+            s.push_str(val);
+        } else if compt @same_type(P, char) {
+            s.push(val);
+        } else if compt @same_type(P, bool) {
+            s.push_str("true" if val else "false");
+        } else if compt @same_type(P, f32) || @same_type(P, f64) {
+            [NUM_BUF_LEN]mut char buf;
+            i32 n = snprintf(^mut buf[0], NUM_BUF_LEN, "%g", val as f64);
+            s.push_slice(buf[0...min(n as usize, NUM_BUF_LEN - 1)]);
+        } else if compt @same_type(P, i8) || @same_type(P, i16) || @same_type(P, i32) || @same_type(P, i64) {
+            mut u64 mag = val as i64 as u64;
+            if val < 0 {
+                s.push('-');
+                mag = 0 - mag;
+            }
+            s.push_uint(mag);
+        } else if compt @same_type(P, u8) || @same_type(P, u16) || @same_type(P, u32) || @same_type(P, u64) {
+            s.push_uint(val as u64);
+        } else {
+            var _ = @static_assert(false, "cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
+        }
+        return s;
+    }
+
+    fn from_cstr(*char cs) -> Self {
+        mut String s = new();
+        usize len = strlen(cs);
+        if len != 0 {
+            s.push_slice(cs[0...len]);
+        }
+        return s;
+    }
+
+    fn default() -> Self => new()
+
+    mt size() -> usize => self.sz
+
+    mt is_empty() -> bool => self.sz == 0
+
+    mt capacity() -> usize => self.cap - 1 if self.cap != 0 else 0
+
+    mt cstr() -> *char => self.chars as *char if self.chars != null else ^NUL
+
+    mt to_slice() -> [&]char => self.chars[0...self.sz]
+
+    mt as_str() -> str => self.to_slice() as str
+
+    mt mut reserve(usize n) {
+        if n < self.cap {
+            return;
+        }
+        mut usize grown = max(self.cap * GROWN_FACTOR, DEFAULT_STARTING_CAP);
+        while grown <= n {
+            grown *= GROWN_FACTOR;
+        }
+        *mut void p = realloc(self.chars as *mut void, grown);
+        if p == null {
+            @panic("std..String: out of memory");
+        }
+        self.chars = p as *mut char;
+        self.chars[self.sz] = NUL;
+        self.cap = grown;
+    }
+
+    mt mut push(char c) {
+        self.reserve(self.sz + 1);
+        self.chars[self.sz] = c;
+        self.sz++;
+        self.chars[self.sz] = NUL;
+    }
+
+    mt mut push_slice([&]char sl) {
+        if sl.len == 0 {
+            return;
+        }
+        self.reserve(self.sz + sl.len);
+        memmove((self.chars + self.sz) as *mut void, ^sl[0] as *void, sl.len);
+        self.sz += sl.len;
+        self.chars[self.sz] = NUL;
+    }
+
+    mt mut push_str(str s) {
+        self.push_slice(s as [&]char);
+    }
+
+    mt mut push_string(&String other) => self.push_slice(other.to_slice())
+
+    hid mt mut push_uint(u64 val) {
+        [NUM_BUF_LEN]mut char digits;
+        mut usize i = NUM_BUF_LEN;
+        mut u64 v = val;
+        while i == NUM_BUF_LEN || v != 0 {
+            --i;
+            digits[i] = ('0' as u64 + v % 10) as char;
+            v /= 10;
+        }
+        self.push_slice(digits[i...NUM_BUF_LEN]);
+    }
+
+    mt mut pop() -> char {
+        if self.sz == 0 {
+            @panic("std..String: tried to `pop` an empty String");
+        }
+        --self.sz;
+        char c = self.chars[self.sz];
+        self.chars[self.sz] = NUL;
+        return c;
+    }
+
+    mt mut at(usize i) -> &mut char {
+        if i >= self.sz {
+            @panic("std..String: index out-of-bounds");
+        }
+        return &mut self.chars[i];
+    }
+
+    mt mut clear() {
+        self.sz = 0;
+        if self.chars != null {
+            self.chars[0] = NUL;
+        }
+    }
+
+    mt equals_str(str s) -> bool {
+        if s.len != self.sz {
+            return false;
+        }
+        return s.len == 0 || memcmp(self.chars as *void, ^s[0] as *void, s.len) == 0;
+    }
+
+    mt equals(&String other) -> bool {
+        if other.sz != self.sz {
+            return false;
+        }
+        return self.sz == 0 || memcmp(self.chars as *void, other.chars as *void, self.sz) == 0;
+    }
+
+    mt mut destruct() {
+        free(self.chars as *mut void);
+    }
+}
+
+}
