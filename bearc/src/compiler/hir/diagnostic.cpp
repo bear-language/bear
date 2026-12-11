@@ -146,6 +146,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "shift amount is negative or not less than the bit width of its type";
     case diag_code::invalid_cast:
         return "invalid cast";
+    case diag_code::in_generic_instantiation_requested_here:
+        return "in generic instantiation requested here";
     case diag_code::parentheses_should_be_used_for_chained_casts:
         return "parentheses should be used for chained casts";
     case diag_code::use_of_undeclared_mod:

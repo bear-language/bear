@@ -1,0 +1,26 @@
+import "std/print.br";
+
+struct Point {
+    i32 x;
+}
+
+struct Other {
+    i32 y;
+}
+
+fn nested<T>(T _) {
+    compt var _ = @note(@err(@sizeof(T) > 4, "too big"), "nested diags note the instantiation once");
+}
+
+fn main() -> i32 {
+    nested(1 as i64); // error: too big
+    std..println_fmt("{} and {}", 1); // error: too few args
+    std..println_fmt("{}", 1, 2); // error: too many args
+    std..println_fmt("open { brace", 1); // error: stray `{`
+    std..println_fmt("close } brace"); // error: stray `}`
+    std..println(Point{.x = 1}); // error: not printable
+    std..println_fmt("{}", Other{.y = 1}); // error: not printable
+    std..println_fmt("{{}} {}", 1); // fine
+    std..print_fmt("{}{}{}", 'a', "b", 3.0); // fine
+    return 0;
+}

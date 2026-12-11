@@ -931,11 +931,13 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
 void DefVisitor::resolve_fn_body(FileId fid, DefId func_did) {
     const ast_stmt_t* fn_stmt = context.def_ast_node(func_did);
     assert(fn_stmt->type == AST_STMT_FN_DECL);
+    resolving_fns.push_back(func_did);
     if (fn_stmt->stmt.fn_decl->only_expr) {
         resolve_fn_body_expr(fid, func_did);
     } else {
         resolve_fn_body_block(fid, func_did);
     }
+    resolving_fns.pop_back();
 }
 
 void DefVisitor::insert_param(DefId func_did, ScopeId func_scope, DefId param_did) {

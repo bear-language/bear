@@ -10,6 +10,7 @@
 
 import "std/cstd.br";
 import "std/posix.br";
+import "std/string.br";
 
 mod std {
     hid fn write_all(i32 fd, *char buf, usize len) {
@@ -25,46 +26,95 @@ mod std {
         }
     }
 
-    hid compt usize LINE_BUF_LEN = 1024;
+    hid fn write_string(i32 fd, &String s) => write_all(fd, s.cstr(), s.size())
 
-    hid compt fn is_c_str<T>() -> bool => @same_type(T, CStr) || @same_type(T, *char mut)
-
-    hid compt fn is_printable<T>() -> bool => @same_type(T, str) || is_c_str::<T>()
-
-    hid fn write_line(i32 fd, *char buf, usize len) {
-        *char nl = ^"\n"[0];
-        if len >= LINE_BUF_LEN {
-            write_all(fd, buf, len);
-            write_all(fd, nl, 1);
-            return;
+    hid fn push_printable<T>(&mut String out, &T val) {
+        if compt @same_type(T, String) {
+            out.push_string(&val);
+        } else if compt @has_contract(String, From<T>) {
+            out.push_from::<T>(val);
+        } else {
+            compt var _ = @err(true, "`" + @type_to_str(decay T) + "` is not printable");
+            var _ = out.size();
+            var _ = val;
         }
-        [LINE_BUF_LEN]char mut line;
-        memcpy(^mut line[0] as *mut void, buf as *void, len);
-        line[len] = '\n';
-        write_all(fd, ^line[0], len + 1);
+    }
+
+    hid compt fn fmt_is_escape(str f, usize i) -> bool
+        => i + 1 < f.len && (f[i] == '{' || f[i] == '}') && f[i + 1] == f[i]
+
+    hid compt fn fmt_is_hole(str f, usize i) -> bool => i + 1 < f.len && f[i] == '{' && f[i + 1] == '}'
+
+    hid compt fn fmt_hole_at(str f, usize n, usize i) -> usize
+        => f.len if i >= f.len
+           else fmt_hole_at(f, n, i + 2) if fmt_is_escape(f, i)
+           else (i if n == 0 else fmt_hole_at(f, n - 1, i + 2)) if fmt_is_hole(f, i)
+           else fmt_hole_at(f, n, i + 1)
+
+    hid compt fn fmt_hole_cnt(str f, usize i) -> usize
+        => 0 if i >= f.len
+           else fmt_hole_cnt(f, i + 2) if fmt_is_escape(f, i)
+           else 1 + fmt_hole_cnt(f, i + 2) if fmt_is_hole(f, i)
+           else fmt_hole_cnt(f, i + 1)
+
+    hid compt fn fmt_is_valid(str f, usize i) -> bool
+        => true if i >= f.len
+           else fmt_is_valid(f, i + 2) if fmt_is_escape(f, i) || fmt_is_hole(f, i)
+           else false if f[i] == '{' || f[i] == '}'
+           else fmt_is_valid(f, i + 1)
+
+    hid compt fn fmt_segment_start(str f, usize n) -> usize => 0 if n == 0 else fmt_hole_at(f, n - 1, 0) + 2
+
+    hid fn push_fmt_segment(&mut String out, str f, usize from, usize to) {
+        mut usize i = from;
+        while i < to {
+            out.push(f[i]);
+            i += 2 if i + 1 < to && ((f[i] == '{' && f[i + 1] == '{') || (f[i] == '}' && f[i + 1] == '}')) else 1;
+        }
+    }
+
+    fn format<str FMT, T>(str FMT, T ... args) -> String {
+        var _ = @static_assert(fmt_is_valid(FMT, 0), "unmatched `{` or `}` in format string \"" + FMT + "\"");
+        var _ = @static_assert(!fmt_is_valid(FMT, 0) || fmt_hole_cnt(FMT, 0) == @members_of(T).len, "format string \"" + FMT + "\" doesn't match its number of arguments");
+        mut String out = String..new();
+        for compt var i in 0...@members_of(T).len {
+            push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, i), fmt_hole_at(FMT, i, 0));
+            push_printable(&mut out, &args.(i));
+        }
+        push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, @members_of(T).len), FMT.len);
+        var _ = args;
+        return out;
     }
 
     fn print<T>(T val) {
-        compt var _ = @err(!is_printable::<T>(), "`" + @type_to_str(decay T) + "` is not printable");
         if compt @same_type(T, str) {
             if val.len != 0 {
                 write_all(1, ^val[0], val.len);
             }
+        } else if compt @same_type(T, String) {
+            write_string(1, &val);
         } else {
-            if compt is_c_str::<T>() {
-                write_all(1, val, strlen(val));
-            }
+            mut String out = String..new();
+            push_printable(&mut out, &val);
+            write_string(1, &out);
         }
     }
 
     fn println<T>(T val) {
-        compt var _ = @err(!is_printable::<T>(), "`" + @type_to_str(decay T) + "` is not printable");
-        if compt @same_type(T, str) {
-            write_line(1, ^val[0] if val.len != 0 else ^"\n"[0], val.len);
-        } else {
-            if compt is_c_str::<T>() {
-                write_line(1, val, strlen(val));
-            }
-        }
+        mut String out = String..new();
+        push_printable(&mut out, &val);
+        out.push('\n');
+        write_string(1, &out);
+    }
+
+    fn print_fmt<str FMT, T>(str FMT, T ... args) {
+        String out = format(FMT, args);
+        write_string(1, &out);
+    }
+
+    fn println_fmt<str FMT, T>(str FMT, T ... args) {
+        mut String out = format(FMT, args);
+        out.push('\n');
+        write_string(1, &out);
     }
 }

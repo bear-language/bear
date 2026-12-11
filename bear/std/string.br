@@ -42,28 +42,7 @@ struct String has Default + Destruct
 
     fn from<P>(P val) -> Self {
         mut String s = new();
-        if compt @same_type(P, str) {
-            s.push_str(val);
-        } else if compt @same_type(P, char) {
-            s.push(val);
-        } else if compt @same_type(P, bool) {
-            s.push_str("true" if val else "false");
-        } else if compt @same_type(P, f32) || @same_type(P, f64) {
-            [NUM_BUF_LEN]mut char buf;
-            i32 n = snprintf(^mut buf[0], NUM_BUF_LEN, "%g", val as f64);
-            s.push_slice(buf[0...min(n as usize, NUM_BUF_LEN - 1)]);
-        } else if compt @same_type(P, i8) || @same_type(P, i16) || @same_type(P, i32) || @same_type(P, i64) {
-            mut u64 mag = val as i64 as u64;
-            if val < 0 {
-                s.push('-');
-                mag = 0 - mag;
-            }
-            s.push_uint(mag);
-        } else if compt @same_type(P, u8) || @same_type(P, u16) || @same_type(P, u32) || @same_type(P, u64) {
-            s.push_uint(val as u64);
-        } else {
-            var _ = @static_assert(false, "cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
-        }
+        s.push_from(val);
         return s;
     }
 
@@ -129,6 +108,31 @@ struct String has Default + Destruct
     }
 
     mt mut push_string(&String other) => self.push_slice(other.to_slice())
+
+    mt mut push_from<P>(P val) {
+        if compt @same_type(P, str) {
+            self.push_str(val);
+        } else if compt @same_type(P, char) {
+            self.push(val);
+        } else if compt @same_type(P, bool) {
+            self.push_str("true" if val else "false");
+        } else if compt @same_type(P, f32) || @same_type(P, f64) {
+            [NUM_BUF_LEN]mut char buf;
+            i32 n = snprintf(^mut buf[0], NUM_BUF_LEN, "%g", val as f64);
+            self.push_slice(buf[0...min(n as usize, NUM_BUF_LEN - 1)]);
+        } else if compt @same_type(P, i8) || @same_type(P, i16) || @same_type(P, i32) || @same_type(P, i64) {
+            mut u64 mag = val as i64 as u64;
+            if val < 0 {
+                self.push('-');
+                mag = 0 - mag;
+            }
+            self.push_uint(mag);
+        } else if compt @same_type(P, u8) || @same_type(P, u16) || @same_type(P, u32) || @same_type(P, u64) {
+            self.push_uint(val as u64);
+        } else {
+            var _ = @static_assert(false, "cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
+        }
+    }
 
     hid mt mut push_uint(u64 val) {
         [NUM_BUF_LEN]mut char digits;

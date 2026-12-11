@@ -1,0 +1,40 @@
+import "std/print.br";
+
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+fn show(Point p) -> std..String => std..format("({}, {})", p.x, p.y);
+
+fn main() -> i32 {
+    use std..String;
+
+    std..print("plain ");
+    std..print(7);
+    std..print(' ');
+    std..print(String..from("owned"));
+    std..println("");
+    std..println(-42);
+    std..println(1.25);
+    std..println(false);
+    std..println(255 as u8);
+
+    std..println_fmt("{} + {} = {}", 2, 3, 2 + 3);
+    std..println_fmt("{{escaped}} and {{{}}}", "inner");
+    std..println_fmt("no holes at all");
+    std..print_fmt("{}{}{}\n", 'a', "b", String..from('c'));
+
+    Point p = {.x = 3, .y = -4};
+    String shown = show(p);
+    std..println_fmt("len = {}, p = {}", shown.size(), shown);
+
+    String built = std..format("{}|{}|{}", -128 as i8, 65535 as u16, 0.5);
+    if !built.equals_str("-128|65535|0.5") {
+        return 1;
+    }
+    if !std..format("{}", "").is_empty() || !std..format("{{}}").equals_str("{}") {
+        return 2;
+    }
+    return 42;
+}

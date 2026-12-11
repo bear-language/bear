@@ -344,7 +344,7 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
             }
             const auto o = other.as<ExecSubscript>();
             return equivalent_exec_impl<E>(ctx, o.base, t.base)
-                   && equivalent_exec_impl<E>(ctx, t.base, o.base);
+                   && equivalent_exec_impl<E>(ctx, o.index, t.index);
         },
         [&ctx, &other](const ExecSlice& t) -> bool {
             if (!other.holds<ExecSlice>()) {

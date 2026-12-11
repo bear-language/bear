@@ -1932,127 +1932,14 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_static_assert(FileId fid, ScopeId scope,
                                                                   const ast_expr_t* sass_expr) {
-    assert(sass_expr->type == AST_EXPR_STATIC_ASSERT);
-
-    auto maybe_eid = solve_expr(fid, scope, sass_expr->expr.static_assert_expr.inner,
-                                context.type_for_builtin(builtin_type::boolean));
-
-    if (maybe_eid.empty()) {
-        return std::nullopt;
-    }
-
-    const Exec& inner_exec = context.exec(maybe_eid.as_id());
-
-    if (!inner_exec.holds<ExecConst>() || !inner_exec.as<ExecConst>().holds<bool>()) {
-        return std::nullopt; // poisoned
-    }
-
-    const auto bool_val = inner_exec.as<ExecConst>().as<bool>();
-    const Span inner_span = inner_exec.span;
-
-    if (!bool_val) {
-
-        OptId<SymbolId> maybe_sid{};
-        if (sass_expr->expr.static_assert_expr.maybe_string) {
-            OptId<ExecId> maybe_string_eid = solve_builtin_compt_expr(
-                fid, scope, sass_expr->expr.static_assert_expr.maybe_string, builtin_type::str);
-            if (maybe_string_eid.has_value()) {
-                maybe_sid = context.exec(maybe_string_eid.as_id())
-                                .template as<ExecConst>()
-                                .template as<SymbolId>();
-            }
-        }
-        if (maybe_sid.has_value()) {
-            context.emplace_diagnostic_with_message_value(
-                inner_span, diag_code::static_assertion_failed_colon, diag_type::error,
-                DiagnosticSymbolAfterMessage{.sid = maybe_sid.as_id()});
-        } else {
-            context.emplace_diagnostic(
-                inner_span, diag_code::static_assertion_failed, diag_type::error,
-                DiagnosticSubCode{.sub_code = diag_code::condition_is_false});
-        }
-    }
-
-    return context.emplace_exec(ExecConst{bool_val}, Span{context, fid, sass_expr}, true);
+    return solve_static_assert_impl(*this, fid, scope, sass_expr);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_diag_expr(FileId fid, ScopeId scope,
                                                               const ast_expr_t* expr) {
-    assert(expr->type == AST_EXPR_DIAGNOSTIC);
-
-    OptId<ExecId> maybe_string_eid{};
-    if (expr->expr.diagnostic.maybe_second_expr) {
-        maybe_string_eid = solve_builtin_compt_expr(
-            fid, scope, expr->expr.diagnostic.maybe_second_expr, builtin_type::str);
-    } else {
-        maybe_string_eid = solve_builtin_compt_expr(fid, scope, expr->expr.diagnostic.first_expr,
-                                                    builtin_type::str);
-    }
-
-    if (maybe_string_eid.empty()) {
-        return {};
-    }
-
-    const auto str_exec = context.exec(maybe_string_eid.as_id());
-
-    if (!str_exec.template holds<ExecConst>()
-        || !str_exec.template as<ExecConst>().template holds<SymbolId>()) {
-        return {}; // poisoned
-    }
-
-    SymbolId sid = str_exec.template as<ExecConst>().template as<SymbolId>();
-
-    auto bool_val = false;
-
-    OptId<ExecId> maybe_bool_eid{};
-    const auto prior_diag_cnt = context.diagnostic_count();
-    if (expr->expr.diagnostic.maybe_second_expr) {
-        maybe_bool_eid = solve_builtin_compt_expr(fid, scope, expr->expr.diagnostic.first_expr,
-                                                  builtin_type::boolean);
-        if (maybe_bool_eid.empty()) {
-            return std::nullopt;
-        }
-
-        const Exec& inner_exec = context.exec(maybe_bool_eid.as_id());
-
-        if (!inner_exec.holds<ExecConst>()
-            || !inner_exec.template as<ExecConst>().template holds<bool>()) {
-            return {}; // poisoned
-        }
-
-        bool_val = inner_exec.as<ExecConst>().as<bool>();
-    } else {
-        bool_val = true;
-    }
-    const auto post_diag_cnt = context.diagnostic_count();
-
-    diag_type t = diag_type::error;
-    switch (expr->expr.diagnostic.diag_type) {
-    case DIAG_TYPE_ERROR:
-        t = diag_type::error;
-        break;
-    case DIAG_TYPE_NOTE:
-        t = diag_type::note;
-        break;
-    case DIAG_TYPE_WARNING:
-        t = diag_type::warning;
-        break;
-    case DIAG_TYPE_HELP:
-        t = diag_type::help;
-        break;
-    }
-
-    if (bool_val) {
-        const auto d = context.emplace_diagnostic(
-            Span{context, fid, expr}, diag_code::only_message_value_is_meaningful, t,
-            DiagnosticCustomComptDiag{.sid = sid}, DiagnosticInfoNoPreview{});
-        if (post_diag_cnt > prior_diag_cnt) {
-            context.force_link_diagnostic(d);
-        }
-    }
-
-    return context.emplace_compt_exec(ExecConst{bool_val}, Span{context, fid, expr});
+    return solve_diag_expr_impl(*this, fid, scope, expr);
 }
+
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_expr_binary(FileId fid, ScopeId scope,
                                                                const ast_expr_t* expr) {
     assert(expr->type == AST_EXPR_BINARY);

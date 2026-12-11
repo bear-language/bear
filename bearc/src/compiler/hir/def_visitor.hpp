@@ -15,6 +15,7 @@
 #include "compiler/hir/indexing.hpp"
 #include "compiler/hir/scope.hpp"
 #include "compiler/hir/type.hpp"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include <optional>
 
@@ -30,6 +31,7 @@ class DefVisitor {
     // for tracking the stack of defs to report circular defs
     llvm::SmallVector<DefId, DEF_STACK_SIZE> def_stack;
     bool began_resolution;
+    llvm::SmallVector<DefId> resolving_fns{};
 
     DefId resolve_def(DefId did);
     void report_cycle(DefId culprit,
@@ -64,6 +66,7 @@ class DefVisitor {
   public:
     [[nodiscard]] DefVisitor(Context& context) : context{context}, began_resolution{false} {}
     [[nodiscard]] Context& get_context() { return context; }
+    [[nodiscard]] llvm::ArrayRef<DefId> resolving_fn_dids() const { return resolving_fns; }
     DefId visit_and_resolve_if_needed(DefId def);
     void resolve_top_level_definitions();
     /// visit a DefId where the def being visited is depended on by the visitor

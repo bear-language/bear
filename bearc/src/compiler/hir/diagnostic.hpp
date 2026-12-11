@@ -84,6 +84,7 @@ enum class diag_code : uint16_t {
     shift_amount_out_of_range_at_compt_is_illegal_for_type,
     invalid_cast,
     parentheses_should_be_used_for_chained_casts,
+    in_generic_instantiation_requested_here,
     operator_not_viable_at_compt,
     immutable_value_is_not_assignable,
     value_is_not_contextually_convertible_to,
