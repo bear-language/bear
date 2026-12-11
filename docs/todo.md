@@ -71,6 +71,14 @@
     - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
     - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
 
+- [ ] type-erased sink for `std..fmt`
+    - [ ] `struct Sink { *mut void ctx; fn(*mut void, [&]char) write; }`, w/ `.sink()` on `String`, `BufWriter<N>` (fd, flushes when full), and a stack-only `FixedBuf` (truncates)
+    - [ ] `format_into` writes to a `Sink` instead of a duck-typed `W` (one indirect call per write, no per-sink instances)
+    - [ ] `fmt..print`/`println` = stack `BufWriter` + `format_into` + `flush` (still one `write` per print, no heap); `format`/`String..from_fmt` stay as wrappers
+    - [ ] `contract Format { mt fmt(&mut Sink out, &Spec spec); }` for user types, w/ a pad helper for types that ignore the spec
+    - [ ] write errors: `BufWriter` records them and `flush()` reports (until variants are lowered)
+    - [ ] move printability from `String has From<T>` to `Format` (keep `From<T>` for conversions)
+
 - [ ] function purity recording, see TODO in `may_have_side_effects`
     - [ ] automatic detection 
     - [ ] enforce user defined `pure` functions (new keyword)
