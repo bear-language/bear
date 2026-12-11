@@ -161,7 +161,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         return {};
     }
     const DefId did = maybe_did.as_id();
-    if (const auto it = std::ranges::find(stmt_temps, did);
+    if (auto* const it = std::ranges::find(stmt_temps, did);
         it != stmt_temps.end() && exec.holds<ExecAssignment>()) {
         const ExecId rvalue_eid = exec.as<ExecAssignment>().rhs;
         stmt_temps.erase(it);
@@ -970,7 +970,7 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
         }
         if (const auto init = context.exec(place).try_as<ExecAssignment>()) {
             if (const auto tmp = context.exec(init.value().lhs).try_as<ExecVariable>()) {
-                if (const auto it
+                if (auto* const it
                     = std::find(stmt_temps.begin() + static_cast<ptrdiff_t>(temps_depth),
                                 stmt_temps.end(), tmp.value().def_id);
                     it != stmt_temps.end()) {

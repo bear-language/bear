@@ -1,0 +1,17 @@
+// tests/hir/arrlist_hir.br
+
+import "std/arrlist.br";
+
+struct Owned has Destruct {
+    i32 x;
+    mt mut destruct() {
+        var _ = self.x;
+    }
+}
+
+fn test_arrlist_non_copyable() {
+    use std..ArrList;
+
+    [1]Owned arr = [Owned{.x = 1}];
+    var _ = std..arrlist_from_slice::<Owned>(arr); // oops, can't move non-copyable elems out of a borrowed slice
+}
