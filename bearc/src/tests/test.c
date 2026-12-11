@@ -344,7 +344,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/a73", 9);
     ASSERT_EQ_ERR("hir/a74", 1);
     ASSERT_EQ_ERR("hir/a75", 2);
-    ASSERT_EQ_ERR("hir/a76", 16);
+    ASSERT_EQ_ERR("hir/a76", 14);
     ASSERT_EQ_ERR("hir/a77", 8);
     ASSERT_EQ_ERR("hir/a78", 6);
     ASSERT_EQ_ERR("hir/a79", 1);
@@ -524,6 +524,7 @@ br_test_result_t test_cg(void) {
     ASSERT_EQ_ERR("cg/40", 0);
     ASSERT_EQ_ERR("cg/41", 0);
     ASSERT_EQ_ERR("cg/42", 0);
+    ASSERT_EQ_ERR("cg/43", 0);
     ASSERT_EQ_ERR("std/arrlist_cg", 0);
 
     return TEST_RESULT;

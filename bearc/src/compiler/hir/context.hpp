@@ -1033,6 +1033,10 @@ class Context {
         def_id_to_offset_slice.insert(did, offset_slice_id);
     }
 
+    void register_canon_offset_slice(CanonicalTypeId canon_tid, OffsetSliceId offset_slice_id) {
+        canon_tid_to_offset_slice.insert(canon_tid, offset_slice_id);
+    }
+
     [[nodiscard]] OptId<OffsetSliceId> offset_slice_for_def(DefId did) {
         return def_id_to_offset_slice.at(did);
     }

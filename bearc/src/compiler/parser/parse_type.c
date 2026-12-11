@@ -431,7 +431,7 @@ ast_generic_arg_t* parse_generic_arg(parser_t* p) {
 
     bool is_type = false;
     // parse as type or id ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    if (token_is_non_id_type_idicator(parser_peek(p)->type)) {
+    if (token_is_non_id_type_idicator(parser_peek(p)->type) || parser_peek_is_tuple_type(p, 0)) {
         is_type = true;
         type = parse_type(p);
     } else if (token_is_builtin_type_or_id(parser_peek(p)->type)) {
@@ -609,13 +609,10 @@ ast_type_t* parse_type_anon_struct(parser_t* p) {
     parser_expect_token(p, TOK_LPAREN);
 
     if (parser_peek_match(p, TOK_RPAREN)) {
-        compiler_error_list_emplace(p->error_list, parser_eat(p), ERR_EXPECTED_TYPE);
-        t->tag = AST_TYPE_INVALID;
-        return t;
+        t->type.anon_struct.types = (ast_slice_of_types_t){.start = NULL, .len = 0};
+    } else {
+        t->type.anon_struct.types = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN);
     }
-
-    const ast_slice_of_types_t tys = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN);
-    t->type.anon_struct.types = tys;
 
     parser_expect_token(p, TOK_RPAREN);
 

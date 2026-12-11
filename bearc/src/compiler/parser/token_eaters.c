@@ -306,6 +306,10 @@ bool token_is_non_id_type_idicator(token_type_e t) {
            || token_is_ref_or_ptr(t);
 }
 
+bool parser_peek_is_tuple_type(parser_t* p, size_t n) {
+    return parser_peek_n(p, n)->type == TOK_STRUCT && parser_peek_n(p, n + 1)->type == TOK_LPAREN;
+}
+
 bool token_is_generic_opener(token_type_e t) { return t == TOK_GENERIC_SEP || t == TOK_LT; }
 
 bool token_is_preunary_op_expecting_type(token_type_e t) {

@@ -111,6 +111,8 @@ bool token_is_mt_or_fn(token_type_e t);
 
 bool token_is_non_id_type_idicator(token_type_e t);
 
+bool parser_peek_is_tuple_type(parser_t* p, size_t n);
+
 bool token_is_generic_opener(token_type_e t);
 
 bool token_is_preunary_op_expecting_type(token_type_e t);

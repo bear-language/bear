@@ -24,7 +24,7 @@ var _8 = (1,);
 
 var _9 = (1,1);
 
-var _10 = (,); // oops
+var _10 = (,); // fine, the empty tuple
 
 var _11 = (); // oops
 

@@ -1,0 +1,44 @@
+// tests/cg/43.br
+
+// testing `struct(...)` tuple types at statement start, empty `struct()`, `(,)`, and repeated anonymous struct types
+
+struct(i32, bool) ORIGIN = (1, true);
+
+(struct(i32, i32)) PAREN = (9, 10);
+
+struct Seg {
+    struct(i32, i32) span;
+    struct() tag;
+}
+
+struct Box<T> {
+    T val;
+}
+
+fn id<T>(T x) -> T => x;
+
+fn nothing() -> struct() => (,);
+
+fn swap(struct(i32, i32) p) -> struct(i32, i32) => (p.1, p.0);
+
+fn main() -> i32 {
+    struct(i32, bool) t = (2, false);
+    mut struct(u8) one = (3 as u8,);
+    one.0 += 1;
+    struct() e = (,);
+    var x = (,);
+    struct() y = id(x);
+    Box<struct(i32, i32)> b = {.val = (5, 6)};
+    Seg s = {.span = (7, 8), .tag = nothing()};
+    struct(i32, i32) sw = swap(s.span);
+    var _ = e;
+    var _ = y;
+    var _ = s.tag;
+    compt var _ = @static_assert(@same_type(typeof x, struct()));
+    compt var _ = @static_assert(@members_of(struct()).len == 0);
+    compt var _ = @static_assert(@sizeof(struct()) == 1);
+    if t.1 || !ORIGIN.1 {
+        return 1;
+    }
+    return t.0 + ORIGIN.0 + one.0 as i32 + b.val.1 + sw.0 + PAREN.1 + @sizeof(struct()) as i32;
+}

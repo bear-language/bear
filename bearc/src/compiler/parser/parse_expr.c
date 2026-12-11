@@ -916,6 +916,14 @@ ast_expr_t* parse_grouping(parser_t* p) {
     grouping->type = AST_EXPR_GROUPING;
     token_t* lparen = parser_eat(p);
     grouping->expr.grouping.left_paren = lparen;
+    if (parser_peek_match(p, TOK_COMMA) && parser_peek_n(p, 1)->type == TOK_RPAREN) {
+        parser_eat(p);
+        grouping->type = AST_EXPR_TUPLE_INIT;
+        grouping->expr.tuple.exprs = (ast_slice_of_exprs_t){.start = NULL, .len = 0};
+        grouping->first = lparen;
+        grouping->last = parser_eat(p);
+        return grouping;
+    }
     parser_mode_e saved = parser_mode(p);
     if (saved == PARSER_MODE_BAN_STRUCT_INIT) {
         parser_mode_set(p, PARSER_MODE_DEFAULT);

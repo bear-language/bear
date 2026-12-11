@@ -69,7 +69,7 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             }
             std::unreachable();
         },
-        [&context](const TypeStruct& t) -> Layout {
+        [&context, &ty](const TypeStruct& t) -> Layout {
             const auto mems = context.ordered_defs_for(t.def_id);
 
             HirSize offset = 0;
@@ -113,6 +113,7 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             const OffsetSliceId offset_slice_id = context.emplace_offset_vec(offset_vec);
 
             context.register_offset_slice(t.def_id, offset_slice_id);
+            context.register_canon_offset_slice(ty.canonical, offset_slice_id);
 
             return Layout{.width = width, .alignment = struct_align};
         },
