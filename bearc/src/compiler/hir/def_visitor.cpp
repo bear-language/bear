@@ -923,6 +923,26 @@ void DefVisitor::resolve_fn_body(FileId fid, DefId func_did) {
     }
 }
 
+void DefVisitor::insert_param(DefId func_did, ScopeId func_scope, DefId param_did) {
+    const Def& param = context.def(param_did);
+    if (!context.param_binds_generic(func_did, param.name)) {
+        context.insert_variable(func_scope, param.name, param_did);
+        return;
+    }
+    context.promote_mention_state_of(param_did, Def::mention_state::used);
+    const OptId<DefId> maybe_gen = context.look_up_variable(func_scope, param.name);
+    if (maybe_gen.empty() || !context.def(maybe_gen.as_id()).holds<DefVariable>()) {
+        return;
+    }
+    const TypeId param_tid = param.as<DefVariable>().type_id;
+    const TypeId gen_tid = context.def(maybe_gen.as_id()).as<DefVariable>().type_id;
+    if (!context.equivalent_type(context.try_decay(param_tid), context.try_decay(gen_tid))) {
+        context.emplace_diagnostic_with_message_value(
+            param.span, diag_code::param_binding_generic_expected_type, diag_type::error,
+            DiagnosticTyButGot{.expected_tid = gen_tid, .got_tid = param_tid});
+    }
+}
+
 void DefVisitor::resolve_fn_body_expr(FileId fid, DefId func_did) {
     const ast_stmt_t* fn_stmt = context.def_ast_node(func_did);
     assert(fn_stmt->type == AST_STMT_FN_DECL);
@@ -938,8 +958,7 @@ void DefVisitor::resolve_fn_body_expr(FileId fid, DefId func_did) {
 
     // puts the params inside the function's uppermost scope
     for (const auto param_didx : context.def(func_did).as<DefFunction>().params) {
-        const DefId did = context.def_id(param_didx);
-        context.insert_variable(func_scope, context.def(did).name, did);
+        insert_param(func_did, func_scope, context.def_id(param_didx));
     }
 
     RuntimeSolver solver{context, *this};
@@ -972,8 +991,7 @@ void DefVisitor::resolve_fn_body_block(FileId fid, DefId func_did) {
 
     // puts the params inside the function's uppermost scope
     for (const auto param_didx : func.params) {
-        const DefId did = context.def_id(param_didx);
-        context.insert_variable(func_scope, context.def(did).name, did);
+        insert_param(func_did, func_scope, context.def_id(param_didx));
     }
 
     RuntimeSolver solver{context, *this};

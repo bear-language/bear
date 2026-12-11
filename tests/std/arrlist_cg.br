@@ -90,5 +90,53 @@ fn main() -> i32 {
     if drops != 2 {
         return 12;
     }
+
+    mut ArrList<i32> evens = ArrList..from_arr::<i32>([0, 2, 4, 6, 8, 10]);
+    evens.push(12);
+    if evens.size() != 7 || evens.at(5) != 10 || evens.pop() != 12 {
+        return 13;
+    }
+    mut ArrList<i32> odds = std..arrlist_from_arr([1, 3, 5]);
+    if odds.size() != 3 || odds.at(2) != 5 {
+        return 16;
+    }
+    mut ArrList<u8> bytes = std..arrlist_from_arr([7 as u8, 8 as u8]);
+    bytes.push(9);
+    if bytes.size() != 3 || bytes.at(2) != 9 {
+        return 17;
+    }
+    [2][2]i32 rows = [[1, 2], [3, 4]];
+    mut ArrList<[2]i32> pairs = std..arrlist_from_arr(rows);
+    if pairs.size() != 2 || pairs.at(1)[0] != 3 {
+        return 18;
+    }
+
+    drops = 0;
+    {
+        [3]Ticket batch = [
+            Ticket{.id = 4, .drops = ^mut drops},
+            Ticket{.id = 5, .drops = ^mut drops},
+            Ticket{.id = 6, .drops = ^mut drops},
+        ];
+        mut ArrList<Ticket> inferred = std..arrlist_from_arr(batch);
+        Ticket last = inferred.pop();
+        if last.id != 6 || inferred.size() != 2 || drops != 0 {
+            return 19;
+        }
+    }
+    if drops != 3 {
+        return 20;
+    }
+
+    drops = 0;
+    {
+        mut ArrList<Ticket> direct = ArrList..from_arr::<Ticket>([Ticket{.id = 1, .drops = ^mut drops}]);
+        if direct.size() != 1 || direct.at(0).id != 1 || drops != 0 {
+            return 14;
+        }
+    }
+    if drops != 1 {
+        return 15;
+    }
     return 42;
 }

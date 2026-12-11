@@ -137,13 +137,24 @@ namespace hir {
 
 [[nodiscard]] OptId<GenericArgIdSliceId>
 try_generic_args_from_deduction_guide(Context& context, DeductionGuideId guide_id,
-                                      llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx) {
+                                      llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
+                                      llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx) {
     llvm::SmallVector<GenericArgId> gen_args{};
 
     const IdSlice<DeductionStepId> guide = context.deduction_guide(guide_id);
 
     for (auto step_idx = guide.begin(); step_idx != guide.end(); ++step_idx) {
         const auto step = context.deduction_step(step_idx);
+        if (step.sub_idx == DeductionStep::ARG_VALUE) {
+            if (step.order_idx >= eids_by_order_idx.size()
+                || eids_by_order_idx[step.order_idx].empty()
+                || !context.exec(eids_by_order_idx[step.order_idx].as_id()).compt) {
+                return {};
+            }
+            gen_args.push_back(
+                context.emplace_generic_arg(eids_by_order_idx[step.order_idx].as_id()));
+            continue;
+        }
         if (step.order_idx >= tids_by_order_idx.size()) {
             return {};
         }

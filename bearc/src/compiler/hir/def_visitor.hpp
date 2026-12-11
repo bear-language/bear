@@ -57,6 +57,7 @@ class DefVisitor {
     void resolve_fn_body_expr(FileId fid, DefId func_did);
 
     void resolve_fn_body_block(FileId fid, DefId func_did);
+    void insert_param(DefId func_did, ScopeId func_scope, DefId param_did);
 
   public:
     [[nodiscard]] DefVisitor(Context& context) : context{context}, began_resolution{false} {}

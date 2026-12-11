@@ -184,6 +184,8 @@ enum class diag_code : uint16_t {
     raw_use_of_generic_type,
     raw_use_of_generic_contract,
     no_generic_args_provided_for,
+    param_binding_generic_expected_type,
+    arg_does_not_match_bound_generic,
     use_of_undeclared_type,
     declared_here_without_necessary_contracts,
     invalid_type_for_generic_paramter,

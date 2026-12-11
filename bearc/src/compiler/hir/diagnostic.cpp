@@ -341,6 +341,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "raw use of generic type";
     case diag_code::no_generic_args_provided_for:
         return "no generic args provided for";
+    case diag_code::param_binding_generic_expected_type:
+        return "parameter binding a generic expected type";
+    case diag_code::arg_does_not_match_bound_generic:
+        return "argument does not match the generic argument it binds";
     case diag_code::use_of_undeclared_type:
         return "use of undeclared type";
     case diag_code::declared_here_without_necessary_contracts:

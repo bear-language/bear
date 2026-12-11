@@ -1,0 +1,64 @@
+// tests/hir/b99.br
+
+// testing params that bind a value generic param of the same name, deduced from a compt argument
+
+fn holes<str FMT>(str FMT) -> usize {
+    mut usize n = 0;
+    for (mut usize i = 0; i + 1 < FMT.len; i++) {
+        if FMT[i] == '{' && FMT[i + 1] == '}' {
+            n++;
+        }
+    }
+    return n;
+}
+
+compt fn holes_from(str s, usize i) -> usize
+    => 0 if i + 1 >= s.len else (1 if s[i] == '{' && s[i + 1] == '}' else 0) + holes_from(s, i + 1);
+
+compt fn count_holes<str FMT>(str FMT) -> usize => holes_from(FMT, 0);
+
+fn scaled<usize K, T>(usize K, T _) -> usize => K * @sizeof(T);
+
+fn checked<str FMT, T>(str FMT, T args) -> usize {
+    var _ = @static_assert(count_holes(FMT) == @members_of(T).len, "wrong number of args for " + FMT);
+    var _ = args;
+    return @members_of(T).len;
+}
+
+fn wrong<str F>(i32 F) -> usize => F.len; // oops, `F` binds a `str`
+
+struct Fmt {
+    i32 dummy;
+
+    mt count<str F>(str F) -> usize => F.len + self.dummy as usize;
+}
+
+compt str GREETING = "a {} b {} c {}";
+
+compt fn ccount<usize N>(usize N) -> usize => N * 2;
+
+var _0 = @static_assert(ccount(21) == 42);
+
+var _1 = @static_assert(count_holes("{}{}{}") == 3);
+
+fn main() -> i32 {
+    str runtime = "{}";
+    usize a = holes("x = {}, y = {}"); // fine, `FMT` deduced from a literal
+    usize b = holes(GREETING); // fine, from a compt global
+    compt str LOCAL = "{}{}";
+    usize c = holes(LOCAL); // fine, from a compt local
+    usize d = holes::<"{}">("{}"); // fine, explicit
+    usize e = scaled(10, 1 as u32); // fine, a value param deduced first and a type param after
+    usize f = scaled::<10>(10, 1 as u16); // fine, partial explicit args
+    usize g = checked("{} and {}", (1, "two")); // fine, the format is checked at compile time
+    usize h = checked("{} and {}", (1, 2, 3)); // oops, three args for two holes
+    usize i = holes(runtime); // oops, not known at compile time
+    usize j = holes(42); // oops, not a `str`
+    usize l = holes::<"ab">("abc"); // oops, the explicit `FMT` disagrees with its argument
+    usize m = holes::<"ab">(runtime); // oops, a binding argument must be known at compile time
+    usize n = scaled::<10, u8>(11, 1 as u8); // oops, `K` is 10 but the argument is 11
+    usize o = wrong::<"q">(3); // oops, still a mismatch with the bad param type
+    Fmt fm = {.dummy = 0};
+    usize k = fm.count("abc"); // fine, a method binding its own generic
+    return (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o) as i32;
+}

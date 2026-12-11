@@ -970,6 +970,7 @@ class Context {
     try_deduction_guide_for_params(ast_slice_of_params_t params,
                                    IdSlice<GenericParamId> gen_params);
 
+    [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericParamId> gen_params);
 
@@ -1359,8 +1360,6 @@ class Context {
 
     [[nodiscard]] std::optional<IdSlice<GenericParamId>>
     try_generic_params_for_def(DefId did) const;
-
-    [[nodiscard]] OptId<GenericArgIdSliceId> try_generic_args_for_def_recursive(DefId did) const;
 
     [[nodiscard]] OptId<DefId> try_generic_parent_for_def(DefId did) const;
 

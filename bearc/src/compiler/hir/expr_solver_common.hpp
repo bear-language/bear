@@ -1780,8 +1780,18 @@ template <IsExprSolver Solver>
                     continue;
                 }
                 attempted.set(p);
-                solved_args[p] = solve_expr_helper(solver, fid, scope, maybe_move_map,
-                                                   exprs.start[p - self_offset]);
+                if (context.deduction_step(step_idx).sub_idx == DeductionStep::ARG_VALUE) {
+                    if constexpr (std::same_as<Solver, ComptExprSolver>) {
+                        solved_args[p]
+                            = solver.solve_expr(fid, scope, exprs.start[p - self_offset]);
+                    } else {
+                        solved_args[p] = ComptExprSolver{solver.get_def_visitor()}.solve_expr(
+                            fid, scope, exprs.start[p - self_offset]);
+                    }
+                } else {
+                    solved_args[p] = solve_expr_helper(solver, fid, scope, maybe_move_map,
+                                                       exprs.start[p - self_offset]);
+                }
                 issue |= solved_args[p].empty();
             }
             if (issue) {
@@ -1795,7 +1805,8 @@ template <IsExprSolver Solver>
                                             : OptId<TypeId>{});
             }
             maybe_gen_args = try_generic_args_from_deduction_guide(
-                context, maybe_deduction_guide.as_id(), tids_by_param);
+                context, maybe_deduction_guide.as_id(), tids_by_param,
+                llvm::ArrayRef<OptId<ExecId>>{solved_args}.drop_front(implicit_self_offset));
         }
 
         if (maybe_gen_args.has_value() && !explicit_args.is_empty()) {
@@ -1934,6 +1945,30 @@ template <IsExprSolver Solver>
                 context.name_span_for_def(func_did), diag_code::declared_here, diag_type::note,
                 DiagnosticSymbolBeforeMessage{.sid = context.def(func_did).name});
             context.force_link_diagnostic(d);
+        }
+    }
+
+    for (HirSize p = 0; !issue && p < params.len() && p < out_args.size(); ++p) {
+        const Def& param = context.def(params.get(p));
+        if (!context.param_binds_generic(func_did, param.name)) {
+            continue;
+        }
+        const OptId<DefId> maybe_gen
+            = context.look_up_variable(context.scope_for_def(func_did), param.name);
+        if (maybe_gen.empty() || !context.def(maybe_gen.as_id()).holds<DefVariable>()) {
+            continue;
+        }
+        const OptId<ExecId> bound = context.def(maybe_gen.as_id()).as<DefVariable>().compt_value;
+        const Exec& arg = context.exec(out_args[p]);
+        if (!arg.compt) {
+            context.emplace_diagnostic(arg.span, diag_code::cannot_resolve_at_compt,
+                                       diag_type::error);
+            issue = true;
+        } else if (bound.has_value()
+                   && !implicit_equivalent_exec(context, out_args[p], bound.as_id())) {
+            context.emplace_diagnostic(arg.span, diag_code::arg_does_not_match_bound_generic,
+                                       diag_type::error);
+            issue = true;
         }
     }
 

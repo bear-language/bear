@@ -3886,6 +3886,22 @@ void Context::put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_
     canon_type_ids_to_layout_ids.insert(canon_tid, lay_id);
 }
 
+[[nodiscard]] bool Context::param_binds_generic(DefId func_did, SymbolId param_name) {
+    const ast_stmt_t* node = def_ast_node(func_did);
+    if (!node || node->type != AST_STMT_FN_DECL || !node->stmt.fn_decl->is_generic) {
+        return false;
+    }
+    const ast_slice_of_generic_params_t gen_params = node->stmt.fn_decl->generic_params;
+    for (size_t i = 0; i < gen_params.len; ++i) {
+        const ast_generic_parameter_t* gp = gen_params.start[i];
+        if (gp->tag == AST_GENERIC_PARAM_VAR && gp->param.generic_var->name
+            && symbol_id(gp->param.generic_var->name) == param_name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 [[nodiscard]] OptId<DeductionGuideId>
 Context::try_deduction_guide_for_function(const ast_stmt_fn_decl_t* stmt,
                                           IdSlice<GenericParamId> gen_params) {
@@ -3943,6 +3959,20 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
          ++gen_param_idx) {
         SymbolId sid = this->gen_param(gen_param_idx).name;
         DeductionStep step{};
+        if (this->gen_param(gen_param_idx).holds<GenericParamVariable>()) {
+            bool bound = false;
+            for (HirSize i = 0; i < params.len; ++i) {
+                if (params.start[i]->name && symbol_id(params.start[i]->name) == sid) {
+                    deduction_steps.push_back(this->deduction_steps.emplace_and_get_id(
+                        DeductionStep{.order_idx = i, .sub_idx = DeductionStep::ARG_VALUE}));
+                    bound = true;
+                    break;
+                }
+            }
+            if (bound) {
+                continue;
+            }
+        }
         // we know params.len >= 1
         const auto maybe_ded_step
             = recursive_deduction_step_helper_for_params(step, params, params.start[0]->type, sid);
@@ -4390,23 +4420,6 @@ Context::try_generic_params_for_def(DefId did) const {
         return def.as<DefGenericContract>().generic_params;
     }
 
-    return {};
-}
-
-[[nodiscard]] OptId<GenericArgIdSliceId>
-Context::try_generic_args_for_def_recursive(DefId did) const {
-    const Def* curr_def = &def(did);
-    while (true) {
-        auto maybe_generic_args = generic_args_for_def(did);
-        if (maybe_generic_args.has_value()) {
-            return maybe_generic_args;
-        }
-        if (curr_def->parent.empty()) {
-            return {};
-        }
-        did = curr_def->parent.as_id();
-        curr_def = &def(did);
-    }
     return {};
 }
 
