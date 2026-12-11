@@ -188,9 +188,6 @@ hid fn sign_len<W>(&W out, usize start) -> usize {
     return 1 if written.len > start && (written[start] == '-' || written[start] == '+' || written[start] == ' ') else 0;
 }
 
-hid fn pad_left_amount(char align, usize pad) -> usize
-    => pad if align == '>' || align == '=' else pad / 2 if align == '^' else 0
-
 hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val) {
     var _ = @static_assert(spec_fits::<T>(SPEC), "invalid format spec \"{:" + SPEC + "}\" for `" + @type_to_str(decay T) + "`");
     usize start = out.size();
@@ -212,17 +209,12 @@ hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val) {
         push_printable(&mut out, &val);
     }
     compt char ALIGN = spec_effective_align::<T>(SPEC);
-    usize body = start + sign_len(&out, start) + spec_prefix_len(SPEC);
     usize len = out.size() - start;
     usize pad = spec_width(SPEC) - len if len < spec_width(SPEC) else 0;
-    usize left = pad_left_amount(ALIGN, pad);
+    usize left = pad if compt ALIGN == '>' || ALIGN == '=' else pad / 2 if compt ALIGN == '^' else 0;
     out.insert_fill(out.size(), pad - left, spec_fill(SPEC));
-    if compt ALIGN == '=' {
-        out.insert_fill(body, left, '0');
-    } else {
-        out.insert_fill(start, left, spec_fill(SPEC));
-        var _ = body;
-    }
+    out.insert_fill(start + sign_len(&out, start) + spec_prefix_len(SPEC) if compt ALIGN == '=' else start,
+                    left, '0' if compt ALIGN == '=' else spec_fill(SPEC));
 }
 
 hid fn push_fmt_segment<W>(&mut W out, str f, usize from, usize to) {
