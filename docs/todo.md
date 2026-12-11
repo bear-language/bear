@@ -32,7 +32,6 @@
 - [ ] finish runtime (and some compt) solving 
     - `RuntimeSolver` 
         - [ ] closures (rust-like capture semantics): delayable until after backend
-        - [ ] perhaps warn on `T has Destruct` generic bounds (meaningless since everything gets destructed)
     - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
