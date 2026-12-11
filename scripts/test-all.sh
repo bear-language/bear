@@ -7,7 +7,7 @@ CG_RES=$?
 python3 scripts/test-std.py
 STD_RES=$?
 python3 scripts/fuzz.py
-python3 scripts/perf-test.py
+python3 scripts/test-perf.py
 PERF_RES=$?
 echo
 echo "(test-all.sh) summary:"
