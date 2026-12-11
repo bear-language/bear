@@ -255,6 +255,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_PTR_READ:
         maybe_eid = handle_ptr_read(fid, lctx, expr);
         break;
+    case AST_EXPR_PANIC:
+        maybe_eid = handle_panic(fid, lctx, expr, into_tid);
+        break;
     case AST_EXPR_BINARY:
         maybe_eid = handle_binary_expr(fid, lctx, expr);
         break;
@@ -462,7 +465,8 @@ RuntimeSolver::lower_generic_args(FileId fid, ScopeId scope, ast_slice_of_generi
         // code warning AND that function_may_not_return_a_value_in_all_control_flow_paths
         // diagnostic nor do we want to see this more than once after the first premature return)
         if (!hit_block_terminator && maybe_eid.has_value()
-            && (context.exec(maybe_eid.as_id()).holds_any_of<ExecReturn, ExecJump, ExecYield>()
+            && (context.exec(maybe_eid.as_id())
+                    .holds_any_of<ExecReturn, ExecJump, ExecYield, ExecPanic>()
                 || (context.exec(maybe_eid.as_id()).holds<ExecLoop>()
                     && definitely_returns(context, maybe_eid.as_id())))) {
 
@@ -604,7 +608,16 @@ OptId<ExecId> RuntimeSolver::handle_return(FileId fid, LexicalCtx lctx, InProgre
         }
     } else {
         if (stmt->stmt.return_stmt.expr) {
-            const auto _ = solve_expr(fid, lctx, stmt->stmt.return_stmt.expr);
+            const auto maybe_value_eid = solve_expr(fid, lctx, stmt->stmt.return_stmt.expr);
+            if (maybe_value_eid.has_value()) {
+                const auto maybe_value_tid = infer_type_from_exec(maybe_value_eid.as_id());
+                if (maybe_value_tid.has_value()
+                    && context.type(maybe_value_tid.as_id()).holds<TypeBuiltin>()
+                    && context.type(maybe_value_tid.as_id()).as<TypeBuiltin>().type
+                           == builtin_type::voidd) {
+                    return push_return(block, lctx, maybe_value_eid, Span{context, fid, stmt});
+                }
+            }
             DiagLinker dl{context};
             const ast_expr_t* expr = stmt->stmt.return_stmt.expr;
             dl.link(context.emplace_diagnostic(Span{context, fid, expr},
@@ -1617,6 +1630,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ptr_write(fid, lctx, expr);
     case AST_EXPR_PTR_READ:
         return handle_ptr_read(fid, lctx, expr);
+    case AST_EXPR_PANIC:
+        return handle_panic(fid, lctx, expr);
     case AST_EXPR_BINARY:
         return handle_binary_expr(fid, lctx, expr);
     case AST_EXPR_SUBSCRIPT:
@@ -2044,14 +2059,28 @@ OptId<ExecId> RuntimeSolver::handle_ternary_if(FileId fid, LexicalCtx lctx, cons
     OptId<TypeId> maybe_result_tid = maybe_into_tid;
 
     if (maybe_result_tid.empty()) {
+        const auto untyped_panic = [this](ExecId eid) {
+            const Exec& exec = context.exec(eid);
+            return exec.holds<ExecPanic>() && exec.as<ExecPanic>().result_tid.empty();
+        };
         const bool then_const = context.exec(then_eid).holds<ExecConst>();
         const bool else_const = context.exec(else_eid).holds<ExecConst>();
-        maybe_result_tid = infer_type_from_exec(then_const && !else_const ? else_eid : then_eid);
+        const bool pick_else
+            = untyped_panic(then_eid) || (then_const && !else_const && !untyped_panic(else_eid));
+        maybe_result_tid = infer_type_from_exec(pick_else ? else_eid : then_eid);
         if (maybe_result_tid.empty()) {
             return {};
         }
 
         const TypeId result_tid = maybe_result_tid.as_id();
+        for (ExecId* eid : {&then_eid, &else_eid}) {
+            if (untyped_panic(*eid)) {
+                const Exec& exec = context.exec(*eid);
+                *eid = context.emplace_exec(
+                    ExecPanic{.message = exec.as<ExecPanic>().message, .result_tid = result_tid},
+                    exec.span);
+            }
+        }
         bool cooked = false;
         for (ExecId* eid : {&then_eid, &else_eid}) {
             if (context.exec(*eid).holds<ExecConst>()) {
@@ -2402,14 +2431,7 @@ OptId<ExecId> RuntimeSolver::solve_intrinsic_ptr(FileId fid, LexicalCtx lctx,
     if (maybe_ptr_tid.empty()) {
         return {};
     }
-    const Type& ty = context.type(maybe_ptr_tid.as_id());
-    bool viable = ty.holds<TypePtr>();
-    if (viable) {
-        const Type& pointee = context.type(ty.as<TypePtr>().inner);
-        viable = !pointee.holds<TypeBuiltin>()
-                 || pointee.as<TypeBuiltin>().type != builtin_type::voidd;
-    }
-    if (!viable) {
+    if (!context.type(maybe_ptr_tid.as_id()).holds<TypePtr>()) {
         diag_invalid_unary_operand(context, Span{context, fid, expr->first},
                                    context.exec(maybe_ptr_eid.as_id()).span, maybe_ptr_tid.as_id());
         return {};
@@ -2425,6 +2447,20 @@ OptId<ExecId> RuntimeSolver::handle_ptr_read(FileId fid, LexicalCtx lctx, const 
     return context.emplace_exec(
         ExecDeref{.dereferenced = maybe_ptr_eid.as_id(), .mut = false, .read = true},
         Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::handle_panic(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
+                                          OptId<TypeId> maybe_into_tid) {
+    OptId<ExecId> maybe_msg_eid{};
+    if (expr->expr.panic.inner) {
+        maybe_msg_eid = solve_expr(fid, lctx, expr->expr.panic.inner,
+                                   context.type_for_builtin(builtin_type::str));
+        if (maybe_msg_eid.empty()) {
+            return {};
+        }
+    }
+    return context.emplace_exec(ExecPanic{.message = maybe_msg_eid, .result_tid = maybe_into_tid},
+                                Span{context, fid, expr});
 }
 
 OptId<ExecId> RuntimeSolver::handle_ptr_write(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
@@ -3821,6 +3857,10 @@ ExecId RuntimeSolver::finish_fn_expr_body(ExecId value_eid, LexicalCtx lctx, Spa
 
 ExecId RuntimeSolver::push_return(InProgressBlock& block, LexicalCtx lctx, OptId<ExecId> value,
                                   Span span) {
+    if (value.has_value() && return_tid.empty()) {
+        block.push_back_exec(value.as_id());
+        value = {};
+    }
     const ExecId eid = context.emplace_exec(
         ExecReturn{.return_value = push_exit_drops(block, lctx, 0, value, span)}, span);
     block.push_back_exec(eid);

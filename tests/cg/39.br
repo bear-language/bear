@@ -1,0 +1,5 @@
+// tests/cg/39.br
+
+fn main() -> i32 {
+    @panic;
+}

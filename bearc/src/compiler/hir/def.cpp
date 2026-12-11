@@ -864,6 +864,14 @@ class HirPrettyPrinter {
                     print_exec(t.return_value.as_id());
                 }
             },
+            [&](const ExecPanic& t) {
+                keyword("@panic");
+                if (t.message.has_value()) {
+                    out += '(';
+                    print_exec(t.message.as_id());
+                    out += ')';
+                }
+            },
             [&](const ExecYield& t) {
                 keyword("yield");
                 if (t.yield_value.has_value()) {

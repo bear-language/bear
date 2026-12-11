@@ -290,6 +290,12 @@ class TypeResolver {
         if (should_have_rt && !maybe_return_type.has_value()) {
             return OptId<TypeId>{};
         }
+        if (maybe_return_type.has_value()) {
+            const Type& rt_ty = context.type(maybe_return_type.as_id());
+            if (rt_ty.holds<TypeBuiltin>() && rt_ty.as<TypeBuiltin>().type == builtin_type::voidd) {
+                maybe_return_type = {};
+            }
+        }
 
         llvm::SmallVector<TypeId> tid_vec;
         auto ast_param_type_slice = type->type.fn_ptr.param_types;

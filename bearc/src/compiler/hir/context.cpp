@@ -2827,9 +2827,9 @@ bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
     return true;
 }
 
-bool Context::report_invalid_return_type(TypeId return_tid, bool is_compt) {
+bool Context::report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool is_compt) {
+    const TypeId return_tid = maybe_return_tid.as_id();
     const Type& ty = type(return_tid);
-    const Type& canon_ty = type(try_decay(return_tid));
     DiagLinker dlinker{*this};
     if (TypeTransformer<TypeContainsVar>{*this}(return_tid) && !is_compt) {
         dlinker.link(emplace_diagnostic_with_message_value(
@@ -2841,13 +2841,8 @@ bool Context::report_invalid_return_type(TypeId return_tid, bool is_compt) {
             ty.span, diag_code::replace_occurences_of_var_with_an_explicit_type, diag_type::help));
         return true;
     }
-    if (canon_ty.holds<TypeBuiltin>() && canon_ty.as<TypeBuiltin>().type == builtin_type::voidd) {
-        dlinker.link(emplace_diagnostic_with_message_value(
-            ty.span, diag_code::invalid_return_type, diag_type::error,
-            DiagnosticTypeAfterMessage{.tid = return_tid}));
-        dlinker.link(emplace_diagnostic(
-            ty.span, diag_code::to_return_nothing_omit_the_return_type_entirely, diag_type::help));
-        return true;
+    if (ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::voidd) {
+        maybe_return_tid = {};
     }
     return false;
 }
@@ -5117,6 +5112,9 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
         [](const ExecBranch&) -> OptId<TypeId> { return {}; },
         [](const ExecReturn&) -> OptId<TypeId> { return {}; },
         [](const ExecYield&) -> OptId<TypeId> { return {}; },
+        [this](const ExecPanic& d) -> OptId<TypeId> {
+            return d.result_tid.has_value() ? d.result_tid : type_for_builtin(builtin_type::voidd);
+        },
         [](const ExecJump&) -> OptId<TypeId> { return {}; },
         [](const ExecLoop&) -> OptId<TypeId> { return {}; },
     };
@@ -5219,6 +5217,7 @@ std::string Context::pretty_preview_for_def(DefId did, string_preview_mode previ
         [](const ExecBranch&) -> bool { return false; },
         [](const ExecReturn&) -> bool { return false; },
         [](const ExecYield&) -> bool { return false; },
+        [](const ExecPanic&) -> bool { return false; },
         [](const ExecJump&) -> bool { return false; },
         [](const ExecLoop&) -> bool { return false; },
         [](const ExecUnionInit&) -> bool { return false; },

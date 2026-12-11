@@ -43,7 +43,7 @@ llvm::Type* lower_builtin_type(CodeGen& cg, builtin_type type) {
     case builtin_type::f64:
         return llvm::Type::getDoubleTy(llvm_ctx);
     case builtin_type::voidd:
-        return llvm::Type::getVoidTy(llvm_ctx);
+        return llvm::Type::getInt8Ty(llvm_ctx);
     case builtin_type::str:
         return cg.fat_ptr_type();
     case builtin_type::nullpointer:
@@ -249,7 +249,7 @@ llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant c
     case builtin_type::boolean:
         return llvm::ConstantInt::getBool(lctx, constant.as<bool>());
     case builtin_type::voidd:
-        break;
+        return llvm::ConstantInt::get(llvm::Type::getInt8Ty(lctx), 0);
     }
     std::unreachable();
 }

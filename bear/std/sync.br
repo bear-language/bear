@@ -27,11 +27,6 @@ export C {
 mod std {
     hid compt usize PTHREAD_MUTEX_BYTES = 64;
 
-    hid fn kill(str msg) {
-        var _ = write(2, msg, msg.len);
-        abort();
-    }
-
     struct MutexGuard<T> has Destruct {
         *mut PthreadMutex raw;
         *mut T data;
@@ -50,7 +45,7 @@ mod std {
         fn new(T value) -> Self {
             *mut PthreadMutex raw = malloc(PTHREAD_MUTEX_BYTES) as *mut PthreadMutex;
             if pthread_mutex_init(raw, null) != 0 {
-                kill("std..Mutex: pthread_mutex_init failed\n");
+                @panic("std..Mutex: pthread_mutex_init failed");
             }
             return Self{.raw = raw, .value = value};
         }
@@ -99,7 +94,7 @@ mod std {
 
         mt mut join() -> R {
             if self.joined {
-                kill("std..Thread: joined twice\n");
+                @panic("std..Thread: joined twice");
             }
             var _ = pthread_join(self.id, null);
             self.joined = true;
@@ -123,7 +118,7 @@ mod std {
                                               .arg = arg});
         mut CPthread id = 0;
         if pthread_create(^mut id, null, bear_std_thread_entry, start as *mut void) != 0 {
-            kill("std..spawn: pthread_create failed\n");
+            @panic("std..spawn: pthread_create failed");
         }
         return {.id = id, .result = result, .joined = false};
     }

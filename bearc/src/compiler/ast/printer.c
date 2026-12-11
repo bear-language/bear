@@ -767,7 +767,8 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_closing_green_brace();
         break;
     case AST_EXPR_TUDU:
-        print_title("@todo");
+    case AST_EXPR_PANIC:
+        print_title(expr.type == AST_EXPR_PANIC ? "@panic" : "@todo");
         if (expr.expr.todo.inner) {
             pretty_print_expr(expr.expr.todo.inner);
         }

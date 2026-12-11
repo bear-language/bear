@@ -139,6 +139,7 @@ typedef enum token_type {
     TOK_TUDU,                // @todo
     TOK_PTR_WRITE,           // @ptr_write
     TOK_PTR_READ,            // @ptr_read
+    TOK_PANIC,               // @panic
 
     // constructs
     TOK_REQUIRES,

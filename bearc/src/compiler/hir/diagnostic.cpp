@@ -253,10 +253,6 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "invalid return type";
     case diag_code::return_type_must_be_an_explicit_type:
         return "return type must be an explicit type";
-    case diag_code::void_is_not_a_valid_return_type:
-        return "void is not a valid return type";
-    case diag_code::to_return_nothing_omit_the_return_type_entirely:
-        return "omit the return type entirely to return nothing from a function";
     case diag_code::replace_occurences_of_var_with_an_explicit_type:
         return "replace occurences of `var` with an explicit type";
     case diag_code::immutable_reference_to_mut_value_is_malformed:
@@ -608,6 +604,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "unresolved todo here";
     case diag_code::todo_here_colon:
         return "unresolved todo here:";
+    case diag_code::panicked_at_compt:
+        return "panicked during compile-time evaluation";
+    case diag_code::panicked_at_compt_colon:
+        return "panicked during compile-time evaluation:";
     case diag_code::is_declared_mut_but_is_never_mutated:
         return "is declared `mut` but is never mutated";
     case diag_code::remove_unneeded_mut_qualifier:

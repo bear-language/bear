@@ -71,6 +71,8 @@ typedef enum ast_expr_type {
     AST_EXPR_PTR_WRITE,
     AST_EXPR_PTR_READ,
 
+    AST_EXPR_PANIC,
+
     // structs
     AST_EXPR_STRUCT_INIT,
     AST_EXPR_STRUCT_MEMBER_INIT,
@@ -333,6 +335,7 @@ typedef union ast_expr_u {
     ast_expr_tuple_init_t tuple;
     ast_expr_type_t type_id;
     ast_expr_wrapped_t todo;
+    ast_expr_wrapped_t panic;
     ast_expr_ptr_intrinsic_t ptr_intrinsic;
 } ast_expr_u;
 

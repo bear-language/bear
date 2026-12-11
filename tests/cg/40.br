@@ -1,0 +1,30 @@
+// tests/cg/40.br
+
+struct Big {
+    i64 a;
+    i64 b;
+    i64 c;
+    i64 d;
+}
+
+fn take(Big b, i32 n) -> i64 => b.d + n as i64;
+fn pick(i32 n) -> i32 => n if n > 0 else @panic("non-positive");
+fn big(bool ok) -> Big => Big{.a = 1, .b = 2, .c = 3, .d = 4} if ok else @panic("no big");
+fn ret(i32 n) -> i32 {
+    if n > 100 {
+        return @panic("too big");
+    }
+    return n;
+}
+
+fn main() -> i32 {
+    i32 a = pick(5);
+    Big b = big(true);
+    var inferred = 1 if a == 5 else @panic("inferred");
+    var other = @panic("first") if a != 5 else ret(2);
+    i64 t = take(b, 1 if a == 5 else @panic);
+    if a + b.d as i32 + inferred + other + t as i32 == 17 {
+        return pick(0);
+    }
+    return 1;
+}

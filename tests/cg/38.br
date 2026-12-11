@@ -1,0 +1,14 @@
+// tests/cg/38.br
+
+fn check(i32 n, str why) -> i32 {
+    if n > 0 {
+        return n;
+    }
+    @panic(why);
+}
+
+fn main() -> i32 {
+    i32 a = check(3, "unused");
+    str msg = "n must be positive";
+    return a + check(0, msg);
+}

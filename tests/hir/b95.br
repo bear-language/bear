@@ -1,0 +1,24 @@
+// tests/hir/b95.br
+
+// testing @panic misuse
+
+compt fn checked(i32 n) -> i32 => n if n > 0 else @panic("bad n");
+compt fn bare(i32 n) -> i32 => n if n > 0 else @panic;
+
+compt i32 FINE = checked(1);
+compt i32 BAD = checked(0); // oops
+compt i32 BAD_BARE = bare(0); // oops
+
+fn value() -> i32 {
+    i32 x = @panic; // fine, takes the declared type
+    return x;
+}
+
+fn not_a_str() {
+    @panic(5); // oops
+}
+
+fn dead() -> i32 {
+    @panic("here");
+    return 1; // oops
+}

@@ -370,9 +370,10 @@ static ast_expr_t* parse_expr_ptr_intrinsic(parser_t* p) {
 
 static ast_expr_t* parse_expr_todo(parser_t* p) {
     ast_expr_t* ex = parser_alloc_expr(p);
-    ex->type = AST_EXPR_TUDU;
+    const bool panic = parser_peek_match(p, TOK_PANIC);
+    ex->type = panic ? AST_EXPR_PANIC : AST_EXPR_TUDU;
 
-    token_t* first_tkn = parser_expect_token(p, TOK_TUDU);
+    token_t* first_tkn = parser_expect_token(p, panic ? TOK_PANIC : TOK_TUDU);
     if (!first_tkn) {
         return parser_sync_expr(p);
     }
@@ -481,6 +482,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     case TOK_TYPE_ID:
         return parse_expr_type_id(p);
     case TOK_TUDU:
+    case TOK_PANIC:
         return parse_expr_todo(p);
     case TOK_PTR_WRITE:
     case TOK_PTR_READ:

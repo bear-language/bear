@@ -143,6 +143,9 @@ void emit_null_check(CodeGen& cg, ExecId eid, llvm::Value* ptr) {
 llvm::Value* lower_operand(CodeGen& cg, ExecId eid) {
     llvm::Value* value = lower_value(cg, eid);
     if (!value && !cg.failed()) {
+        if (exec_builtin(cg, eid) == builtin_type::voidd) {
+            return cg.get_builder().getInt8(0);
+        }
         cg.report_unsupported(eid, "valueless operands");
     }
     return value;
@@ -841,7 +844,7 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
     auto& b = cg.get_builder();
     llvm::Value* value = nullptr;
     if (ret.return_value.has_value()) {
-        value = lower_value(cg, ret.return_value.as_id());
+        value = lower_operand(cg, ret.return_value.as_id());
         if (cg.failed()) {
             return nullptr;
         }
@@ -862,6 +865,39 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
     }
     continue_in_dead_block(cg);
     return nullptr;
+}
+
+llvm::Value* lower_panic(CodeGen& cg, ExecId eid, const ExecPanic& panic) {
+    auto& b = cg.get_builder();
+    const Context& ctx = cg.get_hir_context();
+    llvm::Value* len = nullptr;
+    llvm::Value* ptr = nullptr;
+    if (panic.message.has_value()) {
+        llvm::Value* msg = lower_value(cg, panic.message.as_id());
+        if (cg.failed()) {
+            return nullptr;
+        }
+        ptr = b.CreateExtractValue(msg, 0);
+        llvm::Value* raw_len = b.CreateExtractValue(msg, 1);
+        len = b.CreateTrunc(
+            b.CreateBinaryIntrinsic(llvm::Intrinsic::umin, raw_len,
+                                    llvm::ConstantInt::get(raw_len->getType(), INT32_MAX)),
+            b.getInt32Ty());
+    } else {
+        static constexpr std::string_view default_msg = "explicit panic";
+        len = b.getInt32(default_msg.size());
+        ptr = cg.str_global_for(cg.get_hir_context().symbol_id(default_msg));
+    }
+    cg.emit_panic(rt_panic::msg, {len, ptr}, ctx.exec(eid).span);
+    continue_in_dead_block(cg);
+    if (panic.result_tid.empty()) {
+        return nullptr;
+    }
+    llvm::Type* ty = lower_type(cg, panic.result_tid.as_id());
+    if (!ty || ty->isVoidTy()) {
+        return nullptr;
+    }
+    return llvm::PoisonValue::get(is_mem_type(ty) ? b.getPtrTy() : ty);
 }
 
 llvm::Value* load_place(CodeGen& cg, ExecId eid) {
@@ -1404,9 +1440,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
     };
 
     const auto vs = Ovld{
-        [&](const ExecComptConstant& t) -> llvm::Value* {
-            return t.type_builtin() == builtin_type::voidd ? nullptr : lower_compt_constant(cg, t);
-        },
+        [&](const ExecComptConstant& t) -> llvm::Value* { return lower_compt_constant(cg, t); },
         [&](const ExecVariable& t) -> llvm::Value* { return lower_variable(cg, eid, t); },
         [&](const ExecMove& t) -> llvm::Value* {
             llvm::Value* value = lower_value(cg, t.exec);
@@ -1430,6 +1464,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         [&](const ExecLoop& t) -> llvm::Value* { return lower_loop(cg, eid, t); },
         [&](const ExecJump& t) -> llvm::Value* { return lower_jump(cg, eid, t); },
         [&](const ExecReturn& t) -> llvm::Value* { return lower_return(cg, t); },
+        [&](const ExecPanic& t) -> llvm::Value* { return lower_panic(cg, eid, t); },
         [&](const ExecBuiltinAccess& t) -> llvm::Value* {
             return lower_builtin_access(cg, eid, t);
         },

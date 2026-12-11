@@ -1,0 +1,25 @@
+// tests/cg/41.br
+
+struct Holder {
+    void nothing;
+    i32 x;
+}
+
+fn v() {
+    return;
+}
+fn sink(void _a, i32 b) -> i32 => b;
+
+fn main() -> i32 {
+    var y = v();
+    void z = y;
+    mut void m = z;
+    m = v();
+    [3]void arr = [y, z, z];
+    var _ = m;
+    Holder h = Holder{.nothing = arr[1], .x = 40};
+    var t = v() if h.x == 40 else @panic;
+    *void p = ^t;
+    var _ = p;
+    return sink(v(), h.x) + @sizeof(void) as i32 + @sizeof(Holder) as i32 - 5 + sink(h.nothing, 0);
+}

@@ -289,6 +289,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_TYPE_ID:
         return solve_type_id(fid, scope, expr);
     case AST_EXPR_TUDU:
+    case AST_EXPR_PANIC:
         return solve_todo(fid, scope, expr);
         break;
     // try should all fall thru to builtin
@@ -614,6 +615,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_TYPE_ID:
         return solve_type_id(fid, scope, expr);
     case AST_EXPR_TUDU:
+    case AST_EXPR_PANIC:
         return solve_todo(fid, scope, expr);
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
@@ -1021,6 +1023,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = solve_type_id(fid, scope, expr);
         break;
     case AST_EXPR_TUDU:
+    case AST_EXPR_PANIC:
         return solve_todo(fid, scope, expr);
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
@@ -1746,6 +1749,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_CLOSURE:
         return guard_exec_type(solve_closure(fid, scope, expr));
     case AST_EXPR_TUDU:
+    case AST_EXPR_PANIC:
         return solve_todo(fid, scope, expr);
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
@@ -3275,8 +3279,18 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
                                                          .template as<ExecConst>()
                                                          .template try_as<SymbolId>()
                                                    : std::nullopt;
-    context.do_todo_diagnostic(Span{context, fid, expr->first},
-                               sid ? sid.value() : OptId<SymbolId>{});
+    const Span span{context, fid, expr->first};
+    if (expr->type == AST_EXPR_PANIC) {
+        if (sid) {
+            context.emplace_diagnostic_with_message_value(
+                span, diag_code::panicked_at_compt_colon, diag_type::error,
+                DiagnosticSymbolAfterMessage{.sid = sid.value()});
+        } else {
+            context.emplace_diagnostic(span, diag_code::panicked_at_compt, diag_type::error);
+        }
+        return {};
+    }
+    context.do_todo_diagnostic(span, sid ? sid.value() : OptId<SymbolId>{});
     // cuz todo poisons yo:
     return {};
 }

@@ -73,10 +73,10 @@
         - `@type_id` Type 
         - `@id` Expression 
         - `@scoped_id` `(` Identifier `,` Expression `)`
-        - `@todo` [`(` Expression `)`]?
-        - `@ptr_write` `(` Expression `,` Expression `)`, moves the value into the pointee without dropping the old one (runtime only)
-        - `@ptr_read` `(` Expression `)`, moves the pointee out bitwise without dropping the source (runtime only)
-
+        - `@todo` \[`(` Expression `)`]?
+        - `@ptr_write` `(` Expression `,` Expression `)`
+        - `@ptr_read` `(` Expression `)`
+        - `@panic` \[`(` Expression `)`]?
 #### Statements
 - *File*: TopLevelStatement(s)
 - Visibility: \[`pub` | `hid`]?

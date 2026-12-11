@@ -128,6 +128,7 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
             }
             return equivalent_exec_impl<E>(ctx, t.return_value.as_id(), o.return_value.as_id());
         },
+        [](const ExecPanic&) -> bool { return false; },
         [&ctx, &other](const ExecYield& t) -> bool {
             if (!other.holds<ExecYield>()) {
                 return false;
@@ -456,6 +457,7 @@ template <equivalence E> size_t hash_exec_impl(const Context& ctx, ExecId eid) {
         [](const ExecLoop&) -> size_t { return {}; },
         [](const ExecBranch&) -> size_t { return mix(5uz); },
         [](const ExecReturn&) -> size_t { return mix(7uz); },
+        [](const ExecPanic&) -> size_t { return mix(9uz); },
         [&ctx](const ExecRange& t) -> size_t {
             if (const auto canon = try_canonical_integral_range(ctx, t); canon.has_value()) {
                 return transform(transform(canon->start, canon->last),
@@ -571,6 +573,7 @@ bool possibly_equivalent_exec(const Context& ctx, ExecId eid1, ExecId eid2) {
         [](const ExecLoop&) -> bool { return false; },
         [](const ExecBranch&) -> bool { return false; },
         [](const ExecReturn&) -> bool { return false; },
+        [](const ExecPanic&) -> bool { return false; },
         [&e2, &ctx, eid2](const ExecRange t) -> bool {
             if (e2.holds<ExecConst>()) {
                 return possibly_equivalent_exec(ctx, t.start, eid2);
@@ -713,6 +716,7 @@ bool definitely_returns_yields_impl(const Context& ctx, ExecId eid) {
                    && definitely_returns_yields_impl<T>(ctx, d.else_block.as_id());
         },
         [](const ExecYield&) -> bool { return std::same_as<T, ExecYield>; },
+        [](const ExecPanic&) -> bool { return true; },
         [](const ExecJump&) -> bool { return {}; },
         [&ctx](const ExecLoop& d) -> bool {
             if constexpr (!std::same_as<T, ExecReturn>) {
@@ -785,6 +789,7 @@ template <bool count_yields> static bool definitely_diverges_impl(const Context&
         [](const ExecReturn&) -> bool { return true; },
         [](const ExecJump&) -> bool { return true; },
         [](const ExecYield&) -> bool { return count_yields; },
+        [](const ExecPanic&) -> bool { return true; },
         [&ctx](const ExecBlock& d) -> bool {
             for (const auto eidx : ctx.block(d.block_id).execs) {
                 if (definitely_diverges_impl<count_yields>(ctx, ctx.exec_id(eidx))) {
@@ -898,6 +903,7 @@ template <effect E> static bool may_have_side_effects_impl(const Context& ctx, E
             return d.yield_value.has_value()
                    && may_have_side_effects_impl<E>(ctx, d.yield_value.as_id());
         },
+        [](const ExecPanic&) -> bool { return true; },
         [&ctx](const ExecJump& d) -> bool {
             if (d.spot == jump_spot::start) {
                 return may_have_side_effects_impl<E>(ctx, d.block);

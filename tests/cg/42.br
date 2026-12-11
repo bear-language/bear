@@ -1,0 +1,28 @@
+// tests/cg/42.br
+
+import "std/sync.br";
+fn v() -> void {
+    return;
+}
+fn w() -> void {
+    return;
+}
+fn id<T>(T t) -> T => t;
+fn pass<T>(T t) -> T {
+    return t;
+}
+fn work(i32 _n) -> void {
+    return;
+}
+fn main() -> i32 {
+    v();
+    w();
+    var a = id::<void>(v());
+    void b = pass(a);
+    var c = id(b);
+    var _ = c;
+    mut std..Thread<void> t = std..spawn::<i32, void>(work, 3);
+    void r = t.join();
+    var _ = r;
+    return 42;
+}

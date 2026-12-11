@@ -451,8 +451,10 @@ DefId DefVisitor::resolve_def(DefId did) {
                   : std::nullopt;
 
         if (return_tid.has_value() && !parent_is_contract(def)) {
-            context.report_invalid_return_type(return_tid.as_id(), !func_is_runtime);
-            context.report_if_c_abi_array(did, return_tid.as_id());
+            context.report_invalid_return_type(return_tid, !func_is_runtime);
+            if (return_tid.has_value()) {
+                context.report_if_c_abi_array(did, return_tid.as_id());
+            }
         }
 
         if (parent_is_contract(def)) {
@@ -595,13 +597,15 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const IdSlice<TypeId> param_types = context.freeze_id_vec(type_vec);
 
-        const OptId<TypeId> return_tid
+        OptId<TypeId> return_tid
             = fn_decl.return_type
                   ? TypeResolver{context, *this}.resolve_type(fid, scope, fn_decl.return_type)
                   : std::nullopt;
         if (return_tid.has_value()) {
-            context.report_invalid_return_type(return_tid.as_id(), !func_is_runtime);
-            context.report_if_c_abi_array(did, return_tid.as_id());
+            context.report_invalid_return_type(return_tid, !func_is_runtime);
+            if (return_tid.has_value()) {
+                context.report_if_c_abi_array(did, return_tid.as_id());
+            }
         }
 
         const HirSize posterior_diag_count = context.diagnostic_count();

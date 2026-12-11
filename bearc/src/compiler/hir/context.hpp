@@ -683,7 +683,7 @@ class Context {
                                                   DefId struct_id);
 
     // returns true on an invalid return type
-    bool report_invalid_return_type(TypeId return_tid, bool is_compt);
+    bool report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool is_compt);
     void report_if_c_abi_array(DefId fn_did, TypeId tid);
     void report_if_compt_needs_drop(DefId did, TypeId tid);
 

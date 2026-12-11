@@ -69,6 +69,11 @@ struct ExecYield {
     OptId<ExecId> yield_value;
 };
 
+struct ExecPanic {
+    OptId<ExecId> message;
+    OptId<TypeId> result_tid;
+};
+
 /// models a named l-value
 struct ExecVariable {
     DefId def_id;
@@ -605,7 +610,7 @@ struct ExecMove {
 /// main exec variant
 using ExecValue = std::variant<
     // blocks / statements
-    ExecBlock, ExecBranch, ExecLoop, ExecReturn, ExecYield, ExecJump,
+    ExecBlock, ExecBranch, ExecLoop, ExecReturn, ExecYield, ExecJump, ExecPanic,
 
     // expressions
     ExecUnionInit, ExecVariantInit, ExecStructInit, ExecVariable, ExecComptConstant,

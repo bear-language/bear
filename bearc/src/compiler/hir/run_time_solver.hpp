@@ -320,6 +320,8 @@ class RuntimeSolver {
                                                     const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_ptr_write(FileId fid, LexicalCtx lctx,
                                                  const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> handle_panic(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
+                                             OptId<TypeId> maybe_into_tid = {});
     [[nodiscard]] OptId<ExecId> handle_ptr_read(FileId fid, LexicalCtx lctx,
                                                 const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_preunary(FileId fid, LexicalCtx lctx,

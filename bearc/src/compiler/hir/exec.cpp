@@ -1184,6 +1184,7 @@ bool Exec::can_be_compt() {
         [](const ExecBranch&) -> bool { return false; },
         [](const ExecReturn&) -> bool { return false; },
         [](const ExecYield&) -> bool { return false; },
+        [](const ExecPanic&) -> bool { return false; },
         // exprs
         [](const ExecVariable&) -> bool { return false; },
         [](const ExecAssignment&) -> bool { return false; },
@@ -2396,6 +2397,15 @@ std::string exec_to_string(Context& ctx, ExecId eid) {
                 str += exec_to_string(ctx, t.return_value.as_id());
             }
             str += ';';
+            return str;
+        },
+        [&ctx](const ExecPanic& t) -> std::string {
+            std::string str{"@panic"};
+            if (t.message.has_value()) {
+                str += '(';
+                str += exec_to_string(ctx, t.message.as_id());
+                str += ')';
+            }
             return str;
         },
         [&ctx](const ExecYield& t) -> std::string {
