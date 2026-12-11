@@ -210,14 +210,19 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
     std::string& str = val.str;
     auto vs = Ovld{
         [&](const TypeBuiltin& t) {
-            str += builtin_type_to_cstr(t.type);
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += " mut";
+                    str += "mut ";
                 }
             }
+            str += builtin_type_to_cstr(t.type);
         },
         [&](const TypeStruct& t) {
+            if constexpr (considers_mut()) {
+                if (t1.mut) {
+                    str += "mut ";
+                }
+            }
             if (t.anonymous) {
                 str += "struct(";
 
@@ -237,38 +242,33 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                     str += gen_args_to_str(context, t.gen_args_slice.as_id(), nodes_left);
                 }
             }
-            if constexpr (considers_mut()) {
-                if (t1.mut) {
-                    str += " mut";
-                }
-            }
         },
         [&](const TypeVariant& t) {
+            if constexpr (considers_mut()) {
+                if (t1.mut) {
+                    str += "mut ";
+                }
+            }
             str += context.symbol_id_to_cstr(context.def(t.def_id).name);
             if (t.generic && t.gen_args_slice.has_value()) {
                 str += gen_args_to_str(context, t.gen_args_slice.as_id(), nodes_left);
             }
-            if constexpr (considers_mut()) {
-                if (t1.mut) {
-                    str += " mut";
-                }
-            }
         },
         [&](const TypeUnion& t) {
-            str += context.symbol_id_to_cstr(context.def(t.def_id).name);
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += " mut";
+                    str += "mut ";
                 }
             }
+            str += context.symbol_id_to_cstr(context.def(t.def_id).name);
         },
         [&](const TypeDeftype& t) {
-            str += context.symbol_id_to_cstr(context.def(t.definition).name);
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += " mut";
+                    str += "mut ";
                 }
             }
+            str += context.symbol_id_to_cstr(context.def(t.definition).name);
         },
         [&](const TypeArr& t) {
             if constexpr (considers_mut()) {
@@ -325,12 +325,12 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
             }
         },
         [&](const TypeVar&) {
-            str += "var";
             if constexpr (considers_mut()) {
                 if (t1.mut) {
-                    str += " mut";
+                    str += "mut ";
                 }
             }
+            str += "var";
         },
 
     };

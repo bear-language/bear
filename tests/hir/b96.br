@@ -1,0 +1,19 @@
+// tests/hir/b96.br
+
+// testing that compt builtins check their result against the expected type
+
+struct Box<T> {
+    T t;
+}
+
+compt str S = @type_to_str(Box<i32>);
+var _0 = @static_assert(S == "Box::i32");
+compt bool SAME = @same_type(i32, i32);
+var _1 = @static_assert SAME;
+
+compt bool B = @type_to_str(i32); // oops
+var _2 = @static_assert @type_to_str(Box<i32>); // oops
+compt i32 N = @same_type(i32, i32); // oops
+compt str D = @defined(Box); // oops
+
+fn main() -> i32 => 0;

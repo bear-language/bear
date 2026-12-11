@@ -82,6 +82,8 @@
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
 
+- [ ] get rid of `&mut` special casing and just make the inner type mut only and ban `mut& i32` (parser and hir change)
+
 - [ ] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
     - [ ] will require new `satisfy Foo for Bar {}` syntax
     - [ ] `DefId` -> `DefId` contract maps will need to be use `CanonicalTypeId` keys instead 

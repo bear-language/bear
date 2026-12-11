@@ -1,0 +1,77 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/arrlist.br
+
+import "std/cstd.br";
+import "std/math.br";
+
+hid fn c_realloc(*mut void p, usize size) -> *mut void => realloc(p, size);
+
+mod std {
+
+struct ArrList<T> has Default + Destruct {
+    hid *mut T elems;
+    hid usize sz;
+    hid usize cap;
+    
+    compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
+
+    fn new() -> Self => {
+        .elems = null,
+        .sz = 0,
+        .cap = DEFAULT_STARTING_CAP,
+    }
+
+    hid mt mut try_init(usize sz) {
+        if (self.elems == null) {
+            self.elems = malloc(sz * @sizeof(T)) as *mut T;
+            if (self.elems == null) {
+                @panic("std..ArrList: out of memory");
+            }
+        }
+    }
+
+    mt mut realloc(usize cap) {
+        if (cap <= self.cap && self.elems != null) {
+            return;
+        }
+
+        *mut void grown = c_realloc(self.elems as *mut void, cap * @sizeof(T));
+        if (grown == null) {
+            @panic("std..ArrList: out of memory");
+        }
+
+        self.elems = grown as *mut T;
+        self.cap = cap;
+    }
+
+    fn default() -> Self => new()
+
+    mt size() -> usize => self.sz
+
+    mt capacity() -> usize => self.cap
+
+    mt mut push(T elem) {
+        self.try_init(self.cap);
+        if (self.sz == self.cap) {
+            self.realloc(self.cap * 2);
+        }
+        @ptr_write(self.elems + self.sz, elem);
+        self.sz++;
+    }
+
+    mt mut destruct() {
+        for (mut usize i = 0; i < self.sz; i++) {
+            drop(@ptr_read(self.elems + i));
+        }
+        free(self.elems as *mut void);
+    }
+}
+
+}

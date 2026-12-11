@@ -527,15 +527,15 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_COMPT:
         return solve_expr(fid, scope, expr->expr.compt_expr.inner, into_tid);
     case AST_EXPR_SAME_TYPE:
-        return handle_same_type(fid, scope, expr);
+        return guard_type_mismatch(handle_same_type(fid, scope, expr));
     case AST_EXPR_INFERABLE_AS:
-        return handle_inferable_as(fid, scope, expr);
+        return guard_type_mismatch(handle_inferable_as(fid, scope, expr));
     case AST_EXPR_TYPE_TO_STR:
-        return handle_type_to_str(fid, scope, expr);
+        return guard_type_mismatch(handle_type_to_str(fid, scope, expr));
     case AST_EXPR_STATIC_ASSERT:
-        return handle_static_assert(fid, scope, expr);
+        return guard_type_mismatch(handle_static_assert(fid, scope, expr));
     case AST_EXPR_DEFINED:
-        return handle_defined(fid, scope, expr);
+        return guard_type_mismatch(handle_defined(fid, scope, expr));
     case AST_EXPR_FN_CALL: {
         OptId<ExecId> maybe_eid = solve_fn_call(fid, scope, expr, {}, into_tid);
         return guard_type_mismatch(maybe_eid);
@@ -545,7 +545,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
         return guard_type_mismatch(maybe_eid);
     }
     case AST_EXPR_HAS_CONTRACT:
-        return handle_has_contract(fid, scope, expr);
+        return guard_type_mismatch(handle_has_contract(fid, scope, expr));
     case AST_EXPR_STRUCT_INIT:
         if (into_builtin.has_value()) {
             context.emplace_diagnostic_with_message_value(

@@ -1,0 +1,14 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+mod std {
+
+fn max<T>(T a, T b) -> T => a if a > b else b
+fn min<T>(T a, T b) -> T => b if a > b else a
+
+}

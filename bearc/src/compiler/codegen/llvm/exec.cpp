@@ -14,6 +14,7 @@
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/exec.hpp"
 #include "compiler/hir/exec_ops.hpp"
+#include "compiler/hir/generic.hpp"
 #include "compiler/hir/type.hpp"
 #include "compiler/hir/variant_helpers.hpp"
 #include "llvm/ADT/SmallVector.h"
@@ -24,6 +25,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -935,6 +937,37 @@ llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut) {
     return materialize(cg, value, mem_ty ? mem_ty : value->getType());
 }
 
+std::string mangled_name(CodeGen& cg, DefId did) {
+    Context& ctx = cg.get_hir_context();
+    llvm::SmallVector<DefId, 8> chain{};
+    for (OptId<DefId> curr = did; curr.has_value(); curr = ctx.def(curr.as_id()).parent) {
+        chain.push_back(curr.as_id());
+    }
+    std::string name{};
+    OptId<GenericArgIdSliceId> parent_gen_args{};
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        const Def& def = ctx.def(*it);
+        if (!name.empty()) {
+            name += "..";
+        }
+        name += ctx.symbol(def.name);
+        OptId<GenericArgIdSliceId> gen_args{};
+        if (def.holds<DefFunction>()) {
+            gen_args = def.as<DefFunction>().maybe_generic_args;
+        } else if (def.holds<DefStruct>()) {
+            gen_args = def.as<DefStruct>().maybe_generic_args;
+        } else if (def.holds<DefVariant>()) {
+            gen_args = def.as<DefVariant>().maybe_generic_args;
+        }
+        if (gen_args.has_value() && gen_args != parent_gen_args) {
+            HirSize nodes_left = std::numeric_limits<HirSize>::max();
+            name += gen_args_to_str(ctx, gen_args.as_id(), nodes_left);
+        }
+        parent_gen_args = gen_args;
+    }
+    return name;
+}
+
 llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     Context& ctx = cg.get_hir_context();
     auto& b = cg.get_builder();
@@ -967,7 +1000,10 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     }
     const bool args_main = is_entry_main && fn_def.params.len();
     const bool external = (is_entry_main && !args_main) || def.pub || fn_def.body.empty();
-    const llvm::StringRef name = args_main ? "bear.main" : cg.symbol_ref(def.name);
+    const std::string name = args_main ? std::string{"bear.main"}
+                             : (is_entry_main || def.abi == abi_lang::c)
+                                 ? std::string{cg.symbol_ref(def.name)}
+                                 : mangled_name(cg, did);
     llvm::Function* fn = cg.get_llvm_mod().getFunction(name);
     if (!fn || !fn_def.body.empty() || !fn->isDeclaration() || fn->getFunctionType() != fn_ty) {
         fn = llvm::Function::Create(

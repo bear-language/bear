@@ -1,0 +1,9 @@
+// tests/hir/arrlist.br
+
+import "std/arrlist.br";
+
+fn test_arrlist() {
+    use std..ArrList;
+
+    ArrList<i32> _;
+}
