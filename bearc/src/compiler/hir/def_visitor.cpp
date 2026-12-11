@@ -43,8 +43,10 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
     }
     def_stack.push_back(def);
     const OptId<DefId> resolving_generic = context.enter_resolving(def);
+    const Context::InstanceResolution instance = context.enter_instance_diags(def);
     context.set_resol_state_of(def, Def::resol_state::in_progress);
     auto d = resolve_def(def);
+    context.exit_instance_diags(instance);
     context.exit_resolving(resolving_generic);
     context.set_resol_state_of(def, Def::resol_state::resolved);
     def_stack.pop_back();
@@ -293,7 +295,6 @@ DefId DefVisitor::resolve_def(DefId did) {
     }
     case AST_STMT_STRUCT_DEF: {
         auto strct = stmt->stmt.struct_decl;
-        HirSize prior_diag_count = context.diagnostic_count();
         // delay resolution/instantiation until specialization
         if (context.def(did).generic) {
             const auto maybe_generic_params = resolve_generic_params(
@@ -366,13 +367,6 @@ DefId DefVisitor::resolve_def(DefId did) {
         });
 
         try_satisfy_contracts(did, contracts);
-
-        HirSize posterior_diag_count = context.diagnostic_count();
-        if (posterior_diag_count > prior_diag_count && maybe_generic_args.has_value()) {
-            context.force_link_diagnostic(context.emplace_diagnostic(
-                context.span_for_gen_args(maybe_generic_args.as_id()),
-                diag_code::in_generic_instantiated_here, diag_type::note));
-        }
 
         break;
     }
@@ -485,7 +479,6 @@ DefId DefVisitor::resolve_def(DefId did) {
     case AST_STMT_FN_DECL: {
         const ast_stmt_fn_decl fn_decl = *stmt->stmt.fn_decl;
         const auto fid = context.def(did).span.file_id;
-        const HirSize prior_diag_count = context.diagnostic_count();
         const Def& def = context.def(did);
 
         if (fn_decl.variadic) {
@@ -609,15 +602,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             }
         }
 
-        const HirSize posterior_diag_count = context.diagnostic_count();
-
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
-
-        if (posterior_diag_count > prior_diag_count && maybe_generic_args.has_value()) {
-            context.force_link_diagnostic(context.emplace_diagnostic(
-                context.span_for_gen_args(maybe_generic_args.as_id()),
-                diag_code::in_generic_instantiated_here, diag_type::note));
-        }
 
         context.def(did).set_value(DefFunction{.params = params,
                                                .param_types = param_types,
@@ -636,7 +621,6 @@ DefId DefVisitor::resolve_def(DefId did) {
         break;
     }
     case AST_STMT_CONTRACT_DEF: {
-        HirSize prior_diag_count = context.diagnostic_count();
         // delay resolution/instantiation until specialization
         if (context.def(did).generic) {
             const auto maybe_generic_params = resolve_generic_params(
@@ -664,12 +648,6 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .scope = contract_scope,
                                                .original = {},
                                                .maybe_generic_args = maybe_generic_args});
-        HirSize posterior_diag_count = context.diagnostic_count();
-        if (posterior_diag_count > prior_diag_count && maybe_generic_args.has_value()) {
-            context.force_link_diagnostic(context.emplace_diagnostic(
-                context.span_for_gen_args(maybe_generic_args.as_id()),
-                diag_code::in_generic_instantiated_here, diag_type::note));
-        }
         break;
     }
     case AST_STMT_UNION_DEF: {
@@ -702,8 +680,6 @@ DefId DefVisitor::resolve_def(DefId did) {
     }
     case AST_STMT_VARIANT_DEF: {
 
-        HirSize prior_diag_count = context.diagnostic_count();
-
         if (context.def(did).generic) {
             const auto maybe_generic_params = resolve_generic_params(
                 context.def(did).span.file_id, context.containing_scope(did),
@@ -721,8 +697,6 @@ DefId DefVisitor::resolve_def(DefId did) {
             visit_as_dependent(context.def_id(didx));
         }
 
-        const HirSize posterior_diag_count = context.diagnostic_count();
-
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
 
         const auto variants_scope = context.scope_for_def(did);
@@ -737,12 +711,6 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                  .generic = maybe_generic_args.has_value()},
                                      Span::generated(), false),
                 did, Span{context, context.def(did).span.file_id, stmt->stmt.variant_decl.name});
-        }
-
-        if (posterior_diag_count > prior_diag_count && maybe_generic_args.has_value()) {
-            context.force_link_diagnostic(context.emplace_diagnostic(
-                context.span_for_gen_args(maybe_generic_args.as_id()),
-                diag_code::in_generic_instantiated_here, diag_type::note));
         }
 
         context.def(did).set_value(DefVariant{
@@ -931,13 +899,11 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
 void DefVisitor::resolve_fn_body(FileId fid, DefId func_did) {
     const ast_stmt_t* fn_stmt = context.def_ast_node(func_did);
     assert(fn_stmt->type == AST_STMT_FN_DECL);
-    resolving_fns.push_back(func_did);
     if (fn_stmt->stmt.fn_decl->only_expr) {
         resolve_fn_body_expr(fid, func_did);
     } else {
         resolve_fn_body_block(fid, func_did);
     }
-    resolving_fns.pop_back();
 }
 
 void DefVisitor::insert_param(DefId func_did, ScopeId func_scope, DefId param_did) {
@@ -1030,7 +996,8 @@ void DefVisitor::resolve_fn_body_block(FileId fid, DefId func_did) {
     solved_func.locals = context.freeze_id_vec(solver.get_locals());
 }
 
-OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did) {
+OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
+                                                      Span request_span) {
     if (!context.def(generic_fn_did).holds<DefGenericFunction>()
         || !context.def(ct_func_did).holds<DefFunctionPrototype>()) {
         return {};
@@ -1049,7 +1016,8 @@ OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefI
     if (maybe_gen_args.empty()) {
         return {};
     }
-    return context.try_generic_instantiation(*this, generic_fn_did, maybe_gen_args.as_id());
+    return context.try_generic_instantiation(*this, generic_fn_did, maybe_gen_args.as_id(),
+                                             request_span);
 }
 
 bool DefVisitor::try_satisfy_contract(DefId struct_did, DefId contract_did) {
@@ -1060,6 +1028,15 @@ bool DefVisitor::try_satisfy_contract(DefId struct_did, DefId contract_did) {
     const Def contract_def = context.def(contract_did);
     assert(contract_def.holds<DefContract>());
     DefContract contract = contract_def.as<DefContract>();
+    Span contract_request_span = context.name_span_for_def(struct_did);
+    if (const ast_stmt_t* struct_node = context.def_ast_node(struct_did);
+        struct_node && contract.maybe_generic_args.has_value()) {
+        const Span clause_span = context.span_for_gen_args(contract.maybe_generic_args.as_id());
+        if (clause_span.contained_in(
+                Span{context, struct_def.span.file_id, struct_node->first, struct_node->last})) {
+            contract_request_span = clause_span;
+        }
+    }
 
     ScopeId struct_scope = strukt.scope;
 
@@ -1111,7 +1088,8 @@ bool DefVisitor::try_satisfy_contract(DefId struct_did, DefId contract_did) {
         auto matched_fn_did
             = visit_and_resolve_if_needed(maybe_matching_named_func_in_struct.as_id());
 
-        if (const auto maybe_instance = try_instance_for_contract_fn(matched_fn_did, ct_func_did)) {
+        if (const auto maybe_instance
+            = try_instance_for_contract_fn(matched_fn_did, ct_func_did, contract_request_span)) {
             matched_fn_did = maybe_instance.as_id();
         }
 

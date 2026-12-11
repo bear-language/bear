@@ -31,7 +31,6 @@ class DefVisitor {
     // for tracking the stack of defs to report circular defs
     llvm::SmallVector<DefId, DEF_STACK_SIZE> def_stack;
     bool began_resolution;
-    llvm::SmallVector<DefId> resolving_fns{};
 
     DefId resolve_def(DefId did);
     void report_cycle(DefId culprit,
@@ -45,8 +44,8 @@ class DefVisitor {
     [[nodiscard]] IdSlice<DefId>
     supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId did,
                                         ast_slice_of_exprs_t contracts);
-    [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did,
-                                                            DefId ct_func_did);
+    [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
+                                                            Span request_span);
     /// try to satisfy a contract for a struct upon construction
     bool try_satisfy_contract(DefId struct_did, DefId contract_did);
 
@@ -66,7 +65,6 @@ class DefVisitor {
   public:
     [[nodiscard]] DefVisitor(Context& context) : context{context}, began_resolution{false} {}
     [[nodiscard]] Context& get_context() { return context; }
-    [[nodiscard]] llvm::ArrayRef<DefId> resolving_fn_dids() const { return resolving_fns; }
     DefId visit_and_resolve_if_needed(DefId def);
     void resolve_top_level_definitions();
     /// visit a DefId where the def being visited is depended on by the visitor

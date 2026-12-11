@@ -735,8 +735,8 @@ template <IsExprSolver Solver>
     }
 
     if (maybe_instance.empty()) {
-        maybe_instance
-            = context.try_generic_instantiation(def_visitor, generic_did, maybe_gen_args.as_id());
+        maybe_instance = context.try_generic_instantiation(
+            def_visitor, generic_did, maybe_gen_args.as_id(), Span{context, fid, expr});
     }
     if (maybe_instance.empty()) {
         return {};
@@ -1074,51 +1074,6 @@ template <IsExprSolver Solver>
                                 span, should_be_compt || all_compt);
 }
 
-[[nodiscard]] inline std::optional<Span> instantiation_span_for(Context& context, DefId fn_did) {
-    const auto maybe_gen_args = context.search_for_gen_args_for_def(fn_did);
-    if (maybe_gen_args.empty()) {
-        return std::nullopt;
-    }
-    std::optional<Span> maybe_decl_span{};
-    if (const ast_stmt_t* node = context.def_ast_node(fn_did)) {
-        maybe_decl_span = Span{context, context.def(fn_did).span.file_id, node->first, node->last};
-    }
-    std::optional<Span> maybe_span{};
-    const auto gen_args = context.gen_arg_id_slice(maybe_gen_args.as_id());
-    for (auto idx = gen_args.begin(); idx != gen_args.end(); ++idx) {
-        const Span arg_span = context.gen_arg(context.gen_arg_id(idx))
-                                  .visit(Ovld{
-                                      [&](ExecId eid) { return context.exec(eid).span; },
-                                      [&](TypeId tid) { return context.type(tid).span; },
-                                  });
-        if (arg_span.is_generated()
-            || (maybe_decl_span.has_value() && arg_span.contained_in(maybe_decl_span.value()))) {
-            continue;
-        }
-        if (!maybe_span.has_value()) {
-            maybe_span = arg_span;
-        } else if (arg_span.file_id == maybe_span->file_id && arg_span.start >= maybe_span->start) {
-            maybe_span = Span::combine(maybe_span.value(), arg_span);
-        }
-    }
-    return maybe_span;
-}
-
-inline void link_generic_instantiation_note(Context& context, DefVisitor& def_visitor,
-                                            DiagnosticId diag) {
-    const llvm::ArrayRef<DefId> fns = def_visitor.resolving_fn_dids();
-    DiagnosticId prev = diag;
-    for (auto it = fns.rbegin(); it != fns.rend(); ++it) {
-        if (const auto maybe_span = instantiation_span_for(context, *it)) {
-            const DiagnosticId note = context.emplace_diagnostic(
-                maybe_span.value(), diag_code::in_generic_instantiation_requested_here,
-                diag_type::note);
-            context.link_diagnostic(prev, note);
-            prev = note;
-        }
-    }
-}
-
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_static_assert_impl(Solver& solver, FileId fid, ScopeId scope,
                                                      const ast_expr_t* sass_expr,
@@ -1147,14 +1102,14 @@ template <IsExprSolver Solver>
         fid, scope, expr, solver.get_context().type_for_builtin(builtin_type::boolean));
 }
 
-inline void finish_diag_intrinsic(Context& context, DefVisitor& def_visitor,
-                                  OptId<DiagnosticId> emitted, OptId<DiagnosticId> inner_diag,
-                                  OptId<DiagnosticId>* nested_out) {
-    const OptId<DiagnosticId> outermost = emitted.has_value() ? emitted : inner_diag;
+inline void finish_diag_intrinsic(Context& context, OptId<DiagnosticId> emitted,
+                                  OptId<DiagnosticId> inner_diag, OptId<DiagnosticId>* nested_out) {
+    if (emitted.has_value() && inner_diag.has_value()
+        && context.diagnostic(emitted.as_id()).prev.empty()) {
+        context.suppress_instantiation_notes(inner_diag.as_id());
+    }
     if (nested_out) {
-        *nested_out = outermost;
-    } else if (outermost.has_value()) {
-        link_generic_instantiation_note(context, def_visitor, outermost.as_id());
+        *nested_out = emitted.has_value() ? emitted : inner_diag;
     }
 }
 
@@ -1206,7 +1161,7 @@ template <IsExprSolver Solver>
                         DiagnosticSubCode{.sub_code = diag_code::condition_is_false});
         emitted = d;
     }
-    finish_diag_intrinsic(context, solver.get_def_visitor(), emitted, inner_diag, nested_out);
+    finish_diag_intrinsic(context, emitted, inner_diag, nested_out);
 
     return context.emplace_exec(ExecConst{bool_val}, Span{context, fid, sass_expr}, true);
 }
@@ -1292,7 +1247,7 @@ template <IsExprSolver Solver>
         }
         emitted = d;
     }
-    finish_diag_intrinsic(context, solver.get_def_visitor(), emitted, inner_diag, nested_out);
+    finish_diag_intrinsic(context, emitted, inner_diag, nested_out);
 
     return context.emplace_compt_exec(ExecConst{bool_val}, Span{context, fid, expr});
 }
@@ -2162,7 +2117,7 @@ template <IsExprSolver Solver>
         }
 
         const OptId<DefId> maybe_gen_instant = context.try_generic_instantiation(
-            solver.get_def_visitor(), func_did, maybe_gen_args.as_id());
+            solver.get_def_visitor(), func_did, maybe_gen_args.as_id(), Span{context, fid, expr});
         if (maybe_gen_instant.empty()) {
             return {};
         }

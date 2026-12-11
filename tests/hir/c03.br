@@ -1,0 +1,26 @@
+// tests/hir/c03.br
+
+// testing "in generic instantiation requested here" chains
+
+fn inner<T>(T v) -> i32 {
+    return v.missing(); // error, noted back through `middle` to `main`
+}
+fn middle<T>(T v) -> i32 => inner(v)
+fn warns<T>(T v) -> i32 {
+    i32 unused_local = 3; // warning, noted at `warns(1)`
+    var _ = v;
+    return 0;
+}
+fn nested<T>(T v) {
+    var _ = @note(@err(true, "inner"), "outer"); // one chain, after "outer"
+    var _ = @static_assert(!@err(true, "sa inner"), "sa outer"); // a chain on each
+    var _ = v;
+}
+fn plain(i32 unused_param) -> i32 => 0; // warning, never noted
+
+fn main() -> i32 {
+    var _ = nested(1);
+    var _ = warns(1);
+    var _ = plain(0);
+    return middle(5);
+}

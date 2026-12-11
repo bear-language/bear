@@ -182,7 +182,8 @@ Context::Context(const bearc_args_t& args, instances instances,
       def_to_deduction_guides{def_to_deduction_guides_arena, DEFAULT_TYPE_CAP / 4},
       symbol_to_leven_search{id_map_arena, MAX_LEVEN_SEARCHES},
       generic_def_to_resolving_cnt{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
-      instance_to_generic_def{id_map_arena, DEFAULT_DEF_SLICE_COUNT}, diagnostics{DEFAULT_DIAG_NUM},
+      instance_to_generic_def{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
+      instance_to_request{id_map_arena, DEFAULT_DEF_SLICE_COUNT}, diagnostics{DEFAULT_DIAG_NUM},
       diagnostics_used{DEFAULT_DIAG_NUM}, args{args},
       only_one_context_instance((instances == instances::one) && one_instance_status),
       register_spans{do_register_spans}, compact_diagnostics(args.flags[CLI_FLAG_COMPACT_DIAGS]),
@@ -301,7 +302,9 @@ Context::Context(const bearc_args_t& args, instances instances,
     }
 
     if (warn_unused) {
+        const llvm::SmallVector<OptId<DefId>> instance_for_def = instances_by_def();
         for (auto did = defs.begin_id(); did != defs.end_id(); ++did) {
+            const auto diag_begin = static_cast<HirSize>(diagnostics.size());
             bool warned_unused = false;
             if (mention_state_of(did) == Def::mention_state::unused) {
                 warned_unused = try_warn_unused(did);
@@ -310,11 +313,135 @@ Context::Context(const bearc_args_t& args, instances instances,
                 // don't also warn mut here since being unused is worse, making this kinda redundant
                 try_warn_unnecessarily_declared_mut(did);
             }
+            if (diag_begin < static_cast<HirSize>(diagnostics.size())) {
+                OptId<DefId> instance = requested_instance_of(did);
+                if (instance.empty() && did.raw() < instance_for_def.size()) {
+                    instance = instance_for_def[did.raw()];
+                }
+                record_instance_diags(instance, diag_begin);
+            }
         }
     }
 
     // fairly important
     ensure_has_main_if_exe_build();
+
+    attach_instantiation_notes();
+}
+
+OptId<DefId> Context::requested_instance_of(DefId did) const {
+    if (instance_requests.empty()) {
+        return {};
+    }
+    for (OptId<DefId> curr = did; curr.has_value(); curr = def(curr.as_id()).parent) {
+        if (instance_to_request.contains(curr.as_id())) {
+            return curr;
+        }
+    }
+    return {};
+}
+
+Context::InstanceResolution Context::enter_instance_diags(DefId did) {
+    const OptId<DefId> instance = requested_instance_of(did);
+    active_instances.push_back(instance);
+    return InstanceResolution{.instance = instance,
+                              .diag_begin = static_cast<HirSize>(diagnostics.size()),
+                              .def_begin = end_def_id().raw()};
+}
+
+void Context::exit_instance_diags(InstanceResolution res) {
+    active_instances.pop_back();
+    if (instance_requests.empty()) {
+        return;
+    }
+    record_instance_diags(res.instance, res.diag_begin);
+    const HirId def_end = end_def_id().raw();
+    if (def_end > res.def_begin) {
+        instance_def_ranges.push_back(
+            InstanceDefRange{.instance = res.instance, .begin = res.def_begin, .end = def_end});
+    }
+}
+
+void Context::record_instance_diags(OptId<DefId> instance, HirSize diag_begin) {
+    const auto diag_end = static_cast<HirSize>(diagnostics.size());
+    if (diag_end > diag_begin) {
+        instance_diag_ranges.push_back(
+            InstanceDiagRange{.instance = instance, .begin = diag_begin, .end = diag_end});
+    }
+}
+
+llvm::SmallVector<OptId<DefId>> Context::instances_by_def() const {
+    const HirId def_cnt = instance_def_ranges.empty() ? 0 : end_def_id().raw();
+    llvm::SmallVector<OptId<DefId>> by_def(def_cnt);
+    llvm::SmallVector<bool> assigned(def_cnt, false);
+    for (const InstanceDefRange& range : instance_def_ranges) {
+        for (HirId i = range.begin; i < range.end; ++i) {
+            if (!assigned[i]) {
+                assigned[i] = true;
+                by_def[i] = range.instance;
+            }
+        }
+    }
+    return by_def;
+}
+
+const Context::InstanceRequest* Context::instance_request(DefId instance) const {
+    const OptId<CountId> idx = instance_to_request.at(instance);
+    if (idx.empty()) {
+        return nullptr;
+    }
+    return &instance_requests[idx.as_id().raw() - 1];
+}
+
+void Context::suppress_instantiation_notes(DiagnosticId diag) {
+    diags_without_instantiation_notes.push_back(diag);
+}
+
+void Context::attach_instantiation_notes() {
+    if (instance_diag_ranges.empty()) {
+        return;
+    }
+    const auto diag_cnt = static_cast<HirSize>(diagnostics.size());
+    llvm::SmallVector<OptId<DefId>> instance_for_diag(diag_cnt);
+    llvm::SmallVector<bool> assigned(diag_cnt, false);
+    for (const InstanceDiagRange& range : instance_diag_ranges) {
+        for (HirSize i = range.begin; i < range.end; ++i) {
+            if (!assigned[i]) {
+                assigned[i] = true;
+                instance_for_diag[i] = range.instance;
+            }
+        }
+    }
+    for (const DiagnosticId diag : diags_without_instantiation_notes) {
+        instance_for_diag[diag.raw() - 1] = OptId<DefId>{};
+    }
+    for (HirSize i = 0; i < diag_cnt; ++i) {
+        if (instance_for_diag[i].empty()) {
+            continue;
+        }
+        const DiagnosticId root{static_cast<HirId>(i + 1)};
+        const Diagnostic& d = diagnostic(root);
+        if (d.prev.has_value()) {
+            continue;
+        }
+        DiagnosticId tail = root;
+        while (diagnostic(tail).next.has_value()) {
+            tail = diagnostic(tail).next.as_id();
+        }
+        for (const InstanceRequest* req = instance_request(instance_for_diag[i].as_id()); req;
+             req
+             = req->requester.has_value() ? instance_request(req->requester.as_id()) : nullptr) {
+            if (!req->span.has_value() || req->span->contained_in(diagnostic(tail).span)
+                || diagnostic(tail).span.contained_in(req->span.value())) {
+                continue;
+            }
+            const DiagnosticId note = emplace_diagnostic(
+                req->span.value(), diag_code::in_generic_instantiation_requested_here,
+                diag_type::note);
+            link_diagnostic(tail, note);
+            tail = note;
+        }
+    }
 }
 
 void Context::report_generic_inst_limit(Span span) {
@@ -1240,7 +1367,8 @@ OptId<FileId> Context::try_file_from_import_statement(FileId importer_id,
 
 [[nodiscard]] OptId<DefId>
 Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
-                                        GenericArgIdSliceId gen_args_id) {
+                                        GenericArgIdSliceId gen_args_id,
+                                        std::optional<Span> request_span) {
     def_visitor.visit_as_transparent(did);
 
     const OptId<DefId> maybe_instance_did
@@ -1257,6 +1385,12 @@ Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
     // record the instance's generic args
     register_gen_args_for_def(maybe_instance_did.as_id(), gen_args_id);
     instance_to_generic_def.insert(maybe_instance_did.as_id(), outermost_generic_def(did));
+    instance_requests.push_back(InstanceRequest{
+        .span
+        = request_span.has_value() ? request_span : request_span_from_gen_args(did, gen_args_id),
+        .requester = active_instances.empty() ? OptId<DefId>{} : active_instances.back()});
+    instance_to_request.insert(maybe_instance_did.as_id(),
+                               CountId{static_cast<HirId>(instance_requests.size())});
     // set up for resolving the instantiated def
     def(maybe_instance_did.as_id()).generic = false; // "concretifies" the instatiation
     // make sure generic args are locable
@@ -4359,7 +4493,8 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
 
 [[nodiscard]] OptId<DefId> Context::try_generic_instantiation(DefVisitor& def_visitor,
                                                               DefId orig_def_id,
-                                                              GenericArgIdSliceId generic_args_id) {
+                                                              GenericArgIdSliceId generic_args_id,
+                                                              std::optional<Span> request_span) {
     if (!validate_gen_args_for_def(def_visitor, orig_def_id, generic_args_id)) {
         return {};
     }
@@ -4397,8 +4532,8 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
             report_generic_inst_limit(span.is_generated() ? name_span_for_def(orig_def_id) : span);
             return {};
         }
-        const auto new_instance
-            = make_new_generic_instantiation(def_visitor, orig_def_id, generic_args_id);
+        const auto new_instance = make_new_generic_instantiation(def_visitor, orig_def_id,
+                                                                 generic_args_id, request_span);
 
         if (new_instance.empty()) {
             return {};
@@ -4511,6 +4646,33 @@ Context::compt_args_map(CanonicalComptArgsIdMapId map_id) {
 [[nodiscard]] CanonicalComptArgsIdMapId Context::make_compt_args_map() {
     return canonical_compt_args_id_to_exec_id_map.emplace_and_get_id(compt_args_arena,
                                                                      64); // decently sized
+}
+
+std::optional<Span> Context::request_span_from_gen_args(DefId generic_did,
+                                                        GenericArgIdSliceId gen_args_id) {
+    std::optional<Span> maybe_decl_span{};
+    if (const ast_stmt_t* node = def_ast_node(generic_did)) {
+        maybe_decl_span = Span{*this, def(generic_did).span.file_id, node->first, node->last};
+    }
+    std::optional<Span> maybe_span{};
+    const auto gen_args = gen_arg_id_slice(gen_args_id);
+    for (auto idx = gen_args.begin(); idx != gen_args.end(); ++idx) {
+        const Span arg_span = gen_arg(gen_arg_id(idx))
+                                  .visit(Ovld{
+                                      [&](ExecId eid) { return exec(eid).span; },
+                                      [&](TypeId tid) { return type(tid).span; },
+                                  });
+        if (arg_span.is_generated()
+            || (maybe_decl_span.has_value() && arg_span.contained_in(maybe_decl_span.value()))) {
+            continue;
+        }
+        if (!maybe_span.has_value()) {
+            maybe_span = arg_span;
+        } else if (arg_span.file_id == maybe_span->file_id && arg_span.start >= maybe_span->start) {
+            maybe_span = Span::combine(maybe_span.value(), arg_span);
+        }
+    }
+    return maybe_span;
 }
 
 Span Context::span_for_gen_args(GenericArgIdSliceId gen_arg_slice) const {

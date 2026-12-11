@@ -893,12 +893,26 @@ class Context {
     [[nodiscard]] CanonicalGenericArgsId canonical_gen_args(GenericArgIdSliceId slice_id);
 
     [[nodiscard]] OptId<DefId> try_generic_instantiation(DefVisitor& def_visitor, DefId orig_def_id,
-                                                         GenericArgIdSliceId generic_args_id);
+                                                         GenericArgIdSliceId generic_args_id,
+                                                         std::optional<Span> request_span
+                                                         = std::nullopt);
 
     [[nodiscard]] Span span_for_gen_args(GenericArgIdSliceId gen_arg_slice) const;
 
     [[nodiscard]] OptId<DefId> enter_resolving(DefId did);
     void exit_resolving(OptId<DefId> generic_did);
+    struct InstanceResolution {
+        OptId<DefId> instance;
+        HirSize diag_begin;
+        HirId def_begin;
+    };
+    [[nodiscard]] OptId<DefId> requested_instance_of(DefId did) const;
+    [[nodiscard]] InstanceResolution enter_instance_diags(DefId did);
+    void exit_instance_diags(InstanceResolution res);
+    void record_instance_diags(OptId<DefId> instance, HirSize diag_begin);
+    [[nodiscard]] llvm::SmallVector<OptId<DefId>> instances_by_def() const;
+    void attach_instantiation_notes();
+    void suppress_instantiation_notes(DiagnosticId diag);
 
     /// adds a function to the vector acting as a list of all functions
     void record_function_def(DefId def_id);
@@ -1286,6 +1300,26 @@ class Context {
     IdHashMap<SymbolId, LevenSearch::id_type> symbol_to_leven_search;
     IdHashMap<DefId, CountId> generic_def_to_resolving_cnt;
     IdHashMap<DefId, DefId> instance_to_generic_def;
+    struct InstanceRequest {
+        std::optional<Span> span;
+        OptId<DefId> requester;
+    };
+    struct InstanceDiagRange {
+        OptId<DefId> instance;
+        HirSize begin;
+        HirSize end;
+    };
+    struct InstanceDefRange {
+        OptId<DefId> instance;
+        HirId begin;
+        HirId end;
+    };
+    llvm::SmallVector<InstanceRequest> instance_requests;
+    IdHashMap<DefId, CountId> instance_to_request;
+    llvm::SmallVector<OptId<DefId>> active_instances;
+    llvm::SmallVector<InstanceDiagRange> instance_diag_ranges;
+    llvm::SmallVector<InstanceDefRange> instance_def_ranges;
+    llvm::SmallVector<DiagnosticId> diags_without_instantiation_notes;
     llvm::SmallVector<LevenSearch, MAX_LEVEN_SEARCHES> leven_search_cache;
 
     // generic tracking
@@ -1353,7 +1387,11 @@ class Context {
     void report_generic_inst_limit(Span span);
     [[nodiscard]] DefId outermost_generic_def(DefId generic_did) const;
     [[nodiscard]] OptId<DefId> make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
-                                                              GenericArgIdSliceId gen_args_id);
+                                                              GenericArgIdSliceId gen_args_id,
+                                                              std::optional<Span> request_span);
+    [[nodiscard]] std::optional<Span> request_span_from_gen_args(DefId generic_did,
+                                                                 GenericArgIdSliceId gen_args_id);
+    [[nodiscard]] const InstanceRequest* instance_request(DefId instance) const;
 
     // assumes generic args have already been validated
     void insert_gen_args_into_scope(DefId orginal_generic_did, DefId instance_did, ScopeId scope,
