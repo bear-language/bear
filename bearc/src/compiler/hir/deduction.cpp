@@ -17,55 +17,73 @@
 
 namespace hir {
 
-[[nodiscard]] OptId<TypeId> deduction_step_helper(Context& context, TypeId tid,
-                                                  DeductionStep step) {
-    if (step.next.empty()) {
-        TypeId curr = tid;
-        while (step.depth) {
-            const auto& ty = context.type(curr);
-            if (ty.try_inner().empty()) {
-                // we're at the canonical base
-                break;
-            }
-            curr = ty.try_inner().as_id();
-            --step.depth;
+[[nodiscard]] OptId<GenericArgId> deduction_step_helper(Context& context, TypeId tid,
+                                                        DeductionStep step) {
+    TypeId curr = tid;
+    while (step.depth) {
+        const auto& ty = context.type(curr);
+        if (ty.try_inner().empty()) {
+            // we're at the canonical base
+            break;
         }
-        return curr;
+        curr = ty.try_inner().as_id();
+        --step.depth;
     }
-
     if (step.next.empty()) {
-        return {};
+        if (step.sub_idx != DeductionStep::ARRAY_LEN) {
+            return context.emplace_generic_arg(curr);
+        }
+        const Type& arr_ty = context.type(curr);
+        if (step.depth || !arr_ty.holds<TypeArr>()) {
+            return {};
+        }
+        const std::optional<ExecConst> maybe_len
+            = ExecConst{ConstantValue{static_cast<uint64_t>(arr_ty.as<TypeArr>().canonical_size)}}
+                  .try_down_convert_to(context.builtin_usize_type());
+        if (!maybe_len.has_value()) {
+            return {};
+        }
+        return context.emplace_generic_arg(
+            context.emplace_compt_exec(maybe_len.value(), arr_ty.span));
     }
 
-    const auto try_nested_generic_tid
-        = [&context, &step] [[nodiscard]] (GenericArgIdSliceId gen_args_slice_id) -> OptId<TypeId> {
+    const auto try_nested_generic_arg
+        = [&context,
+           &step] [[nodiscard]] (GenericArgIdSliceId gen_args_slice_id) -> OptId<GenericArgId> {
         const auto args = context.gen_arg_id_slice(gen_args_slice_id);
         if (step.sub_idx >= args.len()) {
             return {};
         }
-        const GenericArg arg = context.gen_arg(args.get(step.sub_idx));
-        if (!arg.holds<TypeId>()) {
+        const GenericArgId arg_id = context.gen_arg_id(args.get(step.sub_idx));
+        const GenericArg arg = context.gen_arg(arg_id);
+        const DeductionStep next = context.deduction_step(step.next.as_id());
+        if (arg.holds<ExecId>()) {
+            if (next.next.empty() && next.depth == 0 && next.sub_idx == 0) {
+                return arg_id;
+            }
             return {};
         }
-        return deduction_step_helper(context, arg.as<TypeId>(),
-                                     context.deduction_step(step.next.as_id()));
+        return deduction_step_helper(context, arg.as<TypeId>(), next);
     };
 
     const auto gen_args_of = [&context](DefId did, OptId<GenericArgIdSliceId> maybe_slice) {
         return maybe_slice.has_value() ? maybe_slice : context.search_for_gen_args_for_def(did);
     };
 
-    const auto& ty = context.type(tid);
+    if (step.depth) {
+        return {};
+    }
+    const auto& ty = context.type(curr);
     if (ty.template holds<TypeStruct>()) {
         const auto t = ty.template as<TypeStruct>();
         if (const auto maybe_args = gen_args_of(t.def_id, t.gen_args_slice)) {
-            return try_nested_generic_tid(maybe_args.as_id());
+            return try_nested_generic_arg(maybe_args.as_id());
         }
     }
     if (ty.template holds<TypeVariant>()) {
         const auto t = ty.template as<TypeVariant>();
         if (const auto maybe_args = gen_args_of(t.def_id, t.gen_args_slice)) {
-            return try_nested_generic_tid(maybe_args.as_id());
+            return try_nested_generic_arg(maybe_args.as_id());
         }
     }
     if (ty.template holds<TypeStruct>() && ty.template as<TypeStruct>().anonymous) {
@@ -133,11 +151,11 @@ try_generic_args_from_deduction_guide(Context& context, DeductionGuideId guide_i
         if (maybe_tid.empty()) {
             return {};
         }
-        const auto maybe_deduced_tid = deduction_step_helper(context, maybe_tid.as_id(), step);
-        if (maybe_deduced_tid.empty()) {
+        const auto maybe_deduced = deduction_step_helper(context, maybe_tid.as_id(), step);
+        if (maybe_deduced.empty()) {
             return {};
         }
-        gen_args.push_back(context.emplace_generic_arg(maybe_deduced_tid.as_id()));
+        gen_args.push_back(maybe_deduced.as_id());
     }
 
     return context.emplace_generic_arg_id_slice(context.freeze_id_vec(gen_args));

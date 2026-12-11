@@ -252,10 +252,11 @@ class Context {
     [[nodiscard]] OptId<DefId> look_up_scoped(auto on_first, auto on_last, ScopeId scope,
                                               IdSlice<SymbolId> id_slice, Span id_span);
 
-    [[nodiscard]] OptId<DefId> look_up_scoped_generic(auto on_first, auto on_last,
-                                                      DefVisitor& def_visitor, ScopeId scope,
-                                                      IdSlice<SymbolId> id_slice, Span id_span,
-                                                      GenericArgIdSliceId gen_args_id) {
+    [[nodiscard]] OptId<DefId>
+    look_up_scoped_generic(auto on_first, auto on_last, DefVisitor& def_visitor, ScopeId scope,
+                           IdSlice<SymbolId> id_slice, Span id_span,
+                           GenericArgIdSliceId gen_args_id,
+                           OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr) {
         TickableGenArgSlice targs{gen_arg_id_slice(gen_args_id)};
         ScopeId curr_scope = scope;
         for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
@@ -278,7 +279,8 @@ class Context {
                 // ^^^
                 --this->generic_inst_depth;
                 return try_instantiate_def_on_scoped_lookup_if_needed(def_visitor, targs, orig_did,
-                                                                      true); // last
+                                                                      true, // last
+                                                                      maybe_partial_out);
             }
             if (auto maybe_mod = (sidx == id_slice.begin())
                                      ? look_up_namespace(curr_scope, sid)
@@ -323,15 +325,13 @@ class Context {
             def_visitor, scope, id_slice, id_span, gen_args_id);
     }
 
-    [[nodiscard]] OptId<DefId> look_up_scoped_variable_generic(DefVisitor& def_visitor,
-                                                               ScopeId scope,
-                                                               IdSlice<SymbolId> id_slice,
-                                                               Span id_span,
-                                                               GenericArgIdSliceId gen_args_id) {
+    [[nodiscard]] OptId<DefId> look_up_scoped_variable_generic(
+        DefVisitor& def_visitor, ScopeId scope, IdSlice<SymbolId> id_slice, Span id_span,
+        GenericArgIdSliceId gen_args_id, OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr) {
         return look_up_scoped_generic(
             [this](ScopeId scope, SymbolId sid) { return look_up_variable(scope, sid); },
             [this](ScopeId scope, SymbolId sid) { return look_up_local_variable(scope, sid); },
-            def_visitor, scope, id_slice, id_span, gen_args_id);
+            def_visitor, scope, id_slice, id_span, gen_args_id, maybe_partial_out);
     }
 
     [[nodiscard]] OptId<DefId> look_up_scoped_namespace_generic(DefVisitor& def_visitor,
@@ -409,10 +409,10 @@ class Context {
     look_up_member_function_guarding_hid(DefVisitor& def_visitor, DefId struct_did,
                                          SymbolId symbol_id, Span id_span, ScopeId local_scope);
 
-    [[nodiscard]] OptId<DefId>
-    look_up_generic_member_function_guarding_hid(DefVisitor& def_visitor, const Def& struct_def,
-                                                 SymbolId symbol_id, Span id_span,
-                                                 ScopeId local_scope, GenericArgIdSliceId gen_args);
+    [[nodiscard]] OptId<DefId> look_up_generic_member_function_guarding_hid(
+        DefVisitor& def_visitor, const Def& struct_def, SymbolId symbol_id, Span id_span,
+        ScopeId local_scope, GenericArgIdSliceId gen_args,
+        OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr);
 
     [[nodiscard]] OptId<DefId> look_up_member_function_no_diag_except_hid(const Def& struct_def,
                                                                           SymbolId symbol_id,
@@ -1352,6 +1352,8 @@ class Context {
                                     GenericArgIdSliceId gen_args_id);
 
     // true on valid, else false
+    [[nodiscard]] GenericArgIdSliceId
+    value_gen_args_as_param_types(DefId did, GenericArgIdSliceId gen_args_id);
     [[nodiscard]] bool validate_gen_args_for_def(DefVisitor& def_visitor, DefId did,
                                                  GenericArgIdSliceId gen_args_id);
 
@@ -1366,11 +1368,13 @@ class Context {
     [[nodiscard]] HirSize try_num_generic_params_for_def(DefId did) const;
 
     [[nodiscard]] OptId<DefId> try_instantiate_def_on_scoped_lookup_if_needed(
-        DefVisitor& def_visitor, TickableGenArgSlice& targs, DefId orig_did, bool last);
+        DefVisitor& def_visitor, TickableGenArgSlice& targs, DefId orig_did, bool last,
+        OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr);
 
     void register_import_files_parallel(const char* const* file_paths, uint32_t count);
     void register_intrinsic_files();
 
+    [[nodiscard]] bool array_len_names(const ast_type_t* type, SymbolId sid);
     [[nodiscard]] OptId<DeductionStepId>
     recursive_deduction_step_helper_for_params(DeductionStep step, ast_slice_of_params_t params,
                                                const ast_type_t* curr_type, SymbolId sid,

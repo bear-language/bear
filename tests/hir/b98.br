@@ -1,0 +1,127 @@
+// tests/hir/b98.br
+
+// testing deduction of compt value generic params (array lengths and value args of generic types)
+
+struct Buf<usize N> {
+    [N]u8 bytes;
+}
+
+struct Wrap<usize N> {
+    Buf<N> b;
+}
+
+struct Box<T> {
+    T val;
+}
+
+struct Grid<usize W, usize H> {
+    [H][W]i32 cells;
+}
+
+struct Tag<i32 K> {
+    i32 dummy;
+}
+
+struct Flag<bool B> {
+    i32 dummy;
+}
+
+struct Small<u8 S> {
+    i32 dummy;
+}
+
+struct Holder<T> {
+    T t;
+
+    fn count<usize N>([N]T _) -> usize => N;
+}
+
+fn len_of<usize N>([N]i32 _) -> usize => N;
+
+fn len_any<T, usize N>([N]T _) -> usize => N;
+
+fn len_ref<T, usize N>(&[N]T _) -> usize => N;
+
+fn len_ptr<usize N>(*[N]i32 _) -> usize => N;
+
+fn dims<usize N, usize M>([N][M]i32 _) -> usize => N * 10 + M;
+
+fn buf_len<usize N>(&Buf<N> _) -> usize => N;
+
+fn boxed_len<usize N>(Box<[N]u8> _) -> usize => N;
+
+fn area<usize H, usize W>(&Grid<W, H> _) -> usize => W * H;
+
+fn tag_of<i32 K>(Tag<K> _) -> i32 => K;
+
+fn flag_of<bool B>(Flag<B> _) -> bool => B;
+
+fn same_len<usize N>([N]i32 _, [N]i32 _) -> usize => N;
+
+fn first_of<T, usize N>([N]T a) -> T => a[0];
+
+fn reversed<usize N>([N]i32 a) -> [N]i32 {
+    mut [N]mut i32 out;
+    for (mut usize i = 0; i < N; i++) {
+        out[i] = a[N - 1 - i];
+    }
+    return out;
+}
+
+fn zeros<usize N>() -> [N]i32 {
+    mut [N]mut i32 out;
+    for (mut usize i = 0; i < N; i++) {
+        out[i] = 0;
+    }
+    return out;
+}
+
+compt fn clen<usize N>([N]i32 _) -> usize => N;
+
+compt fn cdims<usize N, usize M>([N][M]i32 _) -> usize => N * 10 + M;
+
+var _0 = @static_assert(clen([1, 2, 3]) == 3);
+var _1 = @static_assert(cdims([[1, 2], [3, 4], [5, 6]]) == 32);
+var _2 = @static_assert(clen([1, 2]) == 3); // oops
+
+fn main() -> i32 {
+    mut [3]i32 arr = [1, 2, 3];
+    [2][4]i32 grid;
+    Buf<5> buf = {.bytes = [0, 0, 0, 0, 0]};
+    Box<[6]u8> boxed = {.val = [0, 0, 0, 0, 0, 0]};
+    Grid<2, 3> g = {.cells = [[0, 0], [0, 0], [0, 0]]};
+    Wrap<2> w = {.b = {.bytes = [0, 0]}};
+    [&]i32 sl = arr;
+
+    usize a = len_of(arr); // fine, `N` from a variable
+    usize b = len_of([7, 8, 9, 10]); // fine, `N` from a list literal
+    usize c = len_any(grid); // fine, `T` is `[4]i32`, `N` is 2
+    usize d = len_ref(&arr); // fine, through a reference
+    usize e = len_ptr(^arr); // fine, through a pointer
+    usize f = dims(grid); // fine, both nested lengths
+    usize h = buf_len(&buf); // fine, a value arg of a generic struct behind a reference
+    usize i = boxed_len(boxed); // fine, an array length inside a type arg
+    usize j = area(&g); // fine, params deduced out of declaration order
+    Tag<-3> neg = {.dummy = 0};
+    Flag<true> yes = {.dummy = 0};
+    i32 k = tag_of(neg); // fine, a negative non-usize value param
+    bool l = flag_of(yes); // fine, a bool value param
+    usize m = Holder..count::<i32>(arr); // fine, a method's own length param after the struct's args
+    i32 n = first_of(["x", "y"]) as i32; // oops, `T` is `str`
+    [3]i32 o = reversed(arr); // fine
+    [4]i32 p = zeros(); // fine, `N` from the expected return type
+    Buf<2> q = w.b; // fine, `Buf<N>` with `N = 2` is the same type as `Buf<2>`
+    Buf<(2 as usize)> r = q; // fine, a literal and a usize arg are the same instance
+    usize s = same_len(arr, [4, 5, 6]); // fine, both agree
+    usize t = same_len(arr, [4, 5]); // oops, `N` deduced as 3 from the first arg
+    usize u = len_of(sl); // oops, a slice has no compt length
+    usize v = len_of(42); // oops, not an array
+    usize x = len_of::<2>(arr); // oops, the explicit length disagrees
+    usize y = len_any([1 as u8]); // fine, a length of 1
+    Small<300> z = {.dummy = 0}; // oops, out of range for `u8`
+    i32 zeros_unknown = zeros()[0]; // oops, nothing to deduce `N` from
+
+    var _ = z;
+    return (a + b + c + d + e + f + h + i + j + m + s + t + u + v + x + y) as i32 + k + n + o[0]
+           + p[0] + q.bytes[0] as i32 + r.bytes[0] as i32 + (l as i32) + zeros_unknown;
+}

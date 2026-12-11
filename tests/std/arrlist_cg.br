@@ -53,6 +53,16 @@ fn main() -> i32 {
     if more_primes.size() != 5 || more_primes.at(0) != 2 || more_primes.at(4) != 11 {
         return 6;
     }
+    [&]i32 prime_view = primes;
+    mut ArrList<i32> same_primes = ArrList..from::<i32>(prime_view);
+    if same_primes.size() != 4 || same_primes.at(3) != 7 {
+        return 9;
+    }
+    mut ArrList<i32> primes_again = ArrList..from::<i32>(primes);
+    mut ArrList<i32> small_primes = ArrList..from::<i32>([2, 3, 5]);
+    if primes_again.size() != 4 || primes_again.at(0) != 2 || small_primes.at(2) != 5 {
+        return 10;
+    }
 
     mut i32 drops = 0;
     {
@@ -67,6 +77,18 @@ fn main() -> i32 {
     }
     if drops != 3 {
         return 8;
+    }
+
+    drops = 0;
+    {
+        [2]Ticket pair = [Ticket{.id = 7, .drops = ^mut drops}, Ticket{.id = 8, .drops = ^mut drops}];
+        mut ArrList<Ticket> owned = ArrList..from::<Ticket>(pair);
+        if owned.size() != 2 || owned.at(1).id != 8 || drops != 0 {
+            return 11;
+        }
+    }
+    if drops != 2 {
+        return 12;
     }
     return 42;
 }

@@ -25,6 +25,7 @@ struct DeductionStep {
     /// subindex into nested generics or function pointers
     HirSize sub_idx{0};
     static constexpr HirSize RETURN_TYPE = HIR_SIZE_MAX;
+    static constexpr HirSize ARRAY_LEN = HIR_SIZE_MAX - 1;
     /// the absent of next implies this is the terminal step
     OptId<DeductionStepId> next{};
 };

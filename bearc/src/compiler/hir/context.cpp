@@ -2351,7 +2351,8 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
 
 [[nodiscard]] OptId<DefId> Context::look_up_generic_member_function_guarding_hid(
     DefVisitor& def_visitor, const Def& struct_def, SymbolId symbol_id, Span id_span,
-    ScopeId local_scope, GenericArgIdSliceId gen_args) {
+    ScopeId local_scope, GenericArgIdSliceId gen_args,
+    OptId<GenericArgIdSliceId>* maybe_partial_out) {
     const SymbolId struct_name = struct_def.name;
     const Span struct_span = struct_def.span;
     const ScopeId struct_scope = struct_def.as<DefStruct>().scope;
@@ -2361,10 +2362,19 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
         looked_up_on_local = true;
         maybe_did = look_up_variable(local_scope, symbol_id);
     }
+    bool partial = false;
     if (maybe_did.has_value()) {
-        maybe_did = try_generic_instantiation(def_visitor, maybe_did.as_id(), gen_args);
-        if (maybe_did.has_value()) {
-            maybe_did = try_func_did(maybe_did.as_id());
+        const DefId found_did = maybe_did.as_id();
+        if (maybe_partial_out
+            && def(def_visitor.visit_as_dependent(found_did)).holds<DefGenericFunction>()
+            && gen_arg_id_slice(gen_args).len() < try_num_generic_params_for_def(found_did)) {
+            *maybe_partial_out = gen_args;
+            partial = true;
+        } else {
+            maybe_did = try_generic_instantiation(def_visitor, found_did, gen_args);
+            if (maybe_did.has_value()) {
+                maybe_did = try_func_did(maybe_did.as_id());
+            }
         }
     }
     if (maybe_did.empty()) {
@@ -2378,7 +2388,7 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
         return std::nullopt;
     }
     const Def& def = this->try_func_def(maybe_did.as_id());
-    if (!def.holds<DefFunction>()) {
+    if (!partial && !def.holds<DefFunction>()) {
         auto d0 = emplace_diagnostic_with_message_value(
             id_span, diag_code::id_does_not_name_a_method_of, diag_type::error,
             DiagnosticSymbolAfterMessage{.sid = struct_name});
@@ -3894,6 +3904,15 @@ Context::try_deduction_guide_for_function(const ast_stmt_fn_decl_t* stmt,
     return nullptr;
 }
 
+[[nodiscard]] bool Context::array_len_names(const ast_type_t* type, SymbolId sid) {
+    if (type->tag != AST_TYPE_ARR || !type->type.arr.size_expr
+        || type->type.arr.size_expr->type != AST_EXPR_ID) {
+        return false;
+    }
+    const auto id_slice = type->type.arr.size_expr->expr.id.slice;
+    return id_slice.len == 1 && symbol_id(id_slice.start[0]) == sid;
+}
+
 [[nodiscard]] OptId<DeductionGuideId>
 Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericParamId> gen_params) {
     if (!type) {
@@ -3955,6 +3974,10 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
     const auto* canon_base_type = curr_type->canonical_base;
     const auto* curr = curr_type;
     while (curr != canon_base_type) {
+        if (array_len_names(curr, sid)) {
+            step.sub_idx = DeductionStep::ARRAY_LEN;
+            return deduction_steps.emplace_and_get_id(step);
+        }
         curr = type_try_inner(curr);
         if (!curr) {
             break;
@@ -4139,6 +4162,10 @@ Context::recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice
     const auto* canon_base_type = curr_type->canonical_base;
     const auto* curr = curr_type;
     while (curr != canon_base_type) {
+        if (array_len_names(curr, sid)) {
+            step.sub_idx = DeductionStep::ARRAY_LEN;
+            return deduction_steps.emplace_and_get_id(step);
+        }
         curr = type_try_inner(curr);
         if (!curr) {
             break;
@@ -4260,6 +4287,7 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
     if (!validate_gen_args_for_def(def_visitor, orig_def_id, generic_args_id)) {
         return {};
     }
+    generic_args_id = value_gen_args_as_param_types(orig_def_id, generic_args_id);
 
     const Def& def = this->def(def_visitor.visit_as_dependent(orig_def_id));
     CanonicalGenericArgsIdMapId map_id{};
@@ -4303,6 +4331,47 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
         return new_instance.as_id();
     }
     return maybe_instance.as_id();
+}
+
+[[nodiscard]] GenericArgIdSliceId
+Context::value_gen_args_as_param_types(DefId did, GenericArgIdSliceId gen_args_id) {
+    const auto maybe_params = try_generic_params_for_def(did);
+    if (!maybe_params.has_value()) {
+        return gen_args_id;
+    }
+    const IdSlice<GenericParamId> params = maybe_params.value();
+    const IdSlice<GenericArgId> args = gen_arg_id_slice(gen_args_id);
+    if (params.len() != args.len()) {
+        return gen_args_id;
+    }
+    llvm::SmallVector<GenericArgId> converted{};
+    bool changed = false;
+    for (HirSize i = 0; i < args.len(); ++i) {
+        const GenericArgId aid = gen_arg_id(args.get(i));
+        converted.push_back(aid);
+        const GenericParam& param = gen_param(gen_param_id(params.get(i)));
+        const GenericArg arg = gen_arg(aid);
+        if (!param.holds<GenericParamVariable>() || !arg.holds<ExecId>()) {
+            continue;
+        }
+        const Exec& e = exec(arg.as<ExecId>());
+        const Type& param_ty = type(try_decay(param.as<GenericParamVariable>().type));
+        if (!e.holds<ExecConst>() || !param_ty.holds<TypeBuiltin>()) {
+            continue;
+        }
+        const ExecConst c = e.as<ExecConst>();
+        const std::optional<ExecConst> maybe_cast
+            = c.try_cast_to(*this, param_ty.as<TypeBuiltin>().type);
+        if (!maybe_cast.has_value() || maybe_cast->type_builtin() == c.type_builtin()) {
+            continue;
+        }
+        converted.back() = emplace_generic_arg(emplace_compt_exec(maybe_cast.value(), e.span));
+        changed = true;
+    }
+    if (!changed) {
+        return gen_args_id;
+    }
+    return emplace_generic_arg_id_slice(freeze_id_vec(converted));
 }
 
 [[nodiscard]] std::optional<IdSlice<GenericParamId>>
@@ -4546,9 +4615,11 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
     }
 
     DiagLinker dl{*this};
-    auto validate_arg = [this, &dl, &def_visitor](GenericArgId aid, GenericParamId pid) -> bool {
+    bool bad_kind = false;
+    auto validate_arg
+        = [this, &dl, &def_visitor, &bad_kind](GenericArgId aid, GenericParamId pid) -> bool {
         Ovld vs{
-            [this, pid, &dl, &def_visitor](TypeId tid) -> bool {
+            [this, pid, &dl, &def_visitor, &bad_kind](TypeId tid) -> bool {
                 GenericParam param = gen_param(pid);
                 if (param.holds<GenericParamVariable>()) {
                     dl.link(emplace_diagnostic(
@@ -4560,6 +4631,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                     dl.link(emplace_diagnostic_with_message_value(
                         param.span, diag_code::declared_here, diag_type::note,
                         DiagnosticSymbolBeforeMessage{.sid = param.name}));
+                    bad_kind = true;
                     return false;
                 }
                 if (param.holds<GenericParamType>()) {
@@ -4594,7 +4666,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                 }
                 return false; // fallback (unreachable)
             },
-            [this, pid, &dl](ExecId eid) -> bool {
+            [this, pid, &dl, &bad_kind](ExecId eid) -> bool {
                 GenericParam param = gen_param(pid);
                 if (param.holds<GenericParamVariable>()) {
                     OptId<TypeId> maybe_tid = infer_type_from_exec(eid);
@@ -4608,6 +4680,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                         dl.link(emplace_diagnostic_with_message_value(
                             param.span, diag_code::declared_here, diag_type::note,
                             DiagnosticSymbolBeforeMessage{.sid = param.name}));
+                        bad_kind = true;
                         return false;
                     }
                     if (!type_inferable_as(maybe_tid.as_id(), expected_tid)
@@ -4621,6 +4694,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                             param.span, diag_code::declared_here, diag_type::note,
                             DiagnosticSymbolBeforeMessage{.sid = param.name}));
 
+                        bad_kind = true;
                         return false;
                     }
                     return true;
@@ -4633,6 +4707,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                         param.span, diag_code::declared_here, diag_type::note,
                         DiagnosticSymbolBeforeMessage{.sid = param.name}));
 
+                    bad_kind = true;
                     return false;
                 }
                 return false; // fallback (unreachable)
@@ -4649,7 +4724,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
             def(did).span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = def(did).name}));
     }
-    return true;
+    return !bad_kind;
 }
 
 void Context::register_import_files_parallel(const char* const* file_paths, uint32_t count) {
@@ -4685,7 +4760,8 @@ void Context::register_import_files_parallel(const char* const* file_paths, uint
 }
 
 [[nodiscard]] OptId<DefId> Context::try_instantiate_def_on_scoped_lookup_if_needed(
-    DefVisitor& def_visitor, TickableGenArgSlice& targs, DefId orig_did, bool last) {
+    DefVisitor& def_visitor, TickableGenArgSlice& targs, DefId orig_did, bool last,
+    OptId<GenericArgIdSliceId>* maybe_partial_out) {
     const Def& orig_def = def(def_visitor.visit_as_dependent(orig_did));
     const IdSlice<GenericArgId> remaining_args = targs.remaining();
     if (!orig_def.generic) {
@@ -4699,6 +4775,14 @@ void Context::register_import_files_parallel(const char* const* file_paths, uint
                 d.span, diag_code::declared_here, diag_type::note,
                 DiagnosticSymbolBeforeMessage{.sid = d.name});
             link_diagnostic(d0, d1);
+        }
+        return orig_did;
+    }
+
+    if (last && maybe_partial_out && orig_def.holds<DefGenericFunction>()
+        && remaining_args.len() < try_num_generic_params_for_def(orig_did)) {
+        if (!remaining_args.is_empty()) {
+            *maybe_partial_out = emplace_generic_arg_id_slice(remaining_args);
         }
         return orig_did;
     }

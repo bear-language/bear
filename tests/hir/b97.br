@@ -1,0 +1,65 @@
+// tests/hir/b97.br
+
+// testing partial explicit generic args, where the leading params are given and the rest deduced
+
+struct Pair<T> {
+    T first;
+    T second;
+
+    fn of<P>(P p) -> Pair<T> => {.first = p as T, .second = p as T}
+
+    fn mixed<U, usize N>([N]U _) -> usize => N + @sizeof(T) * 100;
+}
+
+struct Acc {
+    i64 base;
+
+    mt shifted<To, usize N>([N]i32 a) -> [N]To {
+        mut [N]mut To out;
+        for (mut usize i = 0; i < N; i++) {
+            out[i] = (a[i] as i64 + self.base) as To;
+        }
+        return out;
+    }
+}
+
+fn widen<To, usize N>([N]i32 a) -> [N]To {
+    mut [N]mut To out;
+    for (mut usize i = 0; i < N; i++) {
+        out[i] = a[i] as To;
+    }
+    return out;
+}
+
+fn sizes<A, B, C>(B _, C _) -> usize => @sizeof(A) * 100 + @sizeof(B) * 10 + @sizeof(C);
+
+fn only_explicit<A, B>() -> usize => @sizeof(A) + @sizeof(B);
+
+compt fn csizes<A, B>(B _) -> usize => @sizeof(A) * 10 + @sizeof(B);
+
+var _0 = @static_assert(csizes::<u8>(1 as u64) == 18);
+var _1 = @static_assert(csizes::<u8>(1 as u64) == 0); // oops
+
+fn main() -> i32 {
+    [3]i32 arr = [1, 2, 3];
+    u16 big = 300;
+    Pair<i64> partial = Pair..of::<i64>(3 as u8); // fine, `P` deduced as `u8`
+    Pair<i64> full = Pair..of::<i64, i32>(4); // fine, all explicit
+    Pair<i64> _ = Pair..of(5); // oops, the struct's `T` can't be deduced
+    var _ = Pair..of::<i64>; // oops, not a call so nothing to deduce `P` from
+    [3]i64 wide = widen::<i64>(arr); // fine, `To` can't be deduced but `N` can
+    usize a = sizes::<u8>(1 as u16, 2 as i64); // fine, `B` and `C` deduced
+    usize b = sizes::<u8, u32>(1 as u16, 2 as i64); // fine, `u16` converts to the explicit `B`
+    usize c = sizes::<u8, u8, u8, u8>(1, 2); // oops, too many
+    usize d = only_explicit::<u8>(); // oops, nothing to deduce `B` from
+    usize e = Pair..mixed::<i64, i32>(arr); // fine, struct then method's leading param, `N` deduced
+    usize f = Pair..mixed::<i64>(arr); // fine, all of the method's params deduced
+    usize g = sizes::<u8, u8>(big, 2 as i64); // oops, a runtime `u16` doesn't convert to `u8`
+    var _ = sizes::<u8>; // oops, not a call
+    Acc acc = {.base = 10};
+    [3]i64 moved = acc.shifted::<i64>(arr); // fine, method on a value, `N` deduced
+    [3]i64 same = acc.shifted::<i64, 3>(arr); // fine, all explicit
+    var _ = acc.shifted::<4>(arr); // oops, a value where `To` expects a type
+    var _ = sizes::<3, u16, i64>(1 as u16, 2 as i64); // oops, same, and the body isn't checked with it
+    return (partial.first + full.second + wide[2] + moved[0] + same[1]) as i32 + (a + b + c + d + e + f + g) as i32;
+}

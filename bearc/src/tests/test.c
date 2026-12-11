@@ -238,11 +238,11 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/82", 3);
     ASSERT_EQ_ERR("hir/83", 3);
     ASSERT_EQ_ERR("hir/84", 12);
-    ASSERT_EQ_ERR("hir/85", 39);
+    ASSERT_EQ_ERR("hir/85", 33);
     ASSERT_EQ_ERR("hir/86", 0);
     char* args87[] = {"bearc", "tests/hir/87.br", "-I", "tests/hir", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args87, 16);
-    ASSERT_EQ_ERR("hir/88", 5);
+    ASSERT_EQ_ERR("hir/88", 4);
     ASSERT_EQ_ERR("hir/89", 4);
     ASSERT_EQ_ERR("hir/90", 2);
     ASSERT_EQ_ERR("hir/91", 9);
@@ -473,6 +473,8 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b94", 7);
     ASSERT_EQ_ERR("hir/b95", 7);
     ASSERT_EQ_ERR("hir/b96", 4);
+    ASSERT_EQ_ERR("hir/b97", 19);
+    ASSERT_EQ_ERR("hir/b98", 16);
     ASSERT_EQ_ERR("std/arrlist_hir", 2);
 
     return TEST_RESULT;

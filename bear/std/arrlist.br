@@ -36,11 +36,21 @@ struct ArrList<T> has Default + Destruct {
 
     fn from<P>(P val) -> ArrList<T> {
         if compt @same_type(P, [&]mut T) || @same_type(P, [&]T) {
-            return arrlist_from_slice(val);
+            return arrlist_from_slice::<T>(val);
+        } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
+            return from_arr::<@sizeof(P) / @sizeof(T)>(val);
         } else {
-            var _ = @static_assert("cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
+            var _ = @static_assert(false, "cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
         }
         @panic;
+    }
+
+    fn from_arr<usize N>([N]T arr) -> ArrList<T> {
+        mut ArrList<T> list = new();
+        list.realloc(max(N, list.cap));
+        @ptr_write(list.elems as *mut [N]T, arr);
+        list.sz = N;
+        return list;
     }
 
     hid mt mut try_init(usize sz) {
