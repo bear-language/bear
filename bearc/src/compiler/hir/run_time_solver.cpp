@@ -1480,7 +1480,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         if (maybe_bool.has_value() && !cooked) {
             const ast_stmt_t* taken = maybe_bool.value() ? if_stmt.body_stmt : else_body;
             if (!taken) {
-                return {};
+                InProgressBlock empty{};
+                return emplace_block_exec(empty, lctx, Span{context, fid, stmt});
             }
             const auto maybe_taken_eid = solve_body(lctx, taken);
             if (maybe_taken_eid.has_value()) {
