@@ -3,6 +3,7 @@
 #### priority
 
 - [ ] parse `mut &var foo;` and give a readable error in HIR resolve_type
+- [ ] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
 
 - [ ] LLVM (minus closures)
     - [x] `main` + builtins 
