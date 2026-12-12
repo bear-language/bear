@@ -1328,6 +1328,9 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
     }
     llvm::CallInst* result = b.CreateCall(fn_ty, callee, args);
     if (sret_ty) {
+        // indirect calls see no callee attrs, and some ABIs pass sret elsewhere (aarch64: x8)
+        result->addParamAttr(
+            0, llvm::Attribute::getWithStructRetType(cg.get_llvm_context(), sret_ty));
         return args.front();
     }
     return fn_ty->getReturnType()->isVoidTy() ? nullptr : result;

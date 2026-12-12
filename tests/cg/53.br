@@ -1,0 +1,17 @@
+// tests/cg/53.br
+
+// testing struct returns through a function pointer (sret must be on the call site)
+
+struct Trio {
+    i64 a;
+    i64 b;
+    i64 c;
+}
+
+fn make(i64 x) -> Trio => Trio{.a = x, .b = x * 2, .c = x * 3}
+
+fn main() -> i32 {
+    *fn(i64) -> Trio f = make;
+    Trio t = f(7);
+    return (t.a + t.b + t.c) as i32;
+}
