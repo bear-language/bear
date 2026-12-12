@@ -85,28 +85,31 @@
 
 #### top-level resol / compt improvements / features:
 
-- [x] make a way to reserve the root FileId so intrinsics can be registered first (better diagnostic order for redefinitions)
+- [ ] tuples/packs
+    - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
+    - [ ] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
-
-- [ ] get rid of `&mut` special casing and just make the inner type mut only and ban `mut& i32` (parser and hir change)
 
 - [ ] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
     - [ ] will require new `satisfy Foo for Bar {}` syntax
     - [ ] `DefId` -> `DefId` contract maps will need to be use `CanonicalTypeId` keys instead 
     - [ ] will complicate method look up (look up type's contract scope, then on miss check current scope)
 
-- [ ] generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
+- [ ] generics
+    - [ ] easish: default generic args
+    - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
+    - [ ] maybe: generic functions inside contracts?
 
 - [ ] add `@in_compt` builtin which is true during compt-eval, else false
-
-- [ ] add `@panic` / `@panic(some_str)` which just assigns zero bytes to any value and instantly panics (w/ uri)
 
 - [ ] reflection improvements
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
 
 - [ ] `requires` clauses in contracts (optional single-bool compt predicates per contract)
+
+- [ ] get rid of `&mut` special casing and just make the inner type mut only and ban `mut& i32` (parser and hir change)
 
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
