@@ -18,7 +18,7 @@ namespace hir {
 template <IsId T> class IdSet {
   public:
     IdSet(DataArena& arena, HirSize capacity) : map{arena, capacity} {}
-    [[nodiscard]] HirSize size() { return size_; }
+    [[nodiscard]] HirSize size() const { return size_; }
     /// returns true if the set already contained the value
     bool insert(T elt) {
         const bool already_has = map.contains(elt);

@@ -41,11 +41,29 @@ contract C for &i32 { // oops
 contract C for struct(i32, i32) {
     fn c(Self x) -> Self => x;
 }
+contract Destruct for u8 { // oops
+    mt mut destruct() {;}
+}
+union U {
+    i32 a;
+}
+contract Destruct for U { // oops
+    mt mut destruct() {;}
+}
+variant V {
+    One(i32 a),
+    Two
+}
+contract Destruct for V {
+    mt mut destruct() {;}
+}
 
 var _0 = @static_assert @has_contract(struct(i32, i32), C);
 var _1 = @static_assert @has_contract(mut i32, A);
 var _2 = @static_assert !@has_contract(u16, A);
 var _3 = @static_assert !@has_contract(i64, B);
+var _6 = @static_assert @has_contract(V, Destruct);
+var _7 = @static_assert !@has_contract(u8, Destruct);
 
 fn main() -> i32 {
     i32 n = 1;

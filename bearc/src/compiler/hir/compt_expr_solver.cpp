@@ -2393,8 +2393,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return context.emplace_compt_exec(ExecConst{cond}, combined_span);
     };
 
-    if (l1.len() != l2.len()) {
-        return emplace_val_based_on_eq(false);
+    if (l1.len() != l2.len() || l1.len() == 0) {
+        return emplace_val_based_on_eq(l1.len() == l2.len());
     }
     if ((l1.elem_type_id.has_value() && l2.elem_type_id.has_value())
         && !context.equivalent_type(l1.elem_type_id.as_id(), l2.elem_type_id.as_id())) {

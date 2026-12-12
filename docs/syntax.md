@@ -96,8 +96,6 @@
     - | *VariantFieldDeclaration*: Identifier `(` Parameter(s) `)`
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? `{` MethodPrototypes `}`
     - | *ContractImplementation*: `contract` \[ScopableIdentier | Generic\] `for` Type `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`
-        - file or `mod` level only, global, and for concrete types only (deftypes are transparent, references are rejected)
-        - static functions are called as `Type..foo()`, which also works for builtins: `i32..foo()`
     - | *UnionDeclaration*: Visibility `union` Identifier `{` MemberVariableDeclaration(s) `}`
     - | *ExternBlock*: `extern` ExternalLanguage `{` FunctionDeclaration(s) `}`
         - a bodiless `extern C` FunctionDeclaration may end its Parameters with `...` to be variadic: `fn printf(*char fmt, ...) -> i32;`

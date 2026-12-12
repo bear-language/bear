@@ -922,9 +922,9 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
         TypeId into_type = maybe_into_type.as_id();
         const Type& type = context.type(into_type);
         if (type.holds<TypeArr>()) {
-            auto inner_tid = type.as<TypeArr>().inner;
-
-            maybe_elem_into_type = inner_tid;
+            maybe_elem_into_type = type.as<TypeArr>().inner;
+        } else if (type.holds<TypeSlice>()) {
+            maybe_elem_into_type = type.as<TypeSlice>().inner;
         }
     }
 
@@ -932,7 +932,7 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     if (list_slice.len == 0) {
         return context.emplace_exec(
             ExecListLiteral{.elems = IdSlice<ExecId>{}, .elem_type_id = maybe_elem_into_type},
-            whole_list_span, is_compt_eval);
+            whole_list_span, /*should_be_compt=*/true);
     }
 
     llvm::SmallVector<ExecId> elem_execs{};
@@ -2363,9 +2363,18 @@ template <IsExprSolver Solver>
                 = context.type(context.def(params.get(0)).as<DefVariable>().type_id);
             if (self_param_ty.holds<TypeRef>()) {
                 const ExecId self_eid = out_args[0];
-                const auto maybe_borrow = try_checked_borrow(
-                    context, self_param_ty.mut ? context.mark_as_mutated(self_eid) : self_eid,
-                    self_param_ty.mut, context.exec(self_eid).span);
+                const bool copy_compt_self = self_param_ty.mut && context.exec(self_eid).compt
+                                             && !context.is_lvalue(self_eid);
+                const auto maybe_self_place
+                    = solver.materialize(self_eid, self_param_ty.mut, copy_compt_self);
+                const auto maybe_borrow
+                    = maybe_self_place.empty()
+                          ? OptId<ExecId>{}
+                          : try_checked_borrow(context,
+                                               self_param_ty.mut ? context.mark_as_mutated(
+                                                                       maybe_self_place.as_id())
+                                                                 : maybe_self_place.as_id(),
+                                               self_param_ty.mut, context.exec(out_args[0]).span);
                 if (maybe_borrow.empty()) {
                     issue = true;
                 } else {

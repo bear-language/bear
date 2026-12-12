@@ -30,6 +30,7 @@ fn fine(&mut Counter r, &Counter cr) {
     r.bump();
     i32 _4 = cr.get();
     i32 _5 = make().by_val();
+    i32 _6 = make().get();
 }
 
 fn oops(&Counter cr) {
@@ -38,6 +39,5 @@ fn oops(&Counter cr) {
     c.bump(); // oops, c is immut
     c.explicit_mut(); // oops, c is immut
     cr.bump(); // oops, cr refs immut
-    var _1 = make().get(); // oops, borrows a temporary
     c.nope(); // oops, no such method
 }

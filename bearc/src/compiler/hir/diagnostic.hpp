@@ -145,6 +145,7 @@ enum class diag_code : uint16_t {
     struct_already_has_contract,
     type_already_has_contract,
     contracts_cannot_be_implemented_for_reference_types,
+    destruct_can_only_be_implemented_for_structs_and_variants,
     should_be_declared_compt,
     should_not_be_declared_compt,
     too_many_initializers_for_union,

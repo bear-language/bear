@@ -57,10 +57,7 @@ contract From<i32> for P {
     fn from(i32 x) -> P => P{.x = x};
 }
 
-fn total<T has Describe>(T v) -> i32 {
-    T m = T..make();
-    return v.describe() + m.describe();
-}
+fn total<T has Describe>(T v) -> i32 => v.describe() + T..make().describe()
 
 fn sum_area<T has shapes..Area>(&T t) -> i64 => t.area()
 

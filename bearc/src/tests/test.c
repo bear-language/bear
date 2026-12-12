@@ -332,7 +332,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/a63", 1);
     // this test is kinda dodgy and only exists because it accidently  found a spanning issue with
     // function call diagnostics (hir/a64):
-    ASSERT_EQ_ERR("hir/a64", 22);
+    ASSERT_EQ_ERR("hir/a64", 14);
     ASSERT_EQ_ERR("hir/a65", 5);
     ASSERT_EQ_ERR("hir/a66", 12);
     ASSERT_EQ_ERR("hir/a67", 9);
@@ -396,7 +396,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b16", 17);
     ASSERT_EQ_ERR("hir/b17", 8);
     ASSERT_EQ_ERR("hir/b18", 24);
-    ASSERT_EQ_ERR("hir/b19", 10);
+    ASSERT_EQ_ERR("hir/b19", 8);
     ASSERT_EQ_ERR("hir/b20", 17);
     ASSERT_EQ_ERR("hir/b21", 6);
     ASSERT_EQ_ERR("hir/b22", 12);
@@ -489,7 +489,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c04", 11);
     ASSERT_EQ_ERR("hir/c05", 3);
     ASSERT_EQ_ERR("hir/c06", 7);
-    ASSERT_EQ_ERR("hir/c07", 18);
+    ASSERT_EQ_ERR("hir/c07", 21);
 
     return TEST_RESULT;
 }
@@ -546,6 +546,7 @@ br_test_result_t test_cg(void) {
     ASSERT_EQ_ERR("cg/49", 0);
     ASSERT_EQ_ERR("cg/50", 0);
     ASSERT_EQ_ERR("cg/51", 0);
+    ASSERT_EQ_ERR("cg/52", 0);
 
     return TEST_RESULT;
 }

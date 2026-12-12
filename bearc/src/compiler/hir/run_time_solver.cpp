@@ -294,10 +294,10 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         return {};
     }
 
-    // empty list literal is not inferable, so do this here
+    // empty list literal is not inferable as an array, so do this here
     if (const auto& exec = context.exec(maybe_eid.as_id());
         exec.holds<ExecListLiteral>() && !exec.as<ExecListLiteral>().len()
-        && context.type(into_tid).holds_any_of<TypeSlice, TypeArr>()) {
+        && context.type(into_tid).holds<TypeArr>()) {
         return maybe_eid;
     }
 
@@ -3222,7 +3222,7 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
     }
     if (const auto maybe_tid = infer_type_from_exec(maybe_lhs.as_id());
         maybe_tid && !context.type_is_copyable(maybe_tid.as_id())) {
-        maybe_lhs = materialize(maybe_lhs.as_id(), false);
+        maybe_lhs = materialize(maybe_lhs.as_id(), expr->expr.binary.rhs->type == AST_EXPR_FN_CALL);
         if (!maybe_lhs.has_value()) {
             return {};
         }

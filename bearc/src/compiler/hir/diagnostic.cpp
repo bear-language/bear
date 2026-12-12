@@ -267,6 +267,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "type already has contract";
     case diag_code::contracts_cannot_be_implemented_for_reference_types:
         return "contracts cannot be implemented for reference types";
+    case diag_code::destruct_can_only_be_implemented_for_structs_and_variants:
+        return "`Destruct` can only be implemented for structs and variants";
     case diag_code::should_be_declared_compt:
         return "should be declared `compt`";
     case diag_code::should_not_be_declared_compt:

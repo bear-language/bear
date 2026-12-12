@@ -1428,8 +1428,16 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
         return;
     }
     const bool for_struct = for_type.holds<TypeStruct>() && !for_type.as<TypeStruct>().anonymous;
-    if (for_struct) {
-        visit_as_dependent(for_type.as<TypeStruct>().def_id);
+    if (contract_did == context.destruct_contract_did() && !for_struct
+        && !for_type.holds<TypeVariant>()) {
+        context.emplace_diagnostic(
+            for_span, diag_code::destruct_can_only_be_implemented_for_structs_and_variants,
+            diag_type::error);
+        poison_fns();
+        return;
+    }
+    if (const auto maybe_nominal_did = context.try_nominal_def_for_type(for_tid)) {
+        visit_as_dependent(maybe_nominal_did.as_id());
     }
     const ScopeId impl_scope = context.scope_for_def(did);
     context.register_generated_deftype(impl_scope, context.symbol_id<"Self">(), for_tid, did,

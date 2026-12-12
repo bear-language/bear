@@ -23,6 +23,7 @@
 #include "compiler/hir/id_hash_map.hpp"
 #include "compiler/hir/id_set.hpp"
 #include "compiler/hir/indexing.hpp"
+#include "compiler/hir/inline_id_set.hpp"
 #include "compiler/hir/layout.hpp"
 #include "compiler/hir/node_vector.hpp"
 #include "compiler/hir/scope.hpp"
@@ -902,6 +903,10 @@ class Context {
     [[nodiscard]] bool type_matches_struct_def(TypeId tid, DefId did);
 
     [[nodiscard]] OptId<DefId> try_def_for_type(TypeId tid) const;
+    /// like `try_def_for_type`, but anonymous structs have no def
+    [[nodiscard]] OptId<DefId> try_nominal_def_for_type(TypeId tid) const;
+    /// the resolved intrinsic `Destruct` contract
+    [[nodiscard]] OptId<DefId> destruct_contract_did();
 
     [[nodiscard]] OptId<DefId> try_def_for_exec(ExecId eid) const;
 
@@ -978,10 +983,10 @@ class Context {
 
     [[nodiscard]] TypeId drop_normal_type(TypeId tid);
 
-    [[nodiscard]] IdSet<DefId>& contract_set_for_struct_did(DefId struct_did);
+    [[nodiscard]] InlineIdSet<DefId>& contract_set_for_struct_did(DefId struct_did);
     /// gets the contract set and method scope that a type's contract impls register into,
     /// making them for non-struct types on first use
-    [[nodiscard]] std::pair<IdSet<DefId>&, ScopeId>
+    [[nodiscard]] std::pair<InlineIdSet<DefId>&, ScopeId>
     contract_set_and_method_scope_for_type(TypeId tid, Span span);
     void record_contract_impl(DefId did) { contract_impl_dids.push_back(did); }
     [[nodiscard]] const std::vector<DefId>& contract_impls() const { return contract_impl_dids; }
@@ -1223,11 +1228,10 @@ class Context {
     // for accessing static def slices corresponding to a given DefId (namely structs)
     IdHashMap<DefId, OrderedDefSliceId> def_to_static_def_slice_id;
 
-    using ContractSet = IdSet<DefId>;
+    using ContractSet = InlineIdSet<DefId>;
     using ContractSetId = Id<ContractSet>;
     DataArena struct_did_to_contract_set_id_arena;
     IdHashMap<DefId, ContractSetId> struct_did_to_contract_set_id;
-    DataArena contract_set_arena;
     StableIdVecMap<ContractSetId, ContractSet> contract_sets;
     IdHashMap<CanonicalTypeId, ContractSetId> canon_tid_to_contract_set_id;
     IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;

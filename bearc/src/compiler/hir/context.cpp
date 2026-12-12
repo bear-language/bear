@@ -142,7 +142,7 @@ Context::Context(const bearc_args_t& args, instances instances,
       def_to_static_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id(struct_did_to_contract_set_id_arena, DEFAULT_DEF_CAP),
-      contract_set_arena{DEFAULT_ARENA_CAP}, contract_sets{DEFAULT_DEF_CAP},
+      contract_sets{DEFAULT_DEF_CAP},
       canon_tid_to_contract_set_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       canon_tid_to_method_scope{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_non_copyable_cause_arena{DEFAULT_ARENA_CAP},
@@ -3744,11 +3744,10 @@ bool Context::struct_has_contract(DefId struct_did, DefId contract_did) {
 
 bool Context::type_has_contract(TypeId tid, DefId contract_did) {
     TypeId canon_tid = try_decay(tid);
-    const Type& ty = type(canon_tid);
-    if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
-        return struct_has_contract(ty.as<TypeStruct>().def_id, contract_did);
+    if (const auto maybe_did = try_nominal_def_for_type(canon_tid)) {
+        return struct_has_contract(maybe_did.as_id(), contract_did);
     }
-    const auto maybe_set_id = canon_tid_to_contract_set_id.at(ty.canonical);
+    const auto maybe_set_id = canon_tid_to_contract_set_id.at(type(canon_tid).canonical);
     return maybe_set_id.has_value()
            && contract_sets.at(maybe_set_id.as_id()).contains(contract_did);
 }
@@ -3797,15 +3796,12 @@ OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
     };
 
     OptId<DefId> cause{};
-    if (const auto maybe_struct = def(resolved_did).try_as<DefStruct>()) {
-        const auto maybe_destruct_did = look_up_type(root_scope(), symbol_id<"Destruct">());
-        if (maybe_destruct_did.has_value()
-            && struct_has_contract(resolved_did, def_visitor.visit_and_resolve_if_needed(
-                                                     maybe_destruct_did.as_id()))) {
-            cause = resolved_did;
-        } else {
-            cause = first_non_copyable_member(maybe_struct.value().ordered_members);
-        }
+    const auto maybe_destruct_did = destruct_contract_did();
+    if (maybe_destruct_did.has_value()
+        && struct_has_contract(resolved_did, maybe_destruct_did.as_id())) {
+        cause = resolved_did;
+    } else if (const auto maybe_struct = def(resolved_did).try_as<DefStruct>()) {
+        cause = first_non_copyable_member(maybe_struct.value().ordered_members);
     } else if (const auto maybe_variant = def(resolved_did).try_as<DefVariant>()) {
         for (const auto didx : maybe_variant.value().ordered_members) {
             const auto maybe_field = def(def_id(didx)).try_as<DefVariantField>();
@@ -3825,30 +3821,28 @@ OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
     return cause;
 }
 
-IdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
+InlineIdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
     const auto maybe_set_id = struct_did_to_contract_set_id.at(struct_did);
     // one doesn't already exist, so make one
     if (maybe_set_id.empty()) {
-        const auto set_id
-            = contract_sets.emplace_and_get_id(contract_set_arena, 32); // decent capacity
+        const auto set_id = contract_sets.emplace_and_get_id();
         struct_did_to_contract_set_id.insert(struct_did, set_id);
         return contract_sets.at(set_id);
     }
     return contract_sets.at(maybe_set_id.as_id());
 }
 
-std::pair<IdSet<DefId>&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
-                                                                                  Span span) {
-    const Type& ty = type(tid);
-    if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
-        const DefId struct_did = ty.as<TypeStruct>().def_id;
-        return {contract_set_for_struct_did(struct_did), scope_for_def(struct_did)};
+std::pair<InlineIdSet<DefId>&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
+                                                                                        Span span) {
+    if (const auto maybe_did = try_nominal_def_for_type(tid)) {
+        return {contract_set_for_struct_did(maybe_did.as_id()), scope_for_def(maybe_did.as_id())};
     }
+    const Type& ty = type(tid);
     if (const auto maybe_set_id = canon_tid_to_contract_set_id.at(ty.canonical)) {
         return {contract_sets.at(maybe_set_id.as_id()),
                 canon_tid_to_method_scope.at(ty.canonical).as_id()};
     }
-    const auto set_id = contract_sets.emplace_and_get_id(contract_set_arena, 8);
+    const auto set_id = contract_sets.emplace_and_get_id();
     const ScopeId scope = make_scope(std::nullopt, span);
     const CanonicalTypeId other_mut_canon = type(emplace_type(ty.value, span, !ty.mut)).canonical;
     for (const CanonicalTypeId canon : {ty.canonical, other_mut_canon}) {
@@ -3911,8 +3905,14 @@ bool Context::inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid) {
     }
     // empty slice, this is only fine when the inner type isn't mut
     if (ty.holds<TypeSlice>() && !type(ty.as<TypeSlice>().inner).mut) {
-        return emplace_compt_exec(ExecListLiteral{.elems = {}, .elem_type_id = {}},
-                                  Span::generated());
+        const ExecId empty = emplace_compt_exec(
+            ExecListLiteral{.elems = {}, .elem_type_id = ty.as<TypeSlice>().inner},
+            Span::generated());
+        if (compt) {
+            return empty;
+        }
+        return emplace_exec(ExecSlice{.base = empty, .range = {}, .slice_tid = tid},
+                            Span::generated());
     }
 
     // try contract-based defaults
@@ -3989,8 +3989,10 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
     }
 
     const auto maybe_scope = try_scope_for_type(tid);
+    const bool named_struct
+        = type(tid).holds<TypeStruct>() && !type(tid).as<TypeStruct>().anonymous;
 
-    if (maybe_scope.empty()) {
+    if (maybe_scope.empty() || (!has_default_contract && !named_struct)) {
         return {};
     }
 
@@ -4034,11 +4036,27 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
 }
 
 [[nodiscard]] OptId<ScopeId> Context::try_scope_for_type(TypeId tid) {
-    const Type& ty = type(try_decay(tid));
-    if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
-        return scope_for_def(ty.as<TypeStruct>().def_id);
+    const TypeId decayed = try_decay(tid);
+    if (const auto maybe_did = try_nominal_def_for_type(decayed)) {
+        return scope_for_def(maybe_did.as_id());
     }
-    return canon_tid_to_method_scope.at(ty.canonical);
+    return canon_tid_to_method_scope.at(type(decayed).canonical);
+}
+
+OptId<DefId> Context::try_nominal_def_for_type(TypeId tid) const {
+    const Type& t = type(tid);
+    if (t.holds<TypeStruct>() && t.as<TypeStruct>().anonymous) {
+        return {};
+    }
+    return try_def_for_type(tid);
+}
+
+OptId<DefId> Context::destruct_contract_did() {
+    const auto maybe_did = look_up_type(root_scope(), symbol_id<"Destruct">());
+    if (maybe_did.empty()) {
+        return {};
+    }
+    return DefVisitor{*this}.visit_and_resolve_if_needed(maybe_did.as_id());
 }
 
 bool Context::type_matches_struct_def(TypeId tid, DefId did) {
@@ -5836,24 +5854,29 @@ OptId<DefId> Context::drop_glue_for(TypeId tid) {
     };
 
     DefVisitor def_visitor{*this};
+    const auto call_destruct_if_needed = [&](DefId did) {
+        if (non_copyable_cause_for_def(did) != did) {
+            return;
+        }
+        const auto maybe_destruct
+            = look_up_local_variable(scope_for_def(did), symbol_id<"destruct">());
+        if (maybe_destruct) {
+            const DefId destruct_did
+                = try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_destruct.as_id()));
+            if (def(destruct_did).holds<DefFunction>()) {
+                execs.push_back(call(destruct_did, self_var()));
+            }
+        }
+    };
     if (ty.holds<TypeStruct>()) {
         const DefId struct_did
             = def_visitor.visit_and_resolve_if_needed(ty.as<TypeStruct>().def_id);
-        if (non_copyable_cause_for_def(struct_did) == struct_did) {
-            const auto maybe_destruct = look_up_local_variable(
-                def(struct_did).as<DefStruct>().scope, symbol_id<"destruct">());
-            if (maybe_destruct) {
-                const DefId destruct_did
-                    = try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_destruct.as_id()));
-                if (def(destruct_did).holds<DefFunction>()) {
-                    execs.push_back(call(destruct_did, self_var()));
-                }
-            }
-        }
+        call_destruct_if_needed(struct_did);
         drop_members(def(struct_did).as<DefStruct>().ordered_members, execs);
     } else if (ty.holds<TypeVariant>()) {
         const DefId variant_did
             = def_visitor.visit_and_resolve_if_needed(ty.as<TypeVariant>().def_id);
+        call_destruct_if_needed(variant_did);
         const DefVariant variant = def(variant_did).as<DefVariant>();
         for (const auto didx : variant.ordered_members) {
             const DefId field_did = def_id(didx);

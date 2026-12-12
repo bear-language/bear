@@ -1,0 +1,51 @@
+// tests/cg/52.br
+
+// testing empty slices and method calls on temporaries (checked borrow, dropped at end of stmt)
+
+extern C {
+    fn printf(*char s, ...);
+}
+
+struct G has Destruct {
+    i32 id;
+    fn new(i32 id) -> G => G{.id = id};
+    mt get() -> i32 => self.id;
+    mt mut bump() -> i32 {
+        self.id += 1;
+        return self.id;
+    }
+    mt mut destruct() {
+        printf("drop %d\n", self.id);
+    }
+}
+
+struct P {
+    i32 x;
+    mt get() -> i32 => self.x;
+    mt mut bump() -> i32 {
+        self.x += 1;
+        return self.x;
+    }
+}
+
+fn make(i32 x) -> P => P{.x = x}
+
+fn none() -> [&]i32 => [];
+
+fn first_or([&]i32 s, i32 fallback) -> i32 => s[0] if s.len > 0 else fallback
+
+fn main() -> i32 {
+    i32 n = 3;
+    i32 a = make(n).get() + make(n).bump() + P{.x = 4}.bump();
+    printf("a %d\n", a);
+    i32 b = G..new(10).get() + G..new(20).bump();
+    printf("b %d\n", b);
+
+    mut [&]i32 s = [];
+    [&]i32 d;
+    i32 c = first_or(none(), 1) + first_or(s, 2) + first_or(d, 3) + first_or([], 4);
+    [2]i32 arr = [7, 8];
+    s = arr;
+    printf("c %d\n", c + first_or(s, 0));
+    return (a - 12) + (b - 31) + (c - 10) + 42;
+}
