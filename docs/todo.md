@@ -87,7 +87,7 @@
 
 - [ ] tuples/packs
     - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
-    - [ ] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
+    - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
@@ -108,8 +108,6 @@
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
 
 - [ ] `requires` clauses in contracts (optional single-bool compt predicates per contract)
-
-- [ ] get rid of `&mut` special casing and just make the inner type mut only and ban `mut& i32` (parser and hir change)
 
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`

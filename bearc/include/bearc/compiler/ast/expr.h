@@ -73,6 +73,11 @@ typedef enum ast_expr_type {
 
     AST_EXPR_PANIC,
 
+    /// foo(args...), only valid as a fn call argument
+    AST_EXPR_PACK_EXPAND,
+    /// one element of an expanded pack, never produced by the parser
+    AST_EXPR_PACK_ELEM,
+
     // structs
     AST_EXPR_STRUCT_INIT,
     AST_EXPR_STRUCT_MEMBER_INIT,
@@ -260,6 +265,11 @@ typedef struct ast_expr_ptr_intrinsic {
     ast_expr_t* value;
 } ast_expr_ptr_intrinsic_t;
 
+typedef struct ast_expr_pack_elem {
+    const ast_expr_t* origin;
+    uint32_t presolved;
+} ast_expr_pack_elem_t;
+
 typedef struct ast_expr_wrapped_id {
     token_ptr_slice_t id;
 } ast_expr_wrapped_id_t;
@@ -337,6 +347,8 @@ typedef union ast_expr_u {
     ast_expr_wrapped_t todo;
     ast_expr_wrapped_t panic;
     ast_expr_ptr_intrinsic_t ptr_intrinsic;
+    ast_expr_wrapped_t pack_expand;
+    ast_expr_pack_elem_t pack_elem;
 } ast_expr_u;
 
 /// underlying expr is 0-offset aligned so this struct can be safely downcasted

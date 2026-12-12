@@ -251,7 +251,16 @@ token_t* parser_peek_generic_closing_delims(parser_t* p) {
     return NULL;
 }
 
+bool token_ends_pack_expansion(token_type_e type) {
+    return type == TOK_RPAREN || type == TOK_COMMA || type == TOK_RBRACK || type == TOK_RBRACE
+           || type == TOK_SEMICOLON;
+}
+
 bool is_legal_binary_op(parser_t* p, token_type_e type) {
+    if (type == TOK_ELLIPSE && parser_peek(p)->type == TOK_ELLIPSE
+        && token_ends_pack_expansion(parser_peek_n(p, 1)->type)) {
+        return false;
+    }
     return is_binary_op(type)
            && !((p->mode == PARSER_MODE_BAN_ANGLE_BRACKETS_IN_EXPRS)
                 && is_angle_bracket_operator(type))

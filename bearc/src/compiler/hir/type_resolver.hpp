@@ -307,6 +307,22 @@ class TypeResolver {
                 return OptId<TypeId>{};
             }
 
+            if (type->type.fn_ptr.pack && i + 1 == ast_param_type_slice.len) {
+                const Type& pack_ty = context.type(context.try_decay(maybe_tid.as_id()));
+                if (!pack_ty.holds<TypeStruct>() || !pack_ty.as<TypeStruct>().anonymous) {
+                    const ast_type_t* pack_ast = ast_param_type_slice.start[i];
+                    context.emplace_diagnostic(Span(context, fid, pack_ast->first, pack_ast->last),
+                                               diag_code::pack_param_must_have_a_tuple_type,
+                                               diag_type::error);
+                    return OptId<TypeId>{};
+                }
+                for (const auto didx :
+                     context.def(pack_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members) {
+                    tid_vec.push_back(context.def(didx).as<DefVariable>().type_id);
+                }
+                continue;
+            }
+
             tid_vec.push_back(maybe_tid.as_id());
         }
 
@@ -379,7 +395,20 @@ class TypeResolver {
             if (maybe_tid.empty()) {
                 return {};
             }
-            tid_vec.push_back(maybe_tid.as_id());
+            TypeId tid = maybe_tid.as_id();
+            if (const Type& member_ty = context.type(tid); member_ty.mut) {
+                const Span member_span = member_ty.span;
+                tid = context.emplace_type(member_ty.value, member_span, false);
+                DiagLinker dl{context};
+                dl.link(context.emplace_diagnostic(member_span,
+                                                   diag_code::mut_has_no_effect_on_a_tuple_member,
+                                                   diag_type::warning));
+                dl.link(context.emplace_diagnostic(
+                    member_span, diag_code::replace_with, diag_type::help,
+                    DiagnosticTypeAfterMessage{.tid = tid},
+                    DiagnosticSubCode{.sub_code = diag_code::remove_unneeded_mut_qualifier}));
+            }
+            tid_vec.push_back(tid);
         }
         Span span{context, fid, type->first, type->last};
 
@@ -504,7 +533,10 @@ class TypeResolver {
         llvm::SmallVector<DefId> mem_vec{};
 
         size_t accum{};
-        for (const auto tid : tid_vec) {
+        for (TypeId tid : tid_vec) {
+            if (const Type& ty = context.type(tid); ty.mut) {
+                tid = context.emplace_type(ty.value, ty.span, false);
+            }
             const auto sid = context.symbol_id(std::to_string(accum)); // fine cuz sso
             mem_vec.push_back(context.register_compt_def(sid, context.type(tid).span, {},
                                                          DefVariable{.type_id = tid}));

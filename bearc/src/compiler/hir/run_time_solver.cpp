@@ -249,6 +249,10 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_ADDR_OF:
         maybe_eid = handle_addr_of(fid, lctx, expr);
         break;
+    case AST_EXPR_PACK_EXPAND:
+    case AST_EXPR_PACK_ELEM:
+        maybe_eid = handle_any_typed_expr(fid, lctx, expr);
+        break;
     case AST_EXPR_PTR_WRITE:
         maybe_eid = handle_ptr_write(fid, lctx, expr);
         break;
@@ -696,6 +700,73 @@ void RuntimeSolver::finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, s
                        .drop_flag = needs_drop && (movable || conditional) ? drop_flag_for(did)
                                                                            : OptId<DefId>{}},
         span);
+}
+
+[[nodiscard]] static ExecDeref member_read(Context& context, ExecId owner, DefId member,
+                                           Span span) {
+    const ExecId member_eid
+        = context.emplace_exec(ExecMemberAccess{.owner = owner, .member = member}, span);
+    return ExecDeref{.dereferenced = context.emplace_exec(
+                         ExecAddrOf{.addressed = member_eid, .mut = false}, span),
+                     .mut = false,
+                     .read = true};
+}
+
+bool RuntimeSolver::try_expand_runtime_pack(ExecId place_eid, IdSlice<DefId> members, Span span,
+                                            llvm::SmallVectorImpl<ExecId>& out) {
+    if (members.is_empty()) {
+        if (!context.is_lvalue(place_eid) && !context.exec(place_eid).compt) {
+            context.emplace_diagnostic(span, diag_code::cannot_expand_an_empty_temporary,
+                                       diag_type::error);
+            return false;
+        }
+        return true;
+    }
+    const auto maybe_tid = infer_type_from_exec(place_eid);
+    if (maybe_tid.empty()) {
+        return false;
+    }
+    const TypeId tid = maybe_tid.as_id();
+    const DefId did = context.register_def(context.symbol_id<"pack">(), false, false, 0, span,
+                                           nullptr, DefVariable{.type_id = tid});
+    context.promote_mention_state_of(did, Def::mention_state::used_and_mutated);
+    locals.push_back(did);
+    const ExecId reserved = context.reserve_exec(span);
+    pending_pack_moves.push_back(PendingPackMove{.reserved = reserved,
+                                                 .place = place_eid,
+                                                 .tmp = did,
+                                                 .tid = tid,
+                                                 .member = context.def_id(members.get(0)),
+                                                 .span = span});
+    out.push_back(reserved);
+    for (HirSize i = 1; i < members.len(); ++i) {
+        const ExecId var = context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span);
+        out.push_back(context.emplace_exec(
+            member_read(context, var, context.def_id(members.get(i)), span), span));
+    }
+    return true;
+}
+
+OptId<ExecId> RuntimeSolver::resolve_pack_elem(LexicalCtx lctx, const ast_expr_t* expr) {
+    const ExecId eid{expr->expr.pack_elem.presolved};
+    auto* const it = std::ranges::find_if(
+        pending_pack_moves, [eid](const PendingPackMove& p) { return p.reserved == eid; });
+    if (it == pending_pack_moves.end()) {
+        return eid;
+    }
+    const PendingPackMove pending = *it;
+    pending_pack_moves.erase(it);
+    const auto maybe_value = consume(lctx, pending.place);
+    if (maybe_value.empty()) {
+        return {};
+    }
+    const ExecId var = context.emplace_exec(
+        ExecVariable{.def_id = pending.tmp, .type_id = pending.tid}, pending.span);
+    const ExecId assign = context.emplace_exec(
+        ExecAssignment{.lhs = var, .rhs = maybe_value.as_id()}, pending.span);
+    context.set_reserved_exec_value(pending.reserved,
+                                    member_read(context, assign, pending.member, pending.span));
+    return pending.reserved;
 }
 
 OptId<ExecId> RuntimeSolver::handle_stmt_impl(FileId fid, LexicalCtx lctx, InProgressBlock& block,
@@ -1586,6 +1657,13 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
 [[nodiscard]] OptId<ExecId> RuntimeSolver::handle_any_typed_expr(FileId fid, LexicalCtx lctx,
                                                                  const ast_expr_t* expr) {
     switch (expr->type) {
+    case AST_EXPR_PACK_ELEM:
+        return resolve_pack_elem(lctx, expr);
+    case AST_EXPR_PACK_EXPAND:
+        context.emplace_diagnostic(Span{context, fid, expr},
+                                   diag_code::pack_expansion_is_only_allowed_as_a_function_argument,
+                                   diag_type::error);
+        return {};
         // ------------------ these are purely compt eval'd ------------------
     case AST_EXPR_COMPT:
     case AST_EXPR_STATIC_ASSERT:

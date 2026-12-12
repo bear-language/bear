@@ -1024,7 +1024,7 @@ OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefI
         tids_by_param.push_back(context.type_id(ct_func.param_types.get(i)));
     }
     const auto maybe_gen_args
-        = try_generic_args_from_deduction_guide(context, maybe_guide.as_id(), tids_by_param);
+        = try_generic_args_from_deduction_guide(context, *this, maybe_guide.as_id(), tids_by_param);
     if (maybe_gen_args.empty()) {
         return {};
     }

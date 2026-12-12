@@ -16,7 +16,7 @@ fn total<T>(T ... args) -> i64 {
 }
 
 fn pair_sum(struct(i32, i32) ... p) -> i32 => p.0 + p.1;
-fn offset<T>(i64 base, T ... rest) -> i64 => base + total(rest);
+fn offset<T>(i64 base, T ... rest) -> i64 => base + total(rest...);
 fn fmt_len<str FMT, T>(str FMT, T ... _) -> usize => FMT.len + @members_of(T).len;
 fn consume<T>(T ... _) => @members_of(T).len;
 fn take_tuple(struct(Ticket, Ticket) _) => 2;
@@ -28,7 +28,7 @@ fn sum_refs<T>(T ... args) -> i32 {
 
 struct Acc {
     i64 base;
-    mt add<T>(T ... xs) -> i64 => self.base + total(xs);
+    mt add<T>(T ... xs) -> i64 => self.base + total(xs...);
 }
 
 fn main() -> i32 {
@@ -36,13 +36,14 @@ fn main() -> i32 {
     if count() != 0 || count(1, 2.0, "three") != 3 {
         return 1;
     }
-    if count(t) != 2 || count((1, 2, 3)) != 3 || count(7) != 1 || count((7,)) != 1 {
+    if count(t...) != 2 || count(t) != 1 || count((1, 2, 3)...) != 3 || count(7) != 1
+        || count((7,)) != 1 || count((,)...) != 0 {
         return 2;
     }
-    if total(1, 2 as u8, 3 as i64) != 6 || total(t) != 9 {
+    if total(1, 2 as u8, 3 as i64) != 6 || total(t...) != 9 {
         return 3;
     }
-    if pair_sum(10, 20) != 30 || pair_sum(t) != 9 {
+    if pair_sum(10, 20) != 30 || pair_sum(t...) != 9 {
         return 4;
     }
     if offset(100, 1, 2) != 103 || offset(100, 0) != 100 {
@@ -60,7 +61,7 @@ fn main() -> i32 {
         return 8;
     }
     struct(u8, u8) bytes = (200 as u8, 100 as u8);
-    if total::<struct(u8, u8)>(200, 100) != total(bytes) {
+    if total::<struct(u8, u8)>(200, 100) != total(bytes...) {
         return 9;
     }
     mut i32 drops = 0;

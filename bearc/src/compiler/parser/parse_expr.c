@@ -209,7 +209,16 @@ ast_expr_t* parse_primary_expr(parser_t* p) { return parse_primary_expr_impl(p, 
 
 ast_expr_t* parse_expr(parser_t* p) {
     ast_expr_t* lhs = parse_primary_expr_impl(p, NULL, false);
-    return parse_expr_prec(p, lhs, PREC_INIT);
+    ast_expr_t* expr = parse_expr_prec(p, lhs, PREC_INIT);
+    if (parser_peek_match(p, TOK_ELLIPSE) && token_ends_pack_expansion(parser_peek_n(p, 1)->type)) {
+        ast_expr_t* expand = parser_alloc_expr(p);
+        expand->type = AST_EXPR_PACK_EXPAND;
+        expand->expr.pack_expand.inner = expr;
+        expand->first = expr->first;
+        expand->last = parser_eat(p);
+        return expand;
+    }
+    return expr;
 }
 
 static void try_fix_scope_res_used_as_range(parser_t* p, const ast_expr_t* lhs) {

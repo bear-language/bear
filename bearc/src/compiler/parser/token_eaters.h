@@ -76,6 +76,7 @@ token_range_t parser_sync(parser_t* p);
 token_range_t parser_sync_until(parser_t* p, token_type_e tok_type);
 
 /// ensure binary op is legal
+bool token_ends_pack_expansion(token_type_e type);
 bool is_legal_binary_op(parser_t* p, token_type_e type);
 
 //~~~ match helpers ~~~~

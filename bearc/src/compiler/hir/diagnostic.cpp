@@ -347,6 +347,19 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "a pack parameter must have a tuple type";
     case diag_code::pack_params_are_not_allowed_in_prototypes_or_c_functions:
         return "pack parameters are not allowed in prototypes or C functions";
+    case diag_code::pack_expansion_is_only_allowed_as_a_function_argument:
+        return "pack expansion is only allowed as a function argument";
+    case diag_code::cannot_expand_value_of_type:
+        return "cannot expand a value of type";
+    case diag_code::only_tuples_and_structs_can_be_expanded:
+        return "only tuples and structs can be expanded";
+    case diag_code::cannot_expand_a_struct_with_a_destructor:
+        return "cannot expand a struct with a destructor, since its fields cannot be moved out";
+    case diag_code::cannot_expand_an_empty_temporary:
+        return "cannot expand an empty temporary";
+    case diag_code::mut_has_no_effect_on_a_tuple_member:
+        return "`mut` has no effect on a tuple member; a tuple's members are mutable only when the "
+               "tuple is";
     case diag_code::param_binding_generic_expected_type:
         return "parameter binding a generic expected type";
     case diag_code::arg_does_not_match_bound_generic:

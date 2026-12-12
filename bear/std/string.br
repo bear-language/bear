@@ -50,7 +50,7 @@ struct String has Default + Destruct
     /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
     fn from_fmt<str FMT, T>(str FMT, T ... args) -> Self {
         mut String s = new();
-        fmt..format_into(&mut s, FMT, args);
+        fmt..format_into(&mut s, FMT, args...);
         return s;
     }
 

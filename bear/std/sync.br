@@ -74,18 +74,18 @@ struct Mutex<T> has Destruct {
 
 hid struct ThreadStart<T, R> {
     *fn(*mut void) run;
-    *fn(T) -> R f;
+    *fn(T...) -> R f;
     *mut R result;
-    T arg;
+    T args;
 }
 
 hid fn run_thread<T, R>(*mut void raw) {
     *mut ThreadStart<T, R> start = raw as *mut ThreadStart<T, R>;
-    *fn(T) -> R f = start.*.f;
+    *fn(T...) -> R f = start.*.f;
     *mut R result = start.*.result;
-    T arg = @ptr_read(^start.*.arg);
+    T args = @ptr_read(^start.*.args);
     free(raw);
-    @ptr_write(result, f(arg));
+    @ptr_write(result, f(args...));
 }
 
 struct Thread<R> has Destruct {
@@ -111,12 +111,12 @@ struct Thread<R> has Destruct {
     }
 }
 
-fn spawn<T, R>(*fn(T) -> R f, T arg) -> Thread<R> {
+fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
     *mut R result = malloc(@sizeof(R)) as *mut R;
     *mut var start
         = malloc(@sizeof(ThreadStart<T, R>)) as *mut ThreadStart<T, R>;
     @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .f = f, .result = result,
-                                          .arg = arg});
+                                          .args = args});
     mut CPthread id = 0;
     if pthread_create(^mut id, null, bear_std_thread_entry, start as *mut void) != 0 {
         @panic("std..spawn: pthread_create failed");

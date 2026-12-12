@@ -42,6 +42,24 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
         expr = expr->expr.grouping.expr;
     }
 
+    if (expr->type == AST_EXPR_PACK_ELEM) {
+        const ExecId eid{expr->expr.pack_elem.presolved};
+        if (!context.exec(eid).compt) {
+            context.emplace_diagnostic(Span{context, fid, expr}, diag_code::cannot_resolve_at_compt,
+                                       diag_type::error);
+            return {};
+        }
+        return maybe_into_tid.has_value() ? check_solved_exec_against<ComptExprSolver>(
+                                                context, eid, maybe_into_tid.as_id())
+                                          : OptId<ExecId>{eid};
+    }
+    if (expr->type == AST_EXPR_PACK_EXPAND) {
+        context.emplace_diagnostic(Span{context, fid, expr},
+                                   diag_code::pack_expansion_is_only_allowed_as_a_function_argument,
+                                   diag_type::error);
+        return {};
+    }
+
     auto expr_is_mem_access = +[](const ast_expr_t* expr) {
         return expr->type == AST_EXPR_BINARY && expr->expr.binary.op->type == TOK_DOT;
     };
@@ -297,6 +315,8 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
+    case AST_EXPR_PACK_EXPAND:
+    case AST_EXPR_PACK_ELEM:
     case AST_EXPR_POST_UNARY:
     case AST_EXPR_LITERAL:
     case AST_EXPR_TYPE:
@@ -621,6 +641,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
+    case AST_EXPR_PACK_EXPAND:
+    case AST_EXPR_PACK_ELEM:
     case AST_EXPR_STATICS_OF:
     case AST_EXPR_TUPLE_INIT:
     case AST_EXPR_TYPE:
@@ -1037,6 +1059,8 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
+    case AST_EXPR_PACK_EXPAND:
+    case AST_EXPR_PACK_ELEM:
     case AST_EXPR_INVALID:
         break;
     }
@@ -1799,6 +1823,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
+    case AST_EXPR_PACK_EXPAND:
+    case AST_EXPR_PACK_ELEM:
     case AST_EXPR_GROUPING:
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:

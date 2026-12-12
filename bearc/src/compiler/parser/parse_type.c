@@ -109,12 +109,19 @@ static ast_slice_of_types_t parser_freeze_types_spill_arr(parser_t* p, spill_arr
 }
 
 ast_slice_of_types_t parse_slice_of_types(parser_t* p, token_type_e divider,
-                                          token_type_e terminator) {
+                                          token_type_e terminator, bool* maybe_pack) {
     spill_arr_ptr_t sarr;
     spill_arr_ptr_init(&sarr);
 
     while (!parser_peek_match(p, terminator) && !parser_eof(p)) {
         spill_arr_ptr_push(&sarr, parse_type(p));
+        if (maybe_pack && parser_match_token(p, TOK_ELLIPSE)) {
+            *maybe_pack = parser_peek_match(p, terminator) != NULL;
+            if (!*maybe_pack) {
+                compiler_error_list_emplace(p->error_list, parser_prev(p),
+                                            ERR_VARIADIC_MUST_BE_LAST_PARAMETER);
+            }
+        }
         if (!parser_peek_match(p, terminator)) {
             parser_expect_token(p, divider);
         }
@@ -581,7 +588,9 @@ ast_type_t* parse_type_fn_ptr(parser_t* p) {
     if (!parser_expect_token(p, TOK_LPAREN)) {
         return parser_sync_type(p);
     }
-    ast_slice_of_types_t params = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN);
+    fnp->type.fn_ptr.pack = false;
+    ast_slice_of_types_t params
+        = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN, &fnp->type.fn_ptr.pack);
     if (!parser_expect_token(p, TOK_RPAREN)) {
         return parser_sync_type(p);
     }
@@ -616,7 +625,7 @@ ast_type_t* parse_type_anon_struct(parser_t* p) {
     if (parser_peek_match(p, TOK_RPAREN)) {
         t->type.anon_struct.types = (ast_slice_of_types_t){.start = NULL, .len = 0};
     } else {
-        t->type.anon_struct.types = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN);
+        t->type.anon_struct.types = parse_slice_of_types(p, TOK_COMMA, TOK_RPAREN, NULL);
     }
 
     parser_expect_token(p, TOK_RPAREN);

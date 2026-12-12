@@ -1,0 +1,44 @@
+// tests/hir/c04.br
+
+// testing pack expansion `foo(args...)`
+
+struct Owner has Destruct {
+    i32 a;
+    i32 b;
+    mt mut destruct() {}
+}
+struct Plain {
+    i32 a;
+    i32 b;
+}
+fn two(i32 a, i32 b) -> i32 => a + b;
+fn one(i32 a) -> i32 => a;
+fn count<T>(T ... _) -> usize => @members_of(T).len;
+compt fn mul(i32 a, i32 b) -> i32 => a * b;
+fn make() -> struct(i32, i32) => (1, 2);
+fn empty() -> struct() => (,);
+fn take(Owner a, Owner b) => 0;
+fn take_after(i32 x, Owner a, Owner b) => x;
+
+fn main() -> i32 {
+    var t = (1, 2);
+    var x = 5;
+    Plain p = {.a = 3, .b = 4};
+    var _ = two(t...);
+    var _ = two(p...);
+    var _ = two(make()...);
+    var _ = two(1, (2,)...);
+    var _ = @static_assert mul((3, 4)...) == 12;
+    compt var ct = (1, 2);
+    var _ = @static_assert count((,)...) == 0 && count(ct...) == 2 && count(ct) == 1;
+    var _ = two(x...); // error: not a tuple or struct
+    Owner o = {.a = 1, .b = 2};
+    var _ = two(o...); // error: has a destructor
+    var _ = one(t...); // error: two args for one param
+    var _ = [t...]; // error: only allowed as a function argument
+    var _ = count(empty()...); // error: empty temporary
+    struct(Owner, Owner) owners = (Owner{.a = 1, .b = 2}, Owner{.a = 3, .b = 4});
+    var _ = take_after(owners.0.a, owners...);
+    var _ = take(owners...); // error: use of moved value
+    return 0;
+}

@@ -17,7 +17,8 @@ fn main() -> i32 {
     var _ = first_of(); // error: too few
     var _ = first_of(1);
     var _ = pair_sum(1, 2);
-    var _ = pair_sum((1, 2));
+    var _ = pair_sum((1, 2)...);
+    var _ = pair_sum((1, 2)); // error: a lone tuple is wrapped, not expanded
     var _ = pair_sum(1, 2, 3); // error: three elements
     i64 wide = 1;
     var _ = pair_sum(wide, 2); // error: i64 member
@@ -27,11 +28,17 @@ fn main() -> i32 {
     var _ = one::<struct(u8)>(7);
     var _ = one::<struct(u8)>(7, 8); // error: count mismatch
     var _ = one(1.5); // error: f64 to u8
+    mut i32 m = 1;
+    m += 1;
+    var _ = pair_sum(m, m);
+    struct(i32, mut i32) w = (1, 2); // warning: `mut` has no effect on a tuple member
+    var _ = pair_sum(w...);
     compt var t = (1, 2, 3);
-    compt usize a = count(t);
+    compt usize a = count(t...);
+    compt usize e = count(t);
     compt usize b = count((t,));
     compt usize c = count();
     compt usize d = count(t, t);
-    var _ = @static_assert(a == 3 && b == 1 && c == 0 && d == 2);
+    var _ = @static_assert(a == 3 && b == 1 && c == 0 && d == 2 && e == 1);
     return 0;
 }

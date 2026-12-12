@@ -1,0 +1,77 @@
+// tests/cg/46.br
+
+// testing pack expansion `foo(args...)`
+
+struct Ticket has Destruct {
+    *mut i32 drops;
+    i32 id;
+    mt mut destruct() {
+        self.drops.* += 1;
+    }
+}
+
+fn add3(i32 a, i32 b, i32 c) -> i32 => a * 100 + b * 10 + c;
+fn ids(Ticket a, Ticket b) -> i32 => a.id * 10 + b.id;
+fn ids_after(i32 x, Ticket a, Ticket b) -> i32 => x * 100 + a.id * 10 + b.id;
+fn total<T>(T ... args) -> i32 {
+    mut i32 sum = 0;
+    for compt var i in 0...@members_of(T).len {
+        sum += args.(i) as i32;
+    }
+    return sum;
+}
+fn count<T>(T ... _) -> usize => @members_of(T).len;
+fn forward<T>(T ... args) -> i32 => total(args...);
+fn first_id<T>(T ... args) -> i32 => args.0.id;
+
+fn make(*mut i32 calls) -> struct(i32, i32) {
+    calls.* += 1;
+    return (2, 3);
+}
+
+struct Acc {
+    i32 base;
+    mt add(i32 a, i32 b) -> i32 => self.base + a + b;
+}
+
+fn main() -> i32 {
+    var t = (1, 2, 3);
+    if add3(t...) != 123 || add3(9, (8, 7)...) != 987 {
+        return 1;
+    }
+    mut i32 calls = 0;
+    if add3(make(^mut calls)..., 4) != 234 || calls != 1 {
+        return 2;
+    }
+    if total(t...) != 6 || forward(t...) != 6 || forward(1, 2) != 3 {
+        return 3;
+    }
+    if count(t...) != 3 || count(t) != 1 || count((,)...) != 0 || count((,)) != 1 {
+        return 4;
+    }
+    Acc acc = {.base = 100};
+    if acc.add((20, 3)...) != 123 {
+        return 5;
+    }
+    mut i32 drops = 0;
+    {
+        struct(Ticket, Ticket) p
+            = (Ticket{.drops = ^mut drops, .id = 4}, Ticket{.drops = ^mut drops, .id = 2});
+        if ids(p...) != 42 || drops != 2 {
+            return 6;
+        }
+        struct(Ticket, i32) q = (Ticket{.drops = ^mut drops, .id = 7}, 0);
+        if first_id(q...) != 7 || drops != 3 {
+            return 7;
+        }
+        struct(Ticket, Ticket) r
+            = (Ticket{.drops = ^mut drops, .id = 5}, Ticket{.drops = ^mut drops, .id = 6});
+        if ids_after(r.1.id, r...) != 656 || drops != 5 {
+            return 9;
+        }
+    }
+    if drops != 5 {
+        return 8;
+    }
+    return 42;
+}

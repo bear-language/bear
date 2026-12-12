@@ -1,0 +1,25 @@
+// tests/hir/c05.br
+
+// testing function pointer packs `*fn(T...)`
+
+fn add(i32 a, i32 b) -> i32 => a + b;
+fn zero() -> i32 => 0;
+fn noop(*mut i32 out) {
+    out.* = 1;
+}
+fn call<T, R>(*fn(T...) -> R f, T ... args) -> R => f(args...);
+deftype Pair = struct(i32, i32);
+
+fn main() -> i32 {
+    *fn(Pair...) -> i32 p = add;
+    *fn(i32, i32) -> i32 q = p;
+    *fn(struct()...) -> i32 z = zero;
+    var _ = @static_assert @same_type(typeof(p), *fn(i32, i32) -> i32);
+    var _ = call(add, 40, 2) + call(zero) + q(1, 2) + z();
+    mut i32 out = 0;
+    var v = call(noop, ^mut out);
+    var _ = @static_assert @same_type(typeof(v), void);
+    *fn(i32...) -> i32 bad = add; // error: not a tuple
+    var _ = call(add, 1); // error: wrong arity for the deduced pack
+    return 0;
+}

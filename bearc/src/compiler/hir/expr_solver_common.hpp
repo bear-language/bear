@@ -720,8 +720,8 @@ template <IsExprSolver Solver>
             }
         }
 
-        maybe_gen_args
-            = try_generic_args_from_deduction_guide(context, maybe_guide.as_id(), tids_by_field);
+        maybe_gen_args = try_generic_args_from_deduction_guide(context, solver.get_def_visitor(),
+                                                               maybe_guide.as_id(), tids_by_field);
     }
     if (maybe_instance.empty() && maybe_gen_args.empty()) {
         const auto d0 = context.emplace_diagnostic_with_message_value(
@@ -1418,8 +1418,8 @@ template <IsExprSolver Solver>
             }
             tids_by_arg[i] = solver.infer_type_from_exec(presolved[i].as_id());
         }
-        maybe_gen_args
-            = try_generic_args_from_deduction_guide(context, maybe_guide.as_id(), tids_by_arg);
+        maybe_gen_args = try_generic_args_from_deduction_guide(context, solver.get_def_visitor(),
+                                                               maybe_guide.as_id(), tids_by_arg);
     }
 
     if (maybe_instance.empty() && maybe_gen_args.empty()) {
@@ -1924,17 +1924,6 @@ template <IsExprSolver Solver>
             eid_vec.push_back(maybe_eid.as_id());
         }
         if (elems.len == 1) {
-            const auto maybe_only_tid = context.infer_type_from_exec(eid_vec[0]);
-            if (maybe_only_tid.empty()) {
-                return {};
-            }
-            const Type& only_ty = context.type(context.try_decay(maybe_only_tid.as_id()));
-            if (only_ty.holds<TypeStruct>() && only_ty.as<TypeStruct>().anonymous) {
-                return maybe_arg_into_tid.has_value()
-                           ? check_solved_exec_against<Solver>(context, eid_vec[0],
-                                                               maybe_arg_into_tid.as_id())
-                           : OptId<ExecId>{eid_vec[0]};
-            }
             if (const auto maybe_member_tid = member_tid(0)) {
                 const auto maybe_checked = check_solved_exec_against<Solver>(
                     context, eid_vec[0], maybe_member_tid.as_id());
@@ -2024,7 +2013,7 @@ template <IsExprSolver Solver>
                     gen_fn_node->stmt.fn_decl->return_type, deduced_params)) {
                 const OptId<TypeId> into_tids[] = {maybe_usable_into_tid};
                 maybe_gen_args = try_generic_args_from_deduction_guide(
-                    context, maybe_ret_guide.as_id(), into_tids);
+                    context, solver.get_def_visitor(), maybe_ret_guide.as_id(), into_tids);
             }
         }
 
@@ -2064,7 +2053,7 @@ template <IsExprSolver Solver>
                                             : OptId<TypeId>{});
             }
             maybe_gen_args = try_generic_args_from_deduction_guide(
-                context, maybe_deduction_guide.as_id(), tids_by_param,
+                context, solver.get_def_visitor(), maybe_deduction_guide.as_id(), tids_by_param,
                 llvm::ArrayRef<OptId<ExecId>>{solved_args}.drop_front(implicit_self_offset));
         }
 
@@ -2327,10 +2316,132 @@ template <IsExprSolver Solver>
 }
 
 template <IsExprSolver Solver>
+[[nodiscard]] std::optional<IdSlice<DefId>> pack_members_for(Solver& solver, ExecId value_eid,
+                                                             Span span) {
+    Context& context = solver.get_context();
+    const auto maybe_tid = solver.infer_type_from_exec(value_eid);
+    if (maybe_tid.empty()) {
+        return std::nullopt;
+    }
+    const Type& ty = context.type(maybe_tid.as_id());
+    if (!ty.holds<TypeStruct>()) {
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic_with_message_value(
+            span, diag_code::cannot_expand_value_of_type, diag_type::error,
+            DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()}));
+        dl.link(context.emplace_diagnostic(span, diag_code::only_tuples_and_structs_can_be_expanded,
+                                           diag_type::help));
+        return std::nullopt;
+    }
+    const DefId struct_did
+        = solver.get_def_visitor().visit_and_resolve_if_needed(ty.as<TypeStruct>().def_id);
+    if (context.non_copyable_cause_for_def(struct_did) == struct_did) {
+        context.emplace_diagnostic(span, diag_code::cannot_expand_a_struct_with_a_destructor,
+                                   diag_type::error);
+        return std::nullopt;
+    }
+    return context.def(struct_did).as<DefStruct>().ordered_members;
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] bool try_expand_pack_arg(Solver& solver, FileId fid, ScopeId scope,
+                                       OptId<MoveMapId> maybe_move_map, const ast_expr_t* expand,
+                                       llvm::SmallVectorImpl<ExecId>& out) {
+    Context& context = solver.get_context();
+    const ast_expr_t* inner = expand->expr.pack_expand.inner;
+    OptId<ExecId> maybe_value{};
+    if constexpr (std::same_as<Solver, ComptExprSolver>) {
+        maybe_value = solver.solve_expr(fid, scope, inner);
+    } else {
+        maybe_value = solver.solve_place(
+            fid, LexicalCtx{.scope = scope, .map = maybe_move_map.as_id()}, inner);
+    }
+    if (maybe_value.empty()) {
+        return false;
+    }
+    const ExecId value_eid = maybe_value.as_id();
+    const auto maybe_members = pack_members_for(solver, value_eid, Span{context, fid, inner});
+    if (!maybe_members.has_value()) {
+        return false;
+    }
+    const Span span{context, fid, expand};
+    if (const Exec& value = context.exec(value_eid); value.compt && value.holds<ExecStructInit>()) {
+        const IdSlice<ExecId> inits = value.as<ExecStructInit>().member_inits;
+        for (HirSize i = 0; i < inits.len(); ++i) {
+            const ExecValue member_value = context.exec(inits.get(i)).value;
+            out.push_back(context.emplace_compt_exec(member_value, span));
+        }
+        return true;
+    }
+    if constexpr (std::same_as<Solver, ComptExprSolver>) {
+        context.emplace_diagnostic(span, diag_code::cannot_resolve_at_compt, diag_type::error);
+        return false;
+    } else {
+        return solver.try_expand_runtime_pack(value_eid, maybe_members.value(), span, out);
+    }
+}
+
+template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
 solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
                    const ast_expr_t* expr, OptId<ExecId> maybe_self_val = std::nullopt,
-                   OptId<TypeId> maybe_into_tid = {}) {
+                   OptId<TypeId> maybe_into_tid = {});
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId>
+solve_expanded_fn_call(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
+                       const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
+                       OptId<TypeId> maybe_into_tid) {
+    const ast_slice_of_exprs_t args = expr->expr.fn_call.args;
+    llvm::SmallVector<ExecId, 8> eids{};
+    llvm::SmallVector<HirSize, 8> counts(args.len, 0);
+    bool issue = false;
+    for (size_t i = 0; i < args.len; ++i) {
+        if (args.start[i]->type != AST_EXPR_PACK_EXPAND) {
+            continue;
+        }
+        const size_t before = eids.size();
+        if (!try_expand_pack_arg(solver, fid, scope, maybe_move_map, args.start[i], eids)) {
+            issue = true;
+            continue;
+        }
+        counts[i] = static_cast<HirSize>(eids.size() - before);
+    }
+    if (issue) {
+        return {};
+    }
+    llvm::SmallVector<ast_expr_t, 8> elems{};
+    llvm::SmallVector<ast_expr_t*, 8> expanded_args{};
+    elems.reserve(eids.size());
+    size_t next = 0;
+    for (size_t i = 0; i < args.len; ++i) {
+        ast_expr_t* arg = args.start[i];
+        if (arg->type != AST_EXPR_PACK_EXPAND) {
+            expanded_args.push_back(arg);
+            continue;
+        }
+        for (HirSize k = 0; k < counts[i]; ++k) {
+            ast_expr_t& elem = elems.emplace_back();
+            elem.type = AST_EXPR_PACK_ELEM;
+            elem.expr.pack_elem
+                = ast_expr_pack_elem_t{.origin = arg, .presolved = eids[next++].raw()};
+            elem.first = arg->first;
+            elem.last = arg->last;
+            expanded_args.push_back(&elem);
+        }
+    }
+    ast_expr_t call = *expr;
+    call.expr.fn_call.args
+        = ast_slice_of_exprs_t{.start = expanded_args.data(), .len = expanded_args.size()};
+    return solve_fn_call_impl(solver, fid, scope, maybe_move_map, &call, maybe_self_val,
+                              maybe_into_tid);
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope,
+                                               OptId<MoveMapId> maybe_move_map,
+                                               const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
+                                               OptId<TypeId> maybe_into_tid) {
     assert(expr->type == AST_EXPR_FN_CALL);
 
     Context& context = solver.get_context();
@@ -2338,6 +2449,13 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     // record this now so we know better if we've previously generated diagnostics. this is
     // helpful for try_compt_fn_call(...)'s diagnostic propagation logic
     [[maybe_unused]] const auto prior_diag_cnt = context.diagnostic_count();
+
+    if (const ast_slice_of_exprs_t args = expr->expr.fn_call.args;
+        std::any_of(args.start, args.start + args.len,
+                    [](const ast_expr_t* arg) { return arg->type == AST_EXPR_PACK_EXPAND; })) {
+        return solve_expanded_fn_call(solver, fid, scope, maybe_move_map, expr, maybe_self_val,
+                                      maybe_into_tid);
+    }
 
     // try to find our function, instantiated generic function, or raw generic function (in this
     // case we must later deduce generic arguments)

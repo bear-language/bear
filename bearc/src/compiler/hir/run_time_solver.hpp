@@ -51,6 +51,15 @@ class RuntimeSolver {
     InlineIdMap<DefId, CountId> owned_idx;
     llvm::SmallVector<DefId> live_defs;
     llvm::SmallVector<DefId> stmt_temps;
+    struct PendingPackMove {
+        ExecId reserved;
+        ExecId place;
+        DefId tmp;
+        TypeId tid;
+        DefId member;
+        Span span;
+    };
+    llvm::SmallVector<PendingPackMove> pending_pack_moves;
     HirSize conditional_depth{};
     static constexpr size_t MAX_COMPT_FOR_ITERATIONS = 512;
 
@@ -123,6 +132,9 @@ class RuntimeSolver {
     [[nodiscard]] OptId<ExecId> consume(LexicalCtx lctx, ExecId eid);
 
     [[nodiscard]] OptId<ExecId> materialize(ExecId eid, bool mut, bool movable = false);
+    [[nodiscard]] bool try_expand_runtime_pack(ExecId place_eid, IdSlice<DefId> members, Span span,
+                                               llvm::SmallVectorImpl<ExecId>& out);
+    [[nodiscard]] OptId<ExecId> resolve_pack_elem(LexicalCtx lctx, const ast_expr_t* expr);
 
     [[nodiscard]] OptId<TypeId> infer_type_from_exec(ExecId eid) {
         return context.infer_type_from_exec(eid);

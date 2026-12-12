@@ -13,12 +13,13 @@
 #include "compiler/hir/expr_solver.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "compiler/hir/run_time_solver.hpp"
+#include "compiler/hir/type_resolver.hpp"
 #include <iostream>
 
 namespace hir {
 
-[[nodiscard]] OptId<GenericArgId> deduction_step_helper(Context& context, TypeId tid,
-                                                        DeductionStep step) {
+[[nodiscard]] OptId<GenericArgId> deduction_step_helper(Context& context, DefVisitor& def_visitor,
+                                                        TypeId tid, DeductionStep step) {
     TypeId curr = tid;
     while (step.depth) {
         const auto& ty = context.type(curr);
@@ -48,7 +49,7 @@ namespace hir {
     }
 
     const auto try_nested_generic_arg
-        = [&context,
+        = [&context, &def_visitor,
            &step] [[nodiscard]] (GenericArgIdSliceId gen_args_slice_id) -> OptId<GenericArgId> {
         const auto args = context.gen_arg_id_slice(gen_args_slice_id);
         if (step.sub_idx >= args.len()) {
@@ -63,7 +64,7 @@ namespace hir {
             }
             return {};
         }
-        return deduction_step_helper(context, arg.as<TypeId>(), next);
+        return deduction_step_helper(context, def_visitor, arg.as<TypeId>(), next);
     };
 
     const auto gen_args_of = [&context](DefId did, OptId<GenericArgIdSliceId> maybe_slice) {
@@ -98,19 +99,40 @@ namespace hir {
                   .as<DefVariable>()
                   .type_id;
 
-        return deduction_step_helper(context, sub_tid, context.deduction_step(step.next.as_id()));
+        return deduction_step_helper(context, def_visitor, sub_tid,
+                                     context.deduction_step(step.next.as_id()));
     }
     if (ty.template holds<TypeFnPtr>()) {
         TypeFnPtr tfnp = ty.as<TypeFnPtr>();
-        if (step.sub_idx == DeductionStep::RETURN_TYPE && tfnp.return_type.has_value()) {
-            return deduction_step_helper(context, tfnp.return_type.as_id(),
+        if (step.sub_idx == DeductionStep::RETURN_TYPE) {
+            const TypeId return_tid = tfnp.return_type.has_value()
+                                          ? tfnp.return_type.as_id()
+                                          : context.type_for_builtin(builtin_type::voidd);
+            return deduction_step_helper(context, def_visitor, return_tid,
+                                         context.deduction_step(step.next.as_id()));
+        }
+        if (step.pack) {
+            if (step.sub_idx > tfnp.param_types.len()) {
+                return {};
+            }
+            llvm::SmallVector<TypeId, 8> rest{};
+            for (HirSize i = step.sub_idx; i < tfnp.param_types.len(); ++i) {
+                rest.push_back(context.type_id(tfnp.param_types.get(i)));
+            }
+            const auto maybe_tuple_tid
+                = TypeResolver{context, def_visitor}.make_anon_struct_type(rest);
+            if (maybe_tuple_tid.empty()) {
+                return {};
+            }
+            return deduction_step_helper(context, def_visitor, maybe_tuple_tid.as_id(),
                                          context.deduction_step(step.next.as_id()));
         }
         if (step.sub_idx >= tfnp.param_types.len()) {
             return {};
         }
         const auto sub_tid = context.type_id(tfnp.param_types.get(step.sub_idx));
-        return deduction_step_helper(context, sub_tid, context.deduction_step(step.next.as_id()));
+        return deduction_step_helper(context, def_visitor, sub_tid,
+                                     context.deduction_step(step.next.as_id()));
     }
 
     return {};
@@ -136,7 +158,8 @@ namespace hir {
 }
 
 [[nodiscard]] OptId<GenericArgIdSliceId>
-try_generic_args_from_deduction_guide(Context& context, DeductionGuideId guide_id,
+try_generic_args_from_deduction_guide(Context& context, DefVisitor& def_visitor,
+                                      DeductionGuideId guide_id,
                                       llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
                                       llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx) {
     llvm::SmallVector<GenericArgId> gen_args{};
@@ -162,7 +185,8 @@ try_generic_args_from_deduction_guide(Context& context, DeductionGuideId guide_i
         if (maybe_tid.empty()) {
             return {};
         }
-        const auto maybe_deduced = deduction_step_helper(context, maybe_tid.as_id(), step);
+        const auto maybe_deduced
+            = deduction_step_helper(context, def_visitor, maybe_tid.as_id(), step);
         if (maybe_deduced.empty()) {
             return {};
         }

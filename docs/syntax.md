@@ -10,6 +10,7 @@
         - e.g. `mut *i32` (mutable ptr), `*mut i32` == `*i32 mut` (ptr to mutable i32), `mut [3]i32` (mutable array), `[3]mut i32` == `[3]i32 mut` (array of mutable i32s)
         - references are the exception: `&mut T` is a mutable borrow
     - | FnPtr: `mut`? `*` `fn` `(` Parameter(s) `)` `->` ReturnType
+        - `mut`? `*` `fn` `(` \[Type `,`]... Type `...` `)` `->` ReturnType
     - | BaseType:
         - Signed integers: `i8, i16, i32, i64`
         - | Unsigned integers: `u8, u16, u32, u64, usize`
@@ -48,6 +49,7 @@
     - | Tuple: `(` Expression `,` ... `)` 
     - | FunctionCall: Expression `(` Argument(s) `)`
         - Arguments: Expression `,` Expression `,` ...
+        - PackExpansion: Expression `...`
     - | Borrow: `&` `mut`? Expression
     - | AddressOf: `^` `mut`? Expression
     - | Dereference: Expression `.*`
@@ -85,6 +87,7 @@
     - | ImportStatement: `import` ExternalLanguage? PathLiteral `;` 
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
     - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]?  `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
+        - PackParameter: Type `...` Identifier
     - | GenericParams: `<` Identifier HasClause? `,` ... `>` 
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
     - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? HasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 

@@ -66,6 +66,7 @@ typedef struct ast_type_fn_ptr {
     /// optional if void
     ast_type_t* return_type;
     bool mut;
+    bool pack;
 } ast_type_fn_ptr_t;
 
 typedef struct ast_type_wrapped {

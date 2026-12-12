@@ -16,6 +16,8 @@
 
 namespace hir {
 
+class DefVisitor;
+
 struct DeductionStep {
     using id_type = DeductionStepId;
     /// the indexed order for this deduction step e.g. which argument we are
@@ -27,6 +29,8 @@ struct DeductionStep {
     static constexpr HirSize RETURN_TYPE = HIR_SIZE_MAX;
     static constexpr HirSize ARRAY_LEN = HIR_SIZE_MAX - 1;
     static constexpr HirSize ARG_VALUE = HIR_SIZE_MAX - 2;
+    /// sub_idx names a trailing `T...` function pointer param, which takes the rest of the params
+    bool pack{false};
     /// the absent of next implies this is the terminal step
     OptId<DeductionStepId> next{};
 };
@@ -34,7 +38,8 @@ struct DeductionStep {
 [[nodiscard]] const ast_stmt_t* try_unravel_instance_fields(const ast_stmt_t* stmt);
 
 [[nodiscard]] OptId<GenericArgIdSliceId>
-try_generic_args_from_deduction_guide(Context& context, DeductionGuideId guide_id,
+try_generic_args_from_deduction_guide(Context& context, DefVisitor& def_visitor,
+                                      DeductionGuideId guide_id,
                                       llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
                                       llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx = {});
 

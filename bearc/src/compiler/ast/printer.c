@@ -253,6 +253,9 @@ static void print_type(ast_type_t* type) {
         for (size_t i = 0; i < types.len; i++) {
             print_type(types.start[i]);
         }
+        if (type->type.fn_ptr.pack) {
+            print_delineator_from_type(TOK_ELLIPSE);
+        }
         print_closing_delim_from_type(TOK_RPAREN);
         if (type->type.fn_ptr.return_type) {
             print_delineator_from_type(TOK_RARROW);
@@ -781,6 +784,15 @@ void pretty_print_expr(const ast_expr_t* expression) {
         if (expr.expr.ptr_intrinsic.value) {
             pretty_print_expr(expr.expr.ptr_intrinsic.value);
         }
+        print_closing_green_brace();
+        break;
+    case AST_EXPR_PACK_EXPAND:
+        print_title("pack expansion");
+        pretty_print_expr(expr.expr.pack_expand.inner);
+        print_closing_green_brace();
+        break;
+    case AST_EXPR_PACK_ELEM:
+        print_title("pack element");
         print_closing_green_brace();
         break;
     }

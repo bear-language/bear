@@ -4303,14 +4303,16 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
             step.sub_idx = 0; // reset since return type failed
         }
 
-        for (size_t i = 0; i < canon_base_type->type.fn_ptr.param_types.len; ++i) {
-            const ast_type_t* sub_type = canon_base_type->type.fn_ptr.param_types.start[i];
-            const auto maybe_nested = nested_type(sub_type);
+        const ast_slice_of_types_t fn_params = canon_base_type->type.fn_ptr.param_types;
+        for (size_t i = 0; i < fn_params.len; ++i) {
+            step.pack = canon_base_type->type.fn_ptr.pack && i + 1 == fn_params.len;
+            const auto maybe_nested = nested_type(fn_params.start[i]);
             if (maybe_nested.has_value()) {
                 return maybe_nested;
             }
             ++step.sub_idx;
         }
+        step.pack = false;
         break;
     }
 
@@ -4491,14 +4493,16 @@ Context::recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice
             step.sub_idx = 0; // reset since return type failed
         }
 
-        for (size_t i = 0; i < canon_base_type->type.fn_ptr.param_types.len; ++i) {
-            const ast_type_t* sub_type = canon_base_type->type.fn_ptr.param_types.start[i];
-            const auto maybe_nested = nested_type(sub_type);
+        const ast_slice_of_types_t fn_params = canon_base_type->type.fn_ptr.param_types;
+        for (size_t i = 0; i < fn_params.len; ++i) {
+            step.pack = canon_base_type->type.fn_ptr.pack && i + 1 == fn_params.len;
+            const auto maybe_nested = nested_type(fn_params.start[i]);
             if (maybe_nested.has_value()) {
                 return maybe_nested;
             }
             ++step.sub_idx;
         }
+        step.pack = false;
         break;
     }
 

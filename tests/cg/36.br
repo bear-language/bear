@@ -5,21 +5,21 @@ import "std/print.br";
 
 deftype Shared = struct(*mut std..Mutex<i32>, i32);
 
-fn work(Shared s) -> i32 {
-    for (mut i32 i = 0; i < s.1; i++) {
-        std..MutexGuard<i32> g = s.0.*.lock();
+fn work(*mut std..Mutex<i32> m, i32 n) -> i32 {
+    for (mut i32 i = 0; i < n; i++) {
+        std..MutexGuard<i32> g = m.*.lock();
         g.get() += 1;
     }
-    return s.1;
+    return n;
 }
 
 fn main() -> i32 {
     mut var m = std..Mutex..new::<i32>(0);
     *mut var pm = ^mut m;
-    mut var a = std..spawn(work, (pm, 100000));
-    mut var b = std..spawn(work, (pm, 200000));
+    mut var a = std..spawn(work, pm, 100000);
+    mut var b = std..spawn(work, pm, 200000);
     {
-        std..Thread<i32> _c = std..spawn::<Shared, i32>(work, (pm, 300000));
+        std..Thread<i32> _c = std..spawn::<Shared, i32>(work, pm, 300000);
     }
     i32 ra = a.join();
     i32 rb = b.join();

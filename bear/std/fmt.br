@@ -268,7 +268,7 @@ fn format_into<str FMT, W, T>(&mut W out, str FMT, T ... args) {
 /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
 fn format<str FMT, T>(str FMT, T ... args) -> String {
     mut String out = String..new();
-    format_into(&mut out, FMT, args);
+    format_into(&mut out, FMT, args...);
     return out;
 }
 

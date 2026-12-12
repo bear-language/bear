@@ -47,11 +47,11 @@ fn println<T>(T val) => fmt..println("{}", val)
 mod fmt {
 
 /// prints `args` formatted per `FMT` in one write; see `std..fmt..format_into` for the syntax
-fn print<str FMT, T>(str FMT, T ... args) => std..print(String..from_fmt(FMT, args))
+fn print<str FMT, T>(str FMT, T ... args) => std..print(String..from_fmt(FMT, args...))
 
 /// like `std..fmt..print`, with a trailing newline in the same write
 fn println<str FMT, T>(str FMT, T ... args) {
-    mut String out = String..from_fmt(FMT, args);
+    mut String out = String..from_fmt(FMT, args...);
     out.push('\n');
     std..print(out);
 }

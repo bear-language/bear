@@ -1,0 +1,43 @@
+// tests/cg/47.br
+
+import "std/sync.br";
+
+struct Ticket has Destruct {
+    *mut std..Mutex<i32> drops;
+    i32 id;
+
+    mt mut destruct() {
+        std..MutexGuard<i32> g = self.drops.*.lock();
+        g.get() += 1;
+    }
+}
+
+fn worker(i32 a, Ticket t, i32 b) -> i32 => a + t.id + b;
+fn answer() -> i32 => 42;
+fn nothing(*mut i32 out, i32 v) {
+    out.* = v;
+}
+
+fn main() -> i32 {
+    mut var drops = std..Mutex..new::<i32>(0);
+    *mut var pd = ^mut drops;
+    mut i32 seen = 0;
+    {
+        mut var a = std..spawn(worker, 10, Ticket{.drops = pd, .id = 2}, 30);
+        mut var b = std..spawn(answer);
+        mut var c = std..spawn(nothing, ^mut seen, 42);
+        if a.join() != 42 || b.join() != 42 {
+            return 1;
+        }
+        c.join();
+        if seen != 42 {
+            return 2;
+        }
+    }
+    *fn(struct(i32, Ticket, i32)...) -> i32 f = worker;
+    struct(i32, Ticket, i32) args = (1, Ticket{.drops = pd, .id = 40}, 1);
+    if f(args...) != 42 {
+        return 3;
+    }
+    return 42 if drops.load() == 2 else 4;
+}

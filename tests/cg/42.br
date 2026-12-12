@@ -21,7 +21,7 @@ fn main() -> i32 {
     void b = pass(a);
     var c = id(b);
     var _ = c;
-    mut std..Thread<void> t = std..spawn::<i32, void>(work, 3);
+    mut std..Thread<void> t = std..spawn(work, 3);
     void r = t.join();
     var _ = r;
     return 42;
