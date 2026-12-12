@@ -1,0 +1,77 @@
+// tests/std/rc_cg.br
+
+import "std/memory.br";
+
+struct Ticket has Destruct {
+    i32 id;
+    *mut i32 drops;
+
+    mt mut destruct() {
+        self.drops.* += 1;
+    }
+}
+
+fn main() -> i32 {
+    use std..Rc;
+    use std..Weak;
+    mut i32 drops = 0;
+
+    {
+        mut var a = Rc..new(Ticket{.id = 7, .drops = ^mut drops});
+        if a.get().id != 7 || a.strong_count() != 1 || a.get_mut() == null {
+            return 1;
+        }
+        {
+            var b = a.clone();
+            if a.strong_count() != 2 || !Rc..ptr_eq(&a, &b) || a.get_mut() != null {
+                return 2;
+            }
+        }
+        if a.strong_count() != 1 || drops != 0 {
+            return 3;
+        }
+        a.get_mut().*.id = 8;
+        if a.get().id != 8 {
+            return 4;
+        }
+    }
+    if drops != 1 {
+        return 5;
+    }
+
+    Ticket owned = Rc..into_inner(Rc..new(Ticket{.id = 9, .drops = ^mut drops}));
+    if owned.id != 9 || drops != 1 {
+        return 6;
+    }
+
+    {
+        var w = Rc..new(Ticket{.id = 3, .drops = ^mut drops}).downgrade();
+        if w.strong_count() != 0 || drops != 2 {
+            return 7;
+        }
+    }
+
+    {
+        mut var a = Rc..new(Ticket{.id = 4, .drops = ^mut drops});
+        Weak<Ticket> w = a.downgrade();
+        Weak<Ticket> w2 = w.clone();
+        if a.weak_count() != 2 || a.get_mut() != null {
+            return 8;
+        }
+        {
+            var up = w.upgrade();
+            if up.get().id != 4 || a.strong_count() != 2 {
+                return 9;
+            }
+        }
+        Ticket last = Rc..into_inner(a);
+        if last.id != 4 || w2.strong_count() != 0 || drops != 2 {
+            return 10;
+        }
+    }
+    if drops != 3 {
+        return 11;
+    }
+
+    return 42;
+}

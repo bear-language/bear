@@ -40,6 +40,8 @@ RUN_TESTS = [
     (["std/print_cg.br", "-g"], 42, PRINT_STDOUT),
     (["std/memory_cg.br"], 42),
     (["std/memory_cg.br", "-g"], 42),
+    (["std/rc_cg.br"], 42),
+    (["std/rc_cg.br", "-g"], 42),
     (["std/sync_cg.br"], 42),
     (["std/sync_cg.br", "-g"], 42),
 ]

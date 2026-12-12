@@ -100,4 +100,119 @@ struct Box<T> has Destruct {
     }
 }
 
+hid mod internal {
+
+struct RcInner<T> {
+    usize strong;
+    usize weak;
+    T value;
+}
+
+} // mod internal
+
+/// non-atomic reference-counted pointer to a heap-allocated `T`
+struct Rc<T> has Destruct {
+    *mut internal..RcInner<T> inner;
+
+    /// moves `value` to the heap with a strong count of 1
+    fn new(T value) -> Self {
+        *mut internal..RcInner<T> inner = alloc();
+        @ptr_write(inner, internal..RcInner::<T>{.strong = 1, .weak = 1, .value = value});
+        return {.inner = inner};
+    }
+
+    /// moves the value out of `rc`; the allocation is freed unless a `Weak` still refers to it
+    /// @panic if other `Rc`s share the value
+    fn into_inner(mut Rc<T> rc) -> T {
+        if rc.inner->strong != 1 {
+            @panic("std..Rc: into_inner on a shared Rc");
+        }
+        T value = @ptr_read(^rc.inner->value);
+        rc.inner->strong = 0;
+        rc.release_weak();
+        rc.inner = null;
+        return value;
+    }
+
+    /// whether `a` and `b` share the same allocation (i.e. point to the same memory)
+    fn ptr_eq(&Rc<T> a, &Rc<T> b) -> bool => a.inner == b.inner
+
+    /// returns a new `Rc` sharing this value, bumping the strong count
+    mt clone() -> Rc<T> {
+        ++self.inner->strong;
+        return {.inner = self.inner};
+    }
+
+    /// returns a new `Weak` to this value, bumping the weak count
+    mt downgrade() -> Weak<T> {
+        ++self.inner->weak;
+        return Weak::<T>{.inner = self.inner};
+    }
+
+    /// gets a reference to the shared value
+    mt get() -> &T => &self.inner->value
+
+    /// gets a pointer to the value if this is the only `Rc` and no `Weak` exists, else null
+    mt mut get_mut() -> *mut T {
+        if self.inner->strong != 1 || self.inner->weak != 1 {
+            return null;
+        }
+        return ^mut self.inner->value;
+    }
+
+    /// gets how many `Rc`s share this value
+    mt strong_count() -> usize => self.inner->strong
+
+    /// gets how many `Weak`s refer to this value
+    mt weak_count() -> usize => self.inner->weak - 1
+
+    /// releases the one weak reference the `Rc`s hold together, freeing the allocation once the
+    /// weak count reaches 0
+    hid mt release_weak() {
+        if --self.inner->weak == 0 {
+            dealloc(self.inner);
+        }
+    }
+
+    mt mut destruct() {
+        if self.inner == null {
+            return;
+        }
+        if --self.inner->strong == 0 {
+            drop(@ptr_read(^self.inner->value));
+            self.release_weak();
+        }
+    }
+}
+
+/// non-owning reference to an `Rc`'s value, made with `Rc.downgrade`
+struct Weak<T> has Destruct {
+    *mut internal..RcInner<T> inner;
+    
+    /// returns a new `Weak` to the same value, bumping the weak count
+    mt clone() -> Weak<T> {
+        ++self.inner->weak;
+        return {.inner = self.inner};
+    }
+
+    /// returns a new `Rc` sharing the value, bumping the strong count
+    /// @panic if the value has already been dropped (check `strong_count` first)
+    mt upgrade() -> Rc<T> {
+        if self.inner->strong == 0 {
+            @panic("std..Weak: upgrade after the value was dropped");
+        }
+        ++self.inner->strong;
+        return Rc::<T>{.inner = self.inner};
+    }
+
+    /// gets how many `Rc`s share the value; 0 once it has been dropped
+    mt strong_count() -> usize => self.inner->strong
+
+    mt mut destruct() {
+        if --self.inner->weak == 0 {
+            dealloc(self.inner);
+        }
+    }
+}
+
 } // mod std
