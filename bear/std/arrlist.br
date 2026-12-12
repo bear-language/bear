@@ -18,6 +18,19 @@ hid mod internal {
 
 fn c_realloc(*mut void p, usize size) -> *mut void => realloc(p, size);
 
+// TODO: make this be T has Copy once it's impl'd
+fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
+    mut ArrList<T> arrlist = ArrList..new::<T>();
+
+    arrlist.realloc(max(sl.len, arrlist.capacity()));
+
+    for var i in 0...sl.len {
+        arrlist.push(sl[i]);
+    }
+
+    return arrlist;
+}
+
 } // mod internal
 
 struct ArrList<T> has Default + Destruct {
@@ -36,7 +49,7 @@ struct ArrList<T> has Default + Destruct {
 
     fn from<P>(P val) -> ArrList<T> {
         if compt @same_type(P, [&]mut T) || @same_type(P, [&]T) {
-            return arrlist_from_slice::<T>(val);
+            return internal..arrlist_from_slice::<T>(val);
         } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
             return from_arr(val);
         } else {
@@ -118,20 +131,5 @@ struct ArrList<T> has Default + Destruct {
         free(self.elems as *mut void);
     }
 }
-
-// TODO: make this be T has Copy once it's impl'd
-fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
-    mut ArrList<T> arrlist = ArrList..new::<T>();
-
-    arrlist.realloc(max(sl.len, arrlist.capacity()));
-
-    for var i in 0...sl.len {
-        arrlist.push(sl[i]);
-    }
-
-    return arrlist;
-}
-
-fn arrlist_from_arr<T, usize N>([N]T arr) -> ArrList<T> => ArrList..from_arr::<T, N>(arr);
 
 } // mod std

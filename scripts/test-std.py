@@ -43,7 +43,7 @@ RUN_TESTS = [
 ]
 
 DIAG_TESTS = [
-    ("std/arrlist_hir.br", 3),
+    ("std/arrlist_hir.br", 4),
 ]
 
 SUMMARY = re.compile(r"^(\d+) (?:error|warning|note|tip)s? generated\.$", re.MULTILINE)

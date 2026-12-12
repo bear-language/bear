@@ -13,5 +13,6 @@ fn test_arrlist_non_copyable() {
     use std..ArrList;
 
     [1]Owned arr = [Owned{.x = 1}];
-    var _ = std..arrlist_from_slice::<Owned>(arr); // oops, can't move non-copyable elems out of a borrowed slice
+    [&]Owned sl = arr;
+    var _ = ArrList..from::<Owned>(sl); // oops, can't move non-copyable elems out of a borrowed slice
 }

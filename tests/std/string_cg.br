@@ -80,7 +80,7 @@ fn main() -> i32 {
         return 14;
     }
 
-    mut std..ArrList<i32> list = std..arrlist_from_arr([5, 6, 7]);
+    mut std..ArrList<i32> list = std..ArrList..from_arr([5, 6, 7]);
     [&]i32 view = list.to_slice();
     if view.len != 3 || view[0] + view[2] != 12 {
         return 15;
