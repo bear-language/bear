@@ -113,7 +113,7 @@ hid fn new_start<T, R>(*mut R result, *fn(T...) -> R f, T args) -> *mut void {
 
 hid fn start_thread<T, R>(*mut R result, *fn(T...) -> R f, T args) -> CPthread {
     mut CPthread id = 0;
-    if pthread_create(^mut id, null, bear_std_thread_entry, new_start(result, f, args)) != 0 {
+    if pthread_create(^id, null, bear_std_thread_entry, new_start(result, f, args)) != 0 {
         @panic("std..spawn: pthread_create failed");
     }
     return id;

@@ -66,23 +66,23 @@ fn main() -> i32 {
     }
     mut i32 drops = 0;
     {
-        Ticket a = {.drops = ^mut drops};
-        Ticket b = {.drops = ^mut drops};
+        Ticket a = {.drops = ^drops};
+        Ticket b = {.drops = ^drops};
         var _ = consume(a, 3, b);
         if drops != 2 {
             return 10;
         }
-        Ticket c = {.drops = ^mut drops};
-        Ticket d = {.drops = ^mut drops};
+        Ticket c = {.drops = ^drops};
+        Ticket d = {.drops = ^drops};
         var _ = consume((c, d));
         if drops != 4 {
             return 11;
         }
-        Ticket e = {.drops = ^mut drops};
-        Ticket f = {.drops = ^mut drops};
+        Ticket e = {.drops = ^drops};
+        Ticket f = {.drops = ^drops};
         var _ = take_tuple((e, f));
-        Ticket g = {.drops = ^mut drops};
-        Ticket h = {.drops = ^mut drops};
+        Ticket g = {.drops = ^drops};
+        Ticket h = {.drops = ^drops};
         struct(Ticket, Ticket) kept = (g, h);
         if drops != 6 {
             return 12;

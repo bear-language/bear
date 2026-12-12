@@ -17,7 +17,7 @@ fn main() -> i32 {
     mut i32 drops = 0;
 
     {
-        mut var a = Rc..new(Ticket{.id = 7, .drops = ^mut drops});
+        mut var a = Rc..new(Ticket{.id = 7, .drops = ^drops});
         if a.get().id != 7 || a.strong_count() != 1 || a.get_mut() == null {
             return 1;
         }
@@ -39,20 +39,20 @@ fn main() -> i32 {
         return 5;
     }
 
-    Ticket owned = Rc..into_inner(Rc..new(Ticket{.id = 9, .drops = ^mut drops}));
+    Ticket owned = Rc..into_inner(Rc..new(Ticket{.id = 9, .drops = ^drops}));
     if owned.id != 9 || drops != 1 {
         return 6;
     }
 
     {
-        var w = Rc..new(Ticket{.id = 3, .drops = ^mut drops}).downgrade();
+        var w = Rc..new(Ticket{.id = 3, .drops = ^drops}).downgrade();
         if w.strong_count() != 0 || drops != 2 {
             return 7;
         }
     }
 
     {
-        mut var a = Rc..new(Ticket{.id = 4, .drops = ^mut drops});
+        mut var a = Rc..new(Ticket{.id = 4, .drops = ^drops});
         Weak<Ticket> w = a.downgrade();
         Weak<Ticket> w2 = w.clone();
         if a.weak_count() != 2 || a.get_mut() != null {

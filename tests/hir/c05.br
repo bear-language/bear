@@ -17,7 +17,7 @@ fn main() -> i32 {
     var _ = @static_assert @same_type(typeof(p), *fn(i32, i32) -> i32);
     var _ = call(add, 40, 2) + call(zero) + q(1, 2) + z();
     mut i32 out = 0;
-    var v = call(noop, ^mut out);
+    var v = call(noop, ^out);
     var _ = @static_assert @same_type(typeof(v), void);
     *fn(i32...) -> i32 bad = add; // error: not a tuple
     var _ = call(add, 1); // error: wrong arity for the deduced pack

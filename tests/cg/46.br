@@ -40,7 +40,7 @@ fn main() -> i32 {
         return 1;
     }
     mut i32 calls = 0;
-    if add3(make(^mut calls)..., 4) != 234 || calls != 1 {
+    if add3(make(^calls)..., 4) != 234 || calls != 1 {
         return 2;
     }
     if total(t...) != 6 || forward(t...) != 6 || forward(1, 2) != 3 {
@@ -56,16 +56,16 @@ fn main() -> i32 {
     mut i32 drops = 0;
     {
         struct(Ticket, Ticket) p
-            = (Ticket{.drops = ^mut drops, .id = 4}, Ticket{.drops = ^mut drops, .id = 2});
+            = (Ticket{.drops = ^drops, .id = 4}, Ticket{.drops = ^drops, .id = 2});
         if ids(p...) != 42 || drops != 2 {
             return 6;
         }
-        struct(Ticket, i32) q = (Ticket{.drops = ^mut drops, .id = 7}, 0);
+        struct(Ticket, i32) q = (Ticket{.drops = ^drops, .id = 7}, 0);
         if first_id(q...) != 7 || drops != 3 {
             return 7;
         }
         struct(Ticket, Ticket) r
-            = (Ticket{.drops = ^mut drops, .id = 5}, Ticket{.drops = ^mut drops, .id = 6});
+            = (Ticket{.drops = ^drops, .id = 5}, Ticket{.drops = ^drops, .id = 6});
         if ids_after(r.1.id, r...) != 656 || drops != 5 {
             return 9;
         }

@@ -203,7 +203,7 @@ hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val) {
         out.push_uint_radix(int_magnitude::<T>(val), spec_radix(spec_type(SPEC)), spec_type(SPEC) == 'X');
     } else if compt is_float::<T>() {
         [64]mut char buf;
-        i32 n = snprintf(^mut buf[0], 64, spec_c_fmt(SPEC), val as f64);
+        i32 n = snprintf(^buf[0], 64, spec_c_fmt(SPEC), val as f64);
         out.push_slice(buf[0...min(max(n, 0) as usize, 63)]);
     } else {
         push_printable(&mut out, &val);

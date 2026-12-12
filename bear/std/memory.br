@@ -64,7 +64,7 @@ fn alloc_slice<T>(usize n) -> [&]mut T => alloc_n::<T>(n)[0...n]
 
 fn dealloc_slice<T>([&]mut T sl) {
     if sl.len != 0 {
-        dealloc(^mut sl[0]);
+        dealloc(^sl[0]);
     }
 }
 
@@ -157,7 +157,7 @@ struct Rc<T> has Destruct {
         if self.inner->strong != 1 || self.inner->weak != 1 {
             return null;
         }
-        return ^mut self.inner->value;
+        return ^self.inner->value;
     }
 
     /// gets how many `Rc`s share this value

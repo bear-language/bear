@@ -16,7 +16,7 @@ fn g(mut P<i32> q) -> bool {
 }
 fn main() -> i32 {
     mut i32 v = 1;
-    mut *mut i32 x = ^mut v;
+    mut *mut i32 x = ^v;
     x = null;
     if x != null {
         return 1;
@@ -26,8 +26,8 @@ fn main() -> i32 {
     if raw != null {
         return 2;
     }
-    Q q = {.p = ^mut v};
-    P<i32> p = {.p = ^mut v};
+    Q q = {.p = ^v};
+    P<i32> p = {.p = ^v};
     if !f(q) || !g(p) {
         return 3;
     }

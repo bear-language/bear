@@ -15,7 +15,7 @@ fn work(*mut std..Mutex<i32> m, i32 n) -> i32 {
 
 fn main() -> i32 {
     mut var m = std..Mutex..new::<i32>(0);
-    *mut var pm = ^mut m;
+    *mut var pm = ^m;
     mut var a = std..spawn_with(work, (pm, 100000));
     mut var b = std..spawn(work, pm, 200000);
     {

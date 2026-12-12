@@ -68,7 +68,7 @@ fn main() -> i32 {
     {
         mut ArrList<Ticket> queue = ArrList..new::<Ticket>();
         for var id in 0...3 {
-            queue.push(Ticket{.id = id, .drops = ^mut drops});
+            queue.push(Ticket{.id = id, .drops = ^drops});
         }
         Ticket last = queue.pop();
         if last.id != 2 || drops != 0 {
@@ -81,7 +81,7 @@ fn main() -> i32 {
 
     drops = 0;
     {
-        [2]Ticket pair = [Ticket{.id = 7, .drops = ^mut drops}, Ticket{.id = 8, .drops = ^mut drops}];
+        [2]Ticket pair = [Ticket{.id = 7, .drops = ^drops}, Ticket{.id = 8, .drops = ^drops}];
         mut ArrList<Ticket> owned = ArrList..from::<Ticket>(pair);
         if owned.size() != 2 || owned.at(1).id != 8 || drops != 0 {
             return 11;
@@ -114,9 +114,9 @@ fn main() -> i32 {
     drops = 0;
     {
         [3]Ticket batch = [
-            Ticket{.id = 4, .drops = ^mut drops},
-            Ticket{.id = 5, .drops = ^mut drops},
-            Ticket{.id = 6, .drops = ^mut drops},
+            Ticket{.id = 4, .drops = ^drops},
+            Ticket{.id = 5, .drops = ^drops},
+            Ticket{.id = 6, .drops = ^drops},
         ];
         mut ArrList<Ticket> inferred = ArrList..from_arr(batch);
         Ticket last = inferred.pop();
@@ -130,7 +130,7 @@ fn main() -> i32 {
 
     drops = 0;
     {
-        mut ArrList<Ticket> direct = ArrList..from_arr([Ticket{.id = 1, .drops = ^mut drops}]);
+        mut ArrList<Ticket> direct = ArrList..from_arr([Ticket{.id = 1, .drops = ^drops}]);
         if direct.size() != 1 || direct.at(0).id != 1 || drops != 0 {
             return 14;
         }

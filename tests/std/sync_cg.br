@@ -40,7 +40,7 @@ fn main() -> i32 {
         return 1;
     }
 
-    mut var l = Future..lazy(count, ^mut calls, 21);
+    mut var l = Future..lazy(count, ^calls, 21);
     if calls != 0 {
         return 2;
     }
@@ -49,13 +49,13 @@ fn main() -> i32 {
     }
 
     {
-        var _unused = Future..lazy(holds, Ticket{.id = 7, .drops = ^mut drops});
+        var _unused = Future..lazy(holds, Ticket{.id = 7, .drops = ^drops});
     }
     if drops != 1 {
         return 4;
     }
 
-    mut var lt = Future..lazy(holds, Ticket{.id = 8, .drops = ^mut drops});
+    mut var lt = Future..lazy(holds, Ticket{.id = 8, .drops = ^drops});
     if lt.get() != 8 || drops != 2 {
         return 5;
     }
@@ -67,7 +67,7 @@ fn main() -> i32 {
 
     {
         var _unjoined = Future..eager(add, 5, 6);
-        var _ = Future..ready(Ticket{.id = 9, .drops = ^mut drops});
+        var _ = Future..ready(Ticket{.id = 9, .drops = ^drops});
     }
     if drops != 3 {
         return 7;
