@@ -252,7 +252,8 @@ template <hir::IsId T> class IdSlice {
     }
     [[nodiscard]] constexpr IdSlice sub_slice(HirSize begin_index,
                                               HirSize end_index) const noexcept {
-        return IdSlice{first_ + begin_index, end_index};
+        assert(begin_index <= end_index && end_index <= len_);
+        return IdSlice{get(begin_index), end_index - begin_index};
     }
 
     [[nodiscard]] constexpr IdIdx<T> begin() const noexcept { return first_; }

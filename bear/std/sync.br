@@ -11,20 +11,30 @@
 
 import "std/cstd.br";
 import "std/posix.br";
+import "std/memory.br";
 
-hid struct ThreadRun {
+mod std {
+
+hid mod internal {
+
+struct ThreadRun {
     *fn(*mut void) run;
+    *fn(*mut void) discard;
+}
+
+fn run_start(*mut void raw) {
+    *fn(*mut void) run = (raw as *mut ThreadRun).*.run;
+    run(raw);
 }
 
 export C {
     fn bear_std_thread_entry(*mut void raw) -> *mut void {
-        *fn(*mut void) run = (raw as *mut ThreadRun).*.run;
-        run(raw);
+        run_start(raw);
         return null;
     }
 }
 
-mod std {
+} // mod internal
 
 hid compt usize PTHREAD_MUTEX_BYTES = 64;
 
@@ -74,6 +84,7 @@ struct Mutex<T> has Destruct {
 
 hid struct ThreadStart<T, R> {
     *fn(*mut void) run;
+    *fn(*mut void) discard;
     *fn(T...) -> R f;
     *mut R result;
     T args;
@@ -88,6 +99,26 @@ hid fn run_thread<T, R>(*mut void raw) {
     @ptr_write(result, f(args...));
 }
 
+hid fn discard_start<T, R>(*mut void raw) {
+    drop(@ptr_read(raw as *mut ThreadStart<T, R>));
+    free(raw);
+}
+
+hid fn new_start<T, R>(*mut R result, *fn(T...) -> R f, T args) -> *mut void {
+    *mut ThreadStart<T, R> start = alloc();
+    @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .discard = discard_start::<T, R>, .f = f, .result = result,
+                                          .args = args});
+    return start as *mut void;
+}
+
+hid fn start_thread<T, R>(*mut R result, *fn(T...) -> R f, T args) -> CPthread {
+    mut CPthread id = 0;
+    if pthread_create(^mut id, null, bear_std_thread_entry, new_start(result, f, args)) != 0 {
+        @panic("std..spawn: pthread_create failed");
+    }
+    return id;
+}
+
 struct Thread<R> has Destruct {
     CPthread id;
     *mut R result;
@@ -100,7 +131,7 @@ struct Thread<R> has Destruct {
         var _ = pthread_join(self.id, null);
         self.joined = true;
         R value = @ptr_read(self.result);
-        free(self.result as *mut void);
+        dealloc(self.result);
         return value;
     }
 
@@ -112,39 +143,76 @@ struct Thread<R> has Destruct {
 }
 
 fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
-    *mut R result = malloc(@sizeof(R)) as *mut R;
-    *mut var start
-        = malloc(@sizeof(ThreadStart<T, R>)) as *mut ThreadStart<T, R>;
-    @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .f = f, .result = result,
-                                          .args = args});
-    mut CPthread id = 0;
-    if pthread_create(^mut id, null, bear_std_thread_entry, start as *mut void) != 0 {
-        @panic("std..spawn: pthread_create failed");
-    }
-    return {.id = id, .result = result, .joined = false};
+    *mut R result = alloc();
+    return {.id = start_thread(result, f, args), .result = result, .joined = false};
 }
 
 fn spawn_with<T, R>(*fn(T...) -> R f, T args) -> Thread<R> => spawn(f, args...)
 
 struct Future<R> has Destruct {
-    *mut Thread<R> thr;
+    // TODO: hold the result inline in an Opt<R> once variants are lowered
+    hid *mut R result;
+    hid *mut void job;
+    hid CPthread thread;
+    hid bool joinable;
 
-    fn eager<T, R>(*fn(T...) -> R f, T ... args) -> Self {
-        *var p = malloc(@sizeof(Thread<R>));
-        @ptr_write(p as typeof thr, spawn(f, args...));
-        return {.thr = p as typeof thr};
+    fn ready(R value) -> Self {
+        *mut R result = alloc();
+        @ptr_write(result, value);
+        return {.result = result, .job = null, .thread = 0, .joinable = false};
     }
 
-    mt mut destruct() {
-        if self.thr != null {
-            drop(@ptr_read(self.thr));
-            free(self.thr as *mut void);
+    fn eager<T>(*fn(T...) -> R f, T ... args) -> Self {
+        *mut R result = alloc();
+        return {.result = result, .job = null, .thread = start_thread(result, f, args),
+                .joinable = true};
+    }
+
+    fn lazy<T>(*fn(T...) -> R f, T ... args) -> Self {
+        *mut R result = alloc();
+        return {.result = result, .job = new_start(result, f, args), .thread = 0,
+                .joinable = false};
+    }
+
+    fn into_inner(mut Self fut) -> R {
+        fut.resolve();
+        R value = @ptr_read(fut.result);
+        dealloc(fut.result);
+        fut.result = null;
+        return value;
+    }
+
+    mt mut get() -> &R {
+        self.resolve();
+        return &self.result.*;
+    }
+
+    hid mt mut resolve() {
+        self.join_thread();
+        if self.job != null {
+            *mut void job = self.job;
+            self.job = null;
+            internal..run_start(job);
         }
     }
 
-    mt mut get() -> R => self.thr->join();
-}
+    hid mt mut join_thread() {
+        if self.joinable {
+            var _ = pthread_join(self.thread, null);
+            self.joinable = false;
+        }
+    }
 
-fn eager_fut<T, R>(*fn(T...) -> R f, T ... args) -> Future<R> => Future..eager::<R>(f, args...)
+    mt mut destruct() {
+        self.join_thread();
+        if self.job != null {
+            *fn(*mut void) discard = (self.job as *mut internal..ThreadRun).*.discard;
+            discard(self.job);
+        } else if self.result != null {
+            drop(@ptr_read(self.result));
+        }
+        dealloc(self.result);
+    }
+}
 
 } // mod std

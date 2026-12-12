@@ -1,0 +1,20 @@
+// tests/cg/50.br
+
+struct Pt {
+    i32 x;
+}
+fn value() -> i32 => 1
+mod outer {
+struct Pt {
+    i64 y;
+}
+fn value() -> i32 => 2
+fn test() -> i32 {
+    ..Pt p = ..Pt{.x = 40};
+    Pt q = Pt{.y = 0};
+    var _ = q;
+    var _ = @static_assert @same_type(typeof(p), ..Pt);
+    return p.x + ..value() + value() - 1;
+}
+} // mod outer
+fn main() -> i32 => outer..test()

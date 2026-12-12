@@ -257,7 +257,7 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
         inner = parser_invalid_type_and_toss_next_tkn(p);
     }
 
-    else if (token_is_builtin_type_or_id(first_type)) {
+    else if (parser_peek_starts_id_slice(p)) {
         leading_id = parse_id_token_slice(p, TOK_SCOPE_RES);
         inner = parse_type_base_with_leading_id(p, leading_id);
     }
@@ -446,7 +446,7 @@ ast_generic_arg_t* parse_generic_arg(parser_t* p) {
     if (token_is_non_id_type_idicator(parser_peek(p)->type) || parser_peek_is_tuple_type(p, 0)) {
         is_type = true;
         type = parse_type(p);
-    } else if (token_is_builtin_type_or_id(parser_peek(p)->type)) {
+    } else if (parser_peek_starts_id_slice(p)) {
         token_ptr_slice_t leading_id = parse_id_token_slice(p, TOK_SCOPE_RES);
         next_type = parser_peek(p)->type;
         if (token_is_posttype_indicator(next_type)) {

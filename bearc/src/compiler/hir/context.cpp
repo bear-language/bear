@@ -2277,7 +2277,7 @@ OptId<DefId> Context::look_up_local_namespace(ScopeId scope, SymbolId sid) const
 
 OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
                                      IdSlice<SymbolId> id_slice, Span id_span) {
-    ScopeId curr_scope = scope;
+    ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
     for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
         SymbolId sid = symbol_ids.at(sidx);
         // base case, last elem should be the variable
@@ -2358,7 +2358,7 @@ DefId Context::guard_hid_namespace(ScopeId scope, DefId did, IdSlice<SymbolId> i
 OptId<DefId> Context::look_up_scoped_bypassing_visibility(auto on_first, auto on_last,
                                                           ScopeId scope,
                                                           IdSlice<SymbolId> id_slice) {
-    ScopeId curr_scope = scope;
+    ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
     for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
         SymbolId sid = symbol_ids.at(sidx);
         // base case, last elem should be the variable
@@ -4194,7 +4194,7 @@ Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericPar
 
 [[nodiscard]] OptId<DeductionGuideId>
 Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
-                                        IdSlice<GenericParamId> gen_params) {
+                                        IdSlice<GenericParamId> gen_params, bool self_is_generic) {
     if (!params.len) {
         return {};
     }
@@ -4219,8 +4219,9 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
             }
         }
         // we know params.len >= 1
-        const auto maybe_ded_step
-            = recursive_deduction_step_helper_for_params(step, params, params.start[0]->type, sid);
+        const auto maybe_ded_step = recursive_deduction_step_helper_for_params(
+            step, params, params.start[0]->type, sid, false,
+            self_is_generic ? gen_params : IdSlice<GenericParamId>{});
         if (maybe_ded_step.empty()) {
             return {};
         }
@@ -4232,11 +4233,11 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
 
 [[nodiscard]] OptId<DeductionStepId> Context::recursive_deduction_step_helper_for_params(
     DeductionStep step, ast_slice_of_params_t params, const ast_type_t* curr_type, SymbolId sid,
-    bool nested) {
-    const auto nested_type = [this, &step, sid, &params] [[nodiscard]] (
+    bool nested, IdSlice<GenericParamId> self_params) {
+    const auto nested_type = [this, &step, sid, &params, self_params] [[nodiscard]] (
                                  const ast_type_t* nested_type) -> OptId<DeductionStepId> {
         const OptId<DeductionStepId> maybe_nested = recursive_deduction_step_helper_for_params(
-            DeductionStep{}, params, nested_type, sid, true); // nested = true
+            DeductionStep{}, params, nested_type, sid, true, self_params); // nested = true
         if (maybe_nested.has_value()) {
             step.next = maybe_nested;
             return deduction_steps.emplace_and_get_id(step);
@@ -4263,8 +4264,21 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
     switch (canon_base_type->tag) {
     case AST_TYPE_BASE: {
         const auto id_slice = canon_base_type->type.base.id;
-        if (id_slice.len == 1 && symbol_id(id_slice.start[0]) == sid) {
+        if (id_slice.len != 1) {
+            break;
+        }
+        const SymbolId base_sid = symbol_id(id_slice.start[0]);
+        if (base_sid == sid) {
             return deduction_steps.emplace_and_get_id(step);
+        }
+        if (base_sid == symbol_id<"Self">()) {
+            for (auto it = self_params.begin(); it != self_params.end(); ++it) {
+                if (gen_param(it).name == sid) {
+                    step.next = deduction_steps.emplace_and_get_id(DeductionStep{});
+                    return deduction_steps.emplace_and_get_id(step);
+                }
+                ++step.sub_idx;
+            }
         }
         break;
     }
@@ -4364,8 +4378,8 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
         if (step.order_idx >= params.len) {
             return {};
         }
-        return recursive_deduction_step_helper_for_params(step, params,
-                                                          params.start[step.order_idx]->type, sid);
+        return recursive_deduction_step_helper_for_params(
+            step, params, params.start[step.order_idx]->type, sid, false, self_params);
     }
     return {};
 }

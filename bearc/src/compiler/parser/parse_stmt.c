@@ -196,7 +196,7 @@ ast_stmt_t* parse_stmt(parser_t* p) {
 
     ast_expr_t* leading_expr = NULL;
     // parse things with a leading id (varname or type)
-    if (token_is_builtin_type_or_id(parser_peek(p)->type)) {
+    if (parser_peek_starts_id_slice(p)) {
 
         token_ptr_slice_t leading_id = parse_id_token_slice(p, TOK_SCOPE_RES);
         next_type = parser_peek(p)->type;
@@ -649,7 +649,7 @@ ast_stmt_t* parse_stmt_decl(parser_t* p) {
     }
 
     // guard against definitely malformed decls ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    if (!(token_is_builtin_type_or_id(next_type) || token_is_non_id_type_idicator(next_type)
+    if (!(parser_peek_starts_id_slice(p) || token_is_non_id_type_idicator(next_type)
           || parser_peek_is_tuple_type(p, 0)
           || (next_type == TOK_STAR && parser_peek_n(p, 1)->type == TOK_FN))) {
         // if equal, this means we're almost certainly we're trailing a malformed decl
@@ -966,7 +966,7 @@ ast_generic_parameter_t* parse_generic_param(parser_t* p) {
     if (t0 == TOK_IDENTIFIER && (t1 == TOK_COMMA || t1 == TOK_GT || t1 == TOK_HAS)) {
         gen_param->tag = AST_GENERIC_PARAM_TYPE;
         gen_param->param.generic_type = parse_id_with_contracts(p);
-    } else if (token_is_non_id_type_idicator(t0) || token_is_builtin_type_or_id(t0)
+    } else if (token_is_non_id_type_idicator(t0) || parser_peek_starts_id_slice(p)
                || parser_peek_is_tuple_type(p, 0)) {
         gen_param->tag = AST_GENERIC_PARAM_VAR;
         gen_param->param.generic_var = parse_param(p);
@@ -1323,7 +1323,7 @@ static ast_stmt_t* parse_extern_block_decl(parser_t* p) {
     if (token_is_function_leading_kw(t)) {
         return parse_fn_prototype(p);
     }
-    if (token_is_builtin_type_or_id(t) || token_is_non_id_type_idicator(t)
+    if (parser_peek_starts_id_slice(p) || token_is_non_id_type_idicator(t)
         || parser_peek_is_tuple_type(p, 0)) {
         return parse_extern_var_decl(p);
     }
@@ -1438,7 +1438,7 @@ ast_stmt_t* parse_stmt_var_or_fn_decl(parser_t* p) {
     }
 
     // guard against definitely malformed decls ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    if (!(token_is_builtin_type_or_id(next_type) || token_is_non_id_type_idicator(next_type)
+    if (!(parser_peek_starts_id_slice(p) || token_is_non_id_type_idicator(next_type)
           || parser_peek_is_tuple_type(p, 0)
           || (next_type == TOK_STAR && parser_peek_n(p, 1)->type == TOK_FN))) {
         // if equal, this means we're almost certainly we're trailing a malformed decl

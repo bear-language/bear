@@ -11,6 +11,7 @@
 import "std/cstd.br";
 import "std/fmt.br";
 import "std/math.br";
+import "std/memory.br";
 
 
 mod std {
@@ -85,11 +86,7 @@ struct String has Default + Destruct
         while grown <= n {
             grown *= GROWN_FACTOR;
         }
-        *mut void p = realloc(self.chars as *mut void, grown);
-        if p == null {
-            @panic("std..String: out of memory");
-        }
-        self.chars = p as *mut char;
+        self.chars = realloc_n(self.chars, grown);
         self.chars[self.sz] = NUL;
         self.cap = grown;
     }
@@ -215,7 +212,7 @@ struct String has Default + Destruct
     }
 
     mt mut destruct() {
-        free(self.chars as *mut void);
+        dealloc(self.chars);
     }
 }
 

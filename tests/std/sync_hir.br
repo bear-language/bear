@@ -1,0 +1,50 @@
+// tests/std/sync_hir.br
+
+import "std/sync.br";
+import "std/print.br";
+
+struct Ticket has Destruct {
+    i32 id;
+    mt mut destruct() {
+        var _ = self.id;
+    }
+}
+
+fn worker(i32 a, i32 b) -> i32 {
+    mut i32 accum;
+    for var i in 0...4 {
+        ++accum;
+    }
+    return accum + a + b;
+}
+
+fn make_ticket(i32 id) -> Ticket => Ticket{.id = id}
+
+fn main() {
+    use std..*;
+    mut var a = std..Future..eager(worker, 1, 2);
+    mut Future::i32 b = Future..lazy(worker, 1, 2);
+    mut var c = Future..ready(3);
+    fmt..println("{} + {} + {}", a.get(), b.get(), c.get());
+
+    var _ = @static_assert @same_type(typeof(Future..eager(worker, 1, 2)), Future<i32>);
+    var _ = @static_assert @same_type(typeof(Future..ready(1 as u8)), Future<u8>);
+    var _ = @static_assert @same_type(typeof(Future..lazy(make_ticket, 1)), Future<Ticket>);
+    var _ = @static_assert @same_type(typeof(spawn(worker, 1, 2)), Thread<i32>);
+    var _ = @static_assert @same_type(typeof(Future..into_inner(Future..ready(2))), i32);
+
+    mut var t = Future..lazy(make_ticket, 4);
+    &Ticket peeked = &t.get();
+    var _ = peeked.id;
+    Ticket owned = Future..into_inner(Future..eager(make_ticket, 5));
+    var _ = owned.id;
+
+    Ticket stolen = t.get(); // oops, can't move a non-copyable result out of the cached `&R`
+    var d = Future..ready(1);
+    var _ = d.get(); // oops, `get` resolves and caches, so it needs a `mut` future
+    var _ = Future..eager(worker, 1); // oops, too few args for `worker`
+    var _ = Future..lazy(worker, 1, true); // oops, `bool` is not an `i32`
+    Future<i32> wrong = Future..ready(true); // oops, deduced `Future<bool>`
+    a.resolve(); // oops, `resolve` is hid
+    var _ = a.result; // oops, `result` is hid
+}

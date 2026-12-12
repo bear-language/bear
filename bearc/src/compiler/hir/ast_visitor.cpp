@@ -233,8 +233,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
 
         } else {
             enum abi_lang abi = maybe_abi.value();
-            register_top_level_stmts(abi == abi_lang::bear ? scope : context.root_scope(),
-                                     stmt->stmt.extern_export_block.decls,
+            register_top_level_stmts(scope, stmt->stmt.extern_export_block.decls,
                                      abi == abi_lang::bear ? parent : std::nullopt, abi, gen_state);
         }
         return {};
@@ -312,14 +311,16 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     // get symbol from token
     SymbolId name = context.symbol_id_for_identifier_tkn(name_tkn);
 
+    const ScopeId name_scope = abi == abi_lang::c && parent.empty() ? context.root_scope() : scope;
+
     // check for redefintion
     OptId<DefId> already_defined{};
     switch (kind) {
     case scope_kind::variable:
-        already_defined = context.scope(scope).already_defines_variable(name);
+        already_defined = context.scope(name_scope).already_defines_variable(name);
         break;
     case scope_kind::type:
-        already_defined = context.scope(scope).already_defines_type(name);
+        already_defined = context.scope(name_scope).already_defines_type(name);
         break;
     default:
         break;
@@ -372,7 +373,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             // specializations shouldn't map name to def_id since their generic args are how we look
             // them up!
             if (!currently_instatiating_a_specialized_generic) {
-                context.scope(scope).insert_variable(name, did);
+                context.scope(name_scope).insert_variable(name, did);
             }
             if (stmt->type == AST_STMT_FN_DECL || stmt->type == AST_STMT_FN_PROTOTYPE) {
                 const bool is_small_scope = !stmts.has_value();
@@ -387,7 +388,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             // specializations shouldn't map name to def_id since their generic args are how we look
             // them up!
             if (!currently_instatiating_a_specialized_generic) {
-                context.scope(scope).insert_type(name, did);
+                context.scope(name_scope).insert_type(name, did);
             }
             // if the type (namely a variant field decl) doesn't have statements then the scope
             // needn't be large

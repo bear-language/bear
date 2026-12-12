@@ -1,0 +1,25 @@
+// tests/cg/49.br
+
+mod outer {
+
+mod inner {
+
+hid fn helper(i32 x) -> i32 => x * 2
+
+hid struct Pair {
+    i32 a;
+    i32 b;
+}
+
+export C {
+    fn bear_cg49_entry(i32 x) -> i32 {
+        Pair p = Pair{.a = helper(x), .b = 2};
+        return p.a + p.b;
+    }
+}
+
+} // mod inner
+
+} // mod outer
+
+fn main() -> i32 => bear_cg49_entry(20)

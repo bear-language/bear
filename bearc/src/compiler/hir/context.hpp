@@ -258,7 +258,7 @@ class Context {
                            GenericArgIdSliceId gen_args_id,
                            OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr) {
         TickableGenArgSlice targs{gen_arg_id_slice(gen_args_id)};
-        ScopeId curr_scope = scope;
+        ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
         for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
             SymbolId sid = symbol_ids.at(sidx);
             // base case, last elem should be the variable
@@ -352,6 +352,13 @@ class Context {
                                                    Span id_span);
     [[nodiscard]] OptId<DefId> look_up_scoped_namespace(ScopeId scope, IdSlice<SymbolId> id_slice,
                                                         Span id_span);
+    [[nodiscard]] ScopeId scoped_look_up_start(ScopeId scope, IdSlice<SymbolId>& id_slice) {
+        if (id_slice.len() > 1 && symbol_ids.at(id_slice.begin()) == symbol_id<"..">()) {
+            id_slice = id_slice.sub_slice(1, id_slice.len());
+            return root_scope();
+        }
+        return scope;
+    }
     DefId guard_hid(auto F, ScopeId scope, DefId did, IdSlice<SymbolId> id_slice, Span id_span) {
         const Def& defin = this->def(did);
         if (defin.pub) {
@@ -983,8 +990,8 @@ class Context {
                                      IdSlice<GenericParamId> gen_params);
 
     [[nodiscard]] OptId<DeductionGuideId>
-    try_deduction_guide_for_params(ast_slice_of_params_t params,
-                                   IdSlice<GenericParamId> gen_params);
+    try_deduction_guide_for_params(ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params,
+                                   bool self_is_generic = false);
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
@@ -1421,10 +1428,9 @@ class Context {
     void register_intrinsic_files();
 
     [[nodiscard]] bool array_len_names(const ast_type_t* type, SymbolId sid);
-    [[nodiscard]] OptId<DeductionStepId>
-    recursive_deduction_step_helper_for_params(DeductionStep step, ast_slice_of_params_t params,
-                                               const ast_type_t* curr_type, SymbolId sid,
-                                               bool nested = false);
+    [[nodiscard]] OptId<DeductionStepId> recursive_deduction_step_helper_for_params(
+        DeductionStep step, ast_slice_of_params_t params, const ast_type_t* curr_type, SymbolId sid,
+        bool nested = false, IdSlice<GenericParamId> self_params = {});
     [[nodiscard]] OptId<DeductionStepId>
     recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice_of_stmts_t stmts,
                                               const ast_type_t* curr_type, SymbolId sid,

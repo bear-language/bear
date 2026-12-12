@@ -9,6 +9,8 @@ struct Wrap<T> {
     fn pair(T a, T b) -> struct(T, T) => (a, b);
     fn from_ptr(*T p) -> Self => {.value = p.*};
     fn unwrap(Wrap<T> w) -> T => w.value;
+    fn unwrap_self(Self w) -> T => w.value;
+    fn peek(&Self w) -> T => w.value;
     fn convert<U>(T value, U _) -> T => value;
     fn tagged(i32 _, T value) -> T => value;
     fn empty() -> i32 => 0;
@@ -25,6 +27,8 @@ fn main() -> i32 {
     var f = Wrap..from_ptr(^big);
     var _ = @static_assert @same_type(typeof(f), Wrap<i64>);
     var _ = @static_assert @same_type(typeof(Wrap..unwrap(f)), i64);
+    var _ = @static_assert @same_type(typeof(Wrap..unwrap_self(f)), i64);
+    var _ = @static_assert @same_type(typeof(Wrap..peek(&w)), i32);
     var _ = @static_assert @same_type(typeof(Wrap..convert(true, 1)), bool);
     var _ = Wrap..tagged(0, w);
     var _ = Wrap..new::<i32>(1);

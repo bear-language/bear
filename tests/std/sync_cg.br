@@ -1,0 +1,77 @@
+// tests/std/sync_cg.br
+
+import "std/sync.br";
+import "std/memory.br";
+
+struct Ticket has Destruct {
+    i32 id;
+    *mut i32 drops;
+
+    mt mut destruct() {
+        self.drops.* += 1;
+    }
+}
+
+fn add(i32 a, i32 b) -> i32 {
+    mut i32 accum = 0;
+    for var i in 0...1000 {
+        accum += i % 3;
+    }
+    return accum - 999 + a + b;
+}
+
+fn count(*mut i32 calls, i32 x) -> i32 {
+    calls.* += 1;
+    return x * 2;
+}
+
+fn holds(Ticket t) -> i32 => t.id
+
+fn boxed(i64 x) -> std..Box<i64> => std..Box..new(x)
+
+fn main() -> i32 {
+    use std..*;
+    mut i32 calls = 0;
+    mut i32 drops = 0;
+
+    mut var e = Future..eager(add, 1, 2);
+    mut Future<i32> r = Future..ready(4);
+    if e.get() != 3 || e.get() != 3 || r.get() != 4 {
+        return 1;
+    }
+
+    mut var l = Future..lazy(count, ^mut calls, 21);
+    if calls != 0 {
+        return 2;
+    }
+    if l.get() != 42 || l.get() != 42 || calls != 1 {
+        return 3;
+    }
+
+    {
+        var _unused = Future..lazy(holds, Ticket{.id = 7, .drops = ^mut drops});
+    }
+    if drops != 1 {
+        return 4;
+    }
+
+    mut var lt = Future..lazy(holds, Ticket{.id = 8, .drops = ^mut drops});
+    if lt.get() != 8 || drops != 2 {
+        return 5;
+    }
+
+    Box<i64> b = Future..into_inner(Future..eager(boxed, 40 as i64));
+    if b.get() != 40 {
+        return 6;
+    }
+
+    {
+        var _unjoined = Future..eager(add, 5, 6);
+        var _ = Future..ready(Ticket{.id = 9, .drops = ^mut drops});
+    }
+    if drops != 3 {
+        return 7;
+    }
+
+    return 42;
+}

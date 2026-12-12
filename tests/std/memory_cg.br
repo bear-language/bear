@@ -1,6 +1,6 @@
-// tests/std/ptr_cg.br
+// tests/std/memory_cg.br
 
-import "std/ptr.br";
+import "std/memory.br";
 
 struct Ticket has Destruct {
     i32 id;
@@ -62,6 +62,52 @@ fn main() -> i32 {
     if drops != 12 {
         return 6;
     }
+
+    *mut [3]i64 raw = std..alloc();
+    @ptr_write(raw, [1, 2, 3]);
+    i64 sum = raw.*[0] + raw.*[1] + raw.*[2];
+    std..dealloc(raw);
+    if sum != 6 {
+        return 20;
+    }
+
+    mut *mut i32 many = std..alloc_n(4);
+    for var i in 0...4 {
+        many[i as usize] = i;
+    }
+    many = std..realloc_n(many, 64);
+    many[63] = 60;
+    i32 total = many[0] + many[1] + many[2] + many[3] + many[63];
+    std..dealloc(many);
+    if total != 66 {
+        return 21;
+    }
+
+    [&]mut i64 sl = std..alloc_slice(5);
+    for var i in 0...sl.len {
+        sl[i] = 8;
+    }
+    i64 last = sl[4];
+    usize n = sl.len;
+    std..dealloc_slice(sl);
+    if last != 8 || n != 5 {
+        return 22;
+    }
+
+    *mut i32 small = std..alloc();
+    small.* = 7;
+    *mut [4]i32 wide = std..realloc::<[4]i32>(small);
+    i32 kept = wide.*[0];
+    std..dealloc(wide);
+    if kept != 7 {
+        return 24;
+    }
+
+    [&]mut i64 none = std..alloc_slice(0);
+    if none.len != 0 {
+        return 23;
+    }
+    std..dealloc_slice(none);
 
     return 42;
 }

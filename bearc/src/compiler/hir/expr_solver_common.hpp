@@ -1566,7 +1566,7 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
     llvm::SmallVector<OptId<ExecId>, 8> presolved(args.len);
     OptId<GenericArgIdSliceId> maybe_gen_args{};
     if (const auto maybe_guide = context.try_deduction_guide_for_params(
-            fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params)) {
+            fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params, true)) {
         bool poisoned = false;
         maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
                                                           maybe_guide.as_id(), presolved, poisoned);

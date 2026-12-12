@@ -10,13 +10,12 @@
 
 import "std/cstd.br";
 import "std/math.br";
+import "std/memory.br";
 
 
 mod std {
 
 hid mod internal {
-
-fn c_realloc(*mut void p, usize size) -> *mut void => realloc(p, size);
 
 // TODO: make this be T has Copy once it's impl'd
 fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
@@ -68,10 +67,7 @@ struct ArrList<T> has Default + Destruct {
 
     hid mt mut try_init(usize sz) {
         if self.elems == null {
-            self.elems = malloc(sz * @sizeof(T)) as *mut T;
-            if self.elems == null {
-                @panic("std..ArrList: out of memory");
-            }
+            self.elems = alloc_n(sz);
         }
     }
 
@@ -80,12 +76,7 @@ struct ArrList<T> has Default + Destruct {
             return;
         }
 
-        *mut void grown = internal..c_realloc(self.elems as *mut void, cap * @sizeof(T));
-        if grown == null {
-            @panic("std..ArrList: out of memory");
-        }
-
-        self.elems = grown as *mut T;
+        self.elems = realloc_n(self.elems, cap);
         self.cap = cap;
     }
 
@@ -128,7 +119,7 @@ struct ArrList<T> has Default + Destruct {
         for (mut usize i = 0; i < self.sz; i++) {
             drop(@ptr_read(self.elems + i));
         }
-        free(self.elems as *mut void);
+        dealloc(self.elems);
     }
 }
 

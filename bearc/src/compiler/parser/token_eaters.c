@@ -319,6 +319,12 @@ bool parser_peek_is_tuple_type(parser_t* p, size_t n) {
     return parser_peek_n(p, n)->type == TOK_STRUCT && parser_peek_n(p, n + 1)->type == TOK_LPAREN;
 }
 
+bool parser_peek_starts_id_slice(parser_t* p) {
+    const token_type_e t = parser_peek(p)->type;
+    return token_is_builtin_type_or_id(t)
+           || (t == TOK_SCOPE_RES && parser_peek_n(p, 1)->type == TOK_IDENTIFIER);
+}
+
 bool token_is_generic_opener(token_type_e t) { return t == TOK_GENERIC_SEP || t == TOK_LT; }
 
 bool token_is_preunary_op_expecting_type(token_type_e t) {

@@ -113,7 +113,7 @@ static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom, bo
     ast_expr_t* lhs = opt_atom;
     // if no atoms, try to parse atoms as lhs ~~~~~~~~~~~~~~~~~~~
     if (!lhs) {
-        if (token_is_builtin_type_or_id(first_type)) {
+        if (parser_peek_starts_id_slice(p)) {
 
             lhs = parse_id(p);
 

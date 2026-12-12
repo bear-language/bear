@@ -38,12 +38,15 @@ RUN_TESTS = [
     (["std/string_cg.br", "-g"], 42),
     (["std/print_cg.br"], 42, PRINT_STDOUT),
     (["std/print_cg.br", "-g"], 42, PRINT_STDOUT),
-    (["std/ptr_cg.br"], 42),
-    (["std/ptr_cg.br", "-g"], 42),
+    (["std/memory_cg.br"], 42),
+    (["std/memory_cg.br", "-g"], 42),
+    (["std/sync_cg.br"], 42),
+    (["std/sync_cg.br", "-g"], 42),
 ]
 
 DIAG_TESTS = [
     ("std/arrlist_hir.br", 4),
+    ("std/sync_hir.br", 12),
 ]
 
 SUMMARY = re.compile(r"^(\d+) (?:error|warning|note|tip)s? generated\.$", re.MULTILINE)

@@ -32,7 +32,7 @@
 #### Expressions
 - Expression:
     - Identifier: \[contains `A`-`Z`, `a`-`z`, `0`-`9`, and `_`; cannot begin with `0`-`9`] 
-    - | ScopableIdentier: Identifier \[`..` Identifier...]?
+    - | ScopableIdentier: `..`? Identifier \[`..` Identifier...]?
     - | IntegerLiteral: \[follows C conventions for decimal and hexidecimal literals, minus suffixes]
     - | FloatingPointLiteral: \[follows C conventions for floating point literals, minus suffixes, and leading points are not allowed]
     - | StringLiteral: \[follows C conventions for string literals]
