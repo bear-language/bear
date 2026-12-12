@@ -124,4 +124,27 @@ fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
     return {.id = id, .result = result, .joined = false};
 }
 
+fn spawn_with<T, R>(*fn(T...) -> R f, T args) -> Thread<R> => spawn(f, args...)
+
+struct Future<R> has Destruct {
+    *mut Thread<R> thr;
+
+    fn eager<T, R>(*fn(T...) -> R f, T ... args) -> Self {
+        *var p = malloc(@sizeof(Thread<R>));
+        @ptr_write(p as typeof thr, spawn(f, args...));
+        return {.thr = p as typeof thr};
+    }
+
+    mt mut destruct() {
+        if self.thr != null {
+            drop(@ptr_read(self.thr));
+            free(self.thr as *mut void);
+        }
+    }
+
+    mt mut get() -> R => self.thr->join();
+}
+
+fn eager_fut<T, R>(*fn(T...) -> R f, T ... args) -> Future<R> => Future..eager::<R>(f, args...)
+
 } // mod std

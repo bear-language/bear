@@ -1,0 +1,35 @@
+// tests/cg/48.br
+
+struct P<T> {
+    *mut T p;
+}
+struct Q {
+    *mut i32 p;
+}
+fn f(mut Q q) -> bool {
+    q.p = null;
+    return q.p == null;
+}
+fn g(mut P<i32> q) -> bool {
+    q.p = null as *mut i32;
+    return q.p == null;
+}
+fn main() -> i32 {
+    mut i32 v = 1;
+    mut *mut i32 x = ^mut v;
+    x = null;
+    if x != null {
+        return 1;
+    }
+    var raw = null as *mut void;
+    var _ = @static_assert @same_type(typeof(raw), *mut void);
+    if raw != null {
+        return 2;
+    }
+    Q q = {.p = ^mut v};
+    P<i32> p = {.p = ^mut v};
+    if !f(q) || !g(p) {
+        return 3;
+    }
+    return 42;
+}

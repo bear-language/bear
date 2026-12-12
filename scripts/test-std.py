@@ -38,6 +38,8 @@ RUN_TESTS = [
     (["std/string_cg.br", "-g"], 42),
     (["std/print_cg.br"], 42, PRINT_STDOUT),
     (["std/print_cg.br", "-g"], 42, PRINT_STDOUT),
+    (["std/ptr_cg.br"], 42),
+    (["std/ptr_cg.br", "-g"], 42),
 ]
 
 DIAG_TESTS = [

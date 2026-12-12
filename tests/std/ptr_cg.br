@@ -1,0 +1,67 @@
+// tests/std/ptr_cg.br
+
+import "std/ptr.br";
+
+struct Ticket has Destruct {
+    i32 id;
+    *mut i32 drops;
+
+    mt mut destruct() {
+        self.drops.* += 1;
+    }
+}
+
+struct Node has Destruct {
+    i32 value;
+    *mut i32 drops;
+    std..Box<Ticket> ticket;
+
+    mt mut destruct() {
+        self.drops.* += 10;
+    }
+}
+
+fn bump(&mut std..Box<i64> b) {
+    b.get_mut() += 1;
+}
+
+fn main() -> i32 {
+    use std..Box;
+    mut i32 drops = 0;
+
+    mut var n = Box..new::<i64>(40);
+    bump(&mut n);
+    n.as_mut_ptr().* += 1;
+    if n.get() != 42 || n.as_ptr().* != 42 {
+        return 1;
+    }
+
+    {
+        var t = Box..new::<Ticket>(Ticket{.id = 7, .drops = ^mut drops});
+        if t.get().id != 7 || drops != 0 {
+            return 2;
+        }
+    }
+    if drops != 1 {
+        return 3;
+    }
+
+    Ticket inner = Box..into_inner::<Ticket>(Box..new::<Ticket>(Ticket{.id = 9, .drops = ^mut drops}));
+    if inner.id != 9 || drops != 1 {
+        return 4;
+    }
+
+    {
+        var node = Box..new::<Node>(Node{.value = 5,
+                                 .drops = ^mut drops,
+                                 .ticket = Box..new::<Ticket>(Ticket{.id = 1, .drops = ^mut drops})});
+        if node.get().ticket.get().id != 1 {
+            return 5;
+        }
+    }
+    if drops != 12 {
+        return 6;
+    }
+
+    return 42;
+}

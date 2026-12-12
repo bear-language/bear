@@ -1192,6 +1192,11 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     }
     const Exec& exec = context.exec(eid);
     const Type& type = context.type(into_tid);
+    if (exec.holds<ExecConst>() && exec.as<ExecConst>().holds<std::nullptr_t>()
+        && type.holds<TypePtr>()) {
+        return context.emplace_exec(ExecCast{.exec = eid, .target_tid = into_tid},
+                                    Span::combine(exec.span, type.span));
+    }
     if (!exec.holds<ExecConst>() || !type.holds<TypeBuiltin>()) {
         context.emplace_diagnostic_with_message_value(
             exec.span, diag_code::cannot_convert_expression_to_type, diag_type::error,

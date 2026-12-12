@@ -168,6 +168,9 @@ struct Type : NodeWithVariantValue<Type> {
     constexpr bool castable_to(const Type& other) const {
         auto vs = Ovld{
             [&other](const TypeBuiltin& t) -> bool {
+                if (t.type == builtin_type::nullpointer) {
+                    return other.holds<TypePtr>();
+                }
                 return other.holds<TypeBuiltin>()
                        && builtin_castable_to(t.type, other.as<TypeBuiltin>().type);
             },
