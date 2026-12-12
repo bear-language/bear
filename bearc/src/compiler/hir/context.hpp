@@ -542,6 +542,10 @@ class Context {
 
     /// emplaces a type, setting its CanonicalTypeId, and returning its TypeId
     [[nodiscard]] TypeId emplace_type(const TypeValue& value, Span span, bool mut);
+    [[nodiscard]] TypeId with_mut(TypeId tid, bool mut);
+    [[nodiscard]] TypeId emplace_ref(TypeId inner, bool mut, Span span);
+    [[nodiscard]] bool ref_is_mut(const Type& ref_ty) const;
+    [[nodiscard]] TypeId with_written_mut(TypeId inferred_tid, TypeId written_tid);
 
     /// accessfor for a def thru a DefId
     [[nodiscard]] Def& def(DefId def_id);
@@ -833,6 +837,7 @@ class Context {
 
     [[nodiscard]] bool is_struct_def(DefId def_id) const;
     [[nodiscard]] bool is_contract_impl_def(DefId def_id) const;
+    [[nodiscard]] bool is_variant_def(DefId def_id) const;
 
     [[nodiscard]] bool is_union_def(DefId def_id) const;
 

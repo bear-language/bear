@@ -77,6 +77,9 @@ class TypeResolver {
             const Def& def = context.def(did);
 
             if (def.holds<DefDeftype>()) {
+                if (mut && is_deftype && context.type(def.as<DefDeftype>().type).holds<TypeRef>()) {
+                    report_mut_on_ref(def.as<DefDeftype>().type, span);
+                }
                 const Type& orig_type = context.type(def.as<DefDeftype>().type);
 
                 // make the true type
@@ -170,6 +173,17 @@ class TypeResolver {
         return {};
     }
 
+    void report_mut_on_ref(TypeId ref_tid, Span span) {
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic(span, diag_code::mut_has_no_effect_on_a_reference_type,
+                                           diag_type::warning));
+        dl.link(context.emplace_diagnostic_with_message_value(
+            span, diag_code::replace_with, diag_type::help,
+            DiagnosticTypeAfterMessage{
+                .tid
+                = context.emplace_ref(context.type(ref_tid).as<TypeRef>().decayed, true, span)}));
+    }
+
     OptId<TypeId> type_ptr_ref(FileId fid, ScopeId scope, const ast_type_t* type) {
         const OptId<TypeId> maybe_inner
             = resolve_type(fid, scope, type->type.ptr_ref.inner, false); // don't need layout info
@@ -189,13 +203,8 @@ class TypeResolver {
         // when this is a ref, &ty:
         const bool outer_mut_as_written = type->type.ptr_ref.mut;
         const bool inner_mut_as_written = context.type(inner_tid).mut;
-        // always make inner not mut since outer mut carries necessary mut info
-        context.type(inner_tid).mut = false;
-        context.type_as_mentioned(inner_tid).mut = false; // this corrects deftypes too
-
-        const TypeId outer_tid = context.emplace_type(TypeRef{.inner = inner_tid},
-                                                      Span(context, fid, type->first, type->last),
-                                                      outer_mut_as_written);
+        const Span ref_span{context, fid, type->first, type->last};
+        const TypeId outer_tid = context.emplace_ref(inner_tid, outer_mut_as_written, ref_span);
 
         // this is actually malformed, but correctable (and was already corrected above)
         if (!outer_mut_as_written && inner_mut_as_written) {
@@ -207,8 +216,7 @@ class TypeResolver {
             // give options for replacing help:
 
             // replace with &mut ty
-            const TypeId other_option_tid = context.emplace_type(
-                TypeRef{.inner = inner_tid}, Span(context, fid, type->first, type->last), true);
+            const TypeId other_option_tid = context.emplace_ref(inner_tid, true, ref_span);
             const auto d1 = context.emplace_diagnostic_with_message_value(
                 outer.span, diag_code::replace_with, diag_type::help,
                 DiagnosticTypeAfterMessage{.tid = other_option_tid});

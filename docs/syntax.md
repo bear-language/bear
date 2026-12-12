@@ -92,7 +92,7 @@
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
     - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? HasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
     - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` `;` | `{` BodyStatement(s) `}`
-    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) `}`
+    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: Identifier `(` Parameter(s) `)`
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? `{` MethodPrototypes `}`
     - | *ContractImplementation*: `contract` \[ScopableIdentier | Generic\] `for` Type `;` | `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`

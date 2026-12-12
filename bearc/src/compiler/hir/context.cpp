@@ -547,18 +547,23 @@ bool Context::try_warn_unnecessarily_declared_mut(DefId did) {
 
     const bool allows_needless_mut = var.allow_needless_mut;
 
-    const Type& ty = type(var.type_id);
+    const Type ty = type(var.type_id);
+    const bool is_ref = ty.holds<TypeRef>();
+    const bool declared_mut = is_ref ? ref_is_mut(ty) : static_cast<bool>(ty.mut);
+    const bool mut_via_alias = is_ref && types.at(var.type_id).holds<TypeDeftype>();
 
-    if (ty.mut && never_mutated && !allows_needless_mut) {
+    if (declared_mut && never_mutated && !allows_needless_mut && !mut_via_alias) {
         DiagLinker dl{*this};
         dl.link(emplace_diagnostic_with_message_value(
             def.span, diag_code::is_declared_mut_but_is_never_mutated, diag_type::warning,
             DiagnosticSymbolBeforeMessage{.sid = def.name}));
+        const TypeId replacement_tid
+            = is_ref                    ? emplace_ref(ty.as<TypeRef>().decayed, false, ty.span)
+              : ty.holds<TypeBuiltin>() ? type_for_builtin(ty.as<TypeBuiltin>().type)
+                                        : emplace_type(ty.value, ty.span, false);
         dl.link(emplace_diagnostic(
             ty.span, diag_code::replace_with, diag_type::help,
-            DiagnosticTypeAfterMessage{.tid = ty.holds<TypeBuiltin>()
-                                                  ? type_for_builtin(ty.as<TypeBuiltin>().type)
-                                                  : emplace_type(ty.value, ty.span, false)},
+            DiagnosticTypeAfterMessage{.tid = replacement_tid},
             DiagnosticSubCode{.sub_code = diag_code::remove_unneeded_mut_qualifier}));
 
         return true;
@@ -1054,10 +1059,22 @@ use isize;
 variant Opt<T> {
     Some(T t),
     None,
+
+    fn force(Self self) -> T => match(self) {
+        Some(T t) => t if compt @same_type(T, decay T)
+                     else &mut t if compt @same_type(T, &mut decay T) else &t,
+        None => @panic("forced a None"),
+    };
 }
 variant Res<T, E> {
     Ok(T t),
     Err(E e),
+
+    fn force(Self self) -> T => match(self) {
+        Ok(T t) => t if compt @same_type(T, decay T)
+                   else &mut t if compt @same_type(T, &mut decay T) else &t,
+        Err(var _) => @panic("forced an Err"),
+    };
 }
 mod std {
 use Opt;
@@ -1987,6 +2004,10 @@ void Context::insert_expr_for_def(DefId did, const ast_expr_t* expr) {
     return def_ast_nodes.at(def_id)->type == AST_STMT_CONTRACT_IMPL;
 }
 
+[[nodiscard]] bool Context::is_variant_def(DefId def_id) const {
+    return def_ast_nodes.at(def_id)->type == AST_STMT_VARIANT_DEF;
+}
+
 [[nodiscard]] bool Context::is_union_def(DefId def_id) const {
     return def_ast_nodes.at(def_id)->type == AST_STMT_UNION_DEF;
 }
@@ -2061,9 +2082,40 @@ Type& Context::type(TypeId id) {
 TypeId Context::try_decay(TypeId tid) const {
     const Type& type = this->type(tid);
     if (type.holds<TypeRef>()) {
-        return type.as<TypeRef>().inner;
+        return type.as<TypeRef>().decayed;
     }
     return tid;
+}
+
+TypeId Context::with_mut(TypeId tid, bool mut) {
+    const Type mentioned = type_as_mentioned(tid);
+    if (type(tid).holds<TypeRef>() || (mentioned.mut == mut && type(tid).mut == mut)) {
+        return tid;
+    }
+    if (mentioned.holds<TypeDeftype>()) {
+        const TypeDeftype deftype = mentioned.as<TypeDeftype>();
+        const TypeId true_tid = with_mut(deftype.true_type, mut);
+        return emplace_type(TypeDeftype{.true_type = true_tid, .definition = deftype.definition},
+                            mentioned.span, mut);
+    }
+    return emplace_type(mentioned.value, mentioned.span, mut);
+}
+
+TypeId Context::emplace_ref(TypeId inner, bool mut, Span span) {
+    const TypeId decayed = with_mut(inner, false);
+    return emplace_type(TypeRef{.inner = mut ? with_mut(inner, true) : decayed, .decayed = decayed},
+                        span, false);
+}
+
+bool Context::ref_is_mut(const Type& ref_ty) const { return type(ref_ty.as<TypeRef>().inner).mut; }
+
+TypeId Context::with_written_mut(TypeId inferred_tid, TypeId written_tid) {
+    const Type written = type(written_tid);
+    const Type inferred = type(inferred_tid);
+    if (written.holds<TypeRef>() && inferred.holds<TypeRef>()) {
+        return emplace_ref(inferred.as<TypeRef>().decayed, ref_is_mut(written), inferred.span);
+    }
+    return emplace_type(inferred.value, inferred.span, written.mut);
 }
 
 DiagnosticId Context::do_todo_diagnostic(Span span, OptId<SymbolId> maybe_sid) {
@@ -2105,7 +2157,8 @@ GenericArgIdSliceId Context::get_arg_id_for_canonical_arg_id(CanonicalGenericArg
 }
 
 TypeId Context::emplace_type(const TypeValue& value, Span span, bool mut) {
-    TypeId tid = types.emplace_and_get_id(value, span, mut);
+    TypeId tid
+        = types.emplace_and_get_id(value, span, mut && !std::holds_alternative<TypeRef>(value));
     // set canonical
     types.at(tid).canonical = canonical_type_table.canonical(tid);
     return tid;
@@ -2514,6 +2567,10 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
     return maybe_def;
 }
 
+[[nodiscard]] static ScopeId member_scope_of(const Def& d) {
+    return d.holds<DefStruct>() ? d.as<DefStruct>().scope : d.as<DefVariant>().scope;
+}
+
 [[nodiscard]] OptId<DefId> Context::look_up_member_function_guarding_hid(DefVisitor& def_visitor,
                                                                          DefId struct_did,
                                                                          SymbolId symbol_id,
@@ -2521,7 +2578,7 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
                                                                          ScopeId local_scope) {
     const Def& struct_def = def(struct_did);
     const SymbolId struct_name = struct_def.name;
-    const ScopeId struct_scope = struct_def.as<DefStruct>().scope;
+    const ScopeId struct_scope = member_scope_of(struct_def);
     auto maybe_did = look_up_variable(struct_scope, symbol_id);
     bool looked_up_on_local = false;
     if (maybe_did.empty()) {
@@ -2533,10 +2590,9 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
     }
     if (maybe_did.empty()) {
         DiagLinker dl{*this};
-        dl.link(report_use_of_undeclared(struct_def.as<DefStruct>().scope, scope_kind::variable,
-                                         symbol_id, id_span,
-                                         {.sub_code = diag_code::not_a_function,
-                                          .local_scope = struct_def.as<DefStruct>().scope}));
+        dl.link(report_use_of_undeclared(
+            struct_scope, scope_kind::variable, symbol_id, id_span,
+            {.sub_code = diag_code::not_a_function, .local_scope = struct_scope}));
         dl.link(emplace_diagnostic_with_message_value(
             name_span_for_def(struct_did), diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = struct_name}));
@@ -2571,7 +2627,7 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
     OptId<GenericArgIdSliceId>* maybe_partial_out) {
     const SymbolId struct_name = struct_def.name;
     const Span struct_span = struct_def.span;
-    const ScopeId struct_scope = struct_def.as<DefStruct>().scope;
+    const ScopeId struct_scope = member_scope_of(struct_def);
     auto maybe_did = look_up_variable(struct_scope, symbol_id);
     bool looked_up_on_local = false;
     if (maybe_did.empty()) {
@@ -2943,14 +2999,12 @@ template <equivalence E>
     assert(from_ty.holds_same<TypeRef>(to_ty));
 
     // cannot assign a const ref to a mut ref
-    if (to_ty.mut && !from_ty.mut) {
+    if (ctx.ref_is_mut(to_ty) && !ctx.ref_is_mut(from_ty)) {
         return false;
     }
 
-    // .as_id() is safe here because we know both of these hold ref types which always have
-    // inner types
-    return assignable_from_type_to_impl<E>(ctx, from_ty.try_inner().as_id(),
-                                           to_ty.try_inner().as_id());
+    return assignable_from_type_to_impl<E>(ctx, from_ty.as<TypeRef>().decayed,
+                                           to_ty.as<TypeRef>().decayed);
 }
 
 template <equivalence E>
@@ -3028,15 +3082,15 @@ bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span fr
             from_span, diag_code::cannot_convert_value_of_type, diag_type::error,
             DiagnosticTypeToType{.from = from, .to = to});
         if (type(from).holds<TypeRef>()
-            && assignable_and_inferable_from_type_to(type(from).try_inner().as_id(), to)) {
+            && assignable_and_inferable_from_type_to(type(from).as<TypeRef>().decayed, to)) {
             const Type& to_ty = type(to);
             const auto inner_replacement_tid
                 = to_ty.mut ? (to_ty.holds<TypeVar>()
                                    ? type_for_var(false)
                                    : emplace_type(to_ty.value, Span::generated(), false))
                             : to;
-            const TypeId replacement_tid = emplace_type(TypeRef{.inner = inner_replacement_tid},
-                                                        Span::generated(), type(from).mut);
+            const TypeId replacement_tid
+                = emplace_ref(inner_replacement_tid, ref_is_mut(type(from)), Span::generated());
             const auto d1 = emplace_diagnostic(
                 to_ty.span, diag_code::replace_with, diag_type::help,
                 DiagnosticCanonicalTypeAfterMessage{.tid = replacement_tid},
@@ -3723,7 +3777,7 @@ OptId<TypeId> Context::self_type_for_fn(ScopeId scope, const ast_stmt_fn_decl_t*
                 = emplace_type(TypeDeftype{.true_type = self_tid, .definition = maybe_did.as_id()},
                                self_span, false);
             // make a reference
-            maybe_self_type = emplace_type(TypeRef{.inner = self_tid}, self_span, fn_decl->is_mut);
+            maybe_self_type = emplace_ref(self_tid, fn_decl->is_mut, self_span);
         }
     }
 
@@ -5463,17 +5517,7 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             if (type(maybe_inner_tid.as_id()).holds<TypeRef>()) {
                 return maybe_inner_tid;
             }
-            const Type& inner_ty = type(maybe_inner_tid.as_id());
-
-            const auto inner_tid
-                = inner_ty.mut
-                      ? emplace_type(inner_ty.value, inner_ty.span, false)
-                      : maybe_inner_tid.as_id(); // ensure inner ty is not mut (since the
-                                                 // mutness is handled by the reference, this is
-                                                 // kinda arbitrary and just an impl detail for
-                                                 // easier understanding of reference types)
-                                                 // but still ensure to not override the inner tid
-            return emplace_type(TypeRef{.inner = inner_tid}, Span::generated(), d.mut);
+            return emplace_ref(maybe_inner_tid.as_id(), d.mut, Span::generated());
         },
         [this](const ExecAddrOf& d) -> OptId<TypeId> {
             const auto maybe_inner = infer_type_from_exec(d.addressed);
@@ -5486,6 +5530,9 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             const auto maybe_tid = infer_type_from_exec(d.dereferenced);
             if (maybe_tid.empty()) {
                 return {};
+            }
+            if (type(maybe_tid.as_id()).holds<TypeRef>()) {
+                return with_mut(type(maybe_tid.as_id()).as<TypeRef>().inner, d.mut);
             }
             // fine since maybe_tid should be a ref/ptr type which has an inner
             const auto inner_tid = type(maybe_tid.as_id()).try_inner().as_id();
@@ -5810,7 +5857,7 @@ OptId<DefId> Context::drop_glue_for(TypeId tid) {
     } else if (ty.holds<TypeVariant>()) {
         span = def(ty.as<TypeVariant>().def_id).span;
     }
-    const TypeId ref_tid = emplace_type(TypeRef{.inner = norm_tid}, span, true);
+    const TypeId ref_tid = emplace_ref(norm_tid, true, span);
     const DefId self_did = register_def(symbol_id<"self">(), false, false, 0, span, nullptr,
                                         DefVariable{.type_id = ref_tid});
     const LexicalCtx lctx{.scope = root_scope(), .map = MoveMapId{}};

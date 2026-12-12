@@ -49,7 +49,8 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
     }
     if (const OptId<DefId> parent = context.def(def).parent;
         parent.has_value() && context.def_ast_node(parent.as_id())
-        && (context.is_struct_def(parent.as_id()) || context.is_contract_impl_def(parent.as_id()))
+        && (context.is_struct_def(parent.as_id()) || context.is_variant_def(parent.as_id())
+            || context.is_contract_impl_def(parent.as_id()))
         && context.resol_state_of(parent.as_id()) == Def::resol_state::top_level_visited) {
         visit_and_resolve_if_needed(parent.as_id());
         const auto after_parent = context.resol_state_of(def);
@@ -237,15 +238,14 @@ DefId DefVisitor::resolve_def(DefId did) {
                     = solver.infer_type_from_exec(maybe_compt_eid.as_id())) {
                     if (ty.holds<TypeRef>()
                         && !context.type(maybe_inferred_tid.as_id()).holds<TypeRef>()) {
-                        maybe_inferred_tid = context.emplace_type(
-                            TypeRef{.inner = maybe_inferred_tid.as_id()}, ty.span, false);
+                        maybe_inferred_tid
+                            = context.emplace_ref(maybe_inferred_tid.as_id(), false, ty.span);
                     }
                     context.guard_non_assignable_inferred_type(
                         maybe_inferred_tid.as_id(), maybe_tid.as_id(),
                         context.exec(maybe_compt_eid.as_id()).span);
-                    maybe_tid = context.emplace_type(context.type(maybe_inferred_tid.as_id()).value,
-                                                     context.type(maybe_inferred_tid.as_id()).span,
-                                                     ty.mut);
+                    maybe_tid
+                        = context.with_written_mut(maybe_inferred_tid.as_id(), maybe_tid.as_id());
                 }
             }
         }
@@ -256,7 +256,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                 DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()});
             auto d1 = context.emplace_diagnostic_with_message_value(
                 ty.span, diag_code::replace_with, diag_type::help,
-                DiagnosticTypeAfterMessage{.tid = ty.as<TypeRef>().inner});
+                DiagnosticTypeAfterMessage{.tid = ty.as<TypeRef>().decayed});
             context.link_diagnostic(d0, d1);
         }
 
@@ -723,16 +723,19 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const auto variants_scope = context.scope_for_def(did);
 
+        const TypeId self_tid
+            = context.emplace_type(TypeVariant{.def_id = did,
+                                               .gen_args_slice = maybe_generic_args,
+                                               .generic = maybe_generic_args.has_value()},
+                                   Span::generated(), false);
+        const Span name_span{context, context.def(did).span.file_id, stmt->stmt.variant_decl.name};
+        context.register_generated_deftype(variants_scope, context.symbol_id<"Self">(), self_tid,
+                                           did, name_span);
         // make the variant visible without generic args inside it's own scope (helpful for
         // matching)
         if (maybe_generic_args.has_value()) {
-            context.register_generated_deftype(
-                variants_scope, context.def(did).name,
-                context.emplace_type(TypeVariant{.def_id = did,
-                                                 .gen_args_slice = maybe_generic_args,
-                                                 .generic = maybe_generic_args.has_value()},
-                                     Span::generated(), false),
-                did, Span{context, context.def(did).span.file_id, stmt->stmt.variant_decl.name});
+            context.register_generated_deftype(variants_scope, context.def(did).name, self_tid, did,
+                                               name_span);
         }
 
         context.def(did).set_value(DefVariant{

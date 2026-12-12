@@ -72,7 +72,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     const Type& orig_which_can_be_ref = context.type(maybe_into_tid.as_id());
 
     // error but still try to solve
-    if (orig_which_can_be_ref.mut && orig_which_can_be_ref.holds<TypeRef>()) {
+    if (orig_which_can_be_ref.holds<TypeRef>() && context.ref_is_mut(orig_which_can_be_ref)) {
         context.emplace_diagnostic_with_message_value(
             Span{context, fid, expr}, diag_code::cannot_assign_compt_value_to_mutable_ref_type,
             diag_type::error, DiagnosticTypeAfterMessage{.tid = maybe_into_tid.as_id()});

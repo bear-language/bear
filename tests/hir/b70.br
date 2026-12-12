@@ -5,12 +5,12 @@
 fn main() {
     deftype MInt = mut i32; // warn cuz mut and unused cuz later redefined and shadowed
     deftype MInt = mut i32; // warn, also this shadowing is fine for local deftypes
-    deftype MRInt = &mut i32; // warn
+    deftype MRInt = &mut i32; // fine, a reference's `mut` is its borrow kind
 
     compt MInt _0 = 1; // fine
 
     var _ = @static_assert(@same_type(MInt, i32));
-    var _ = @static_assert(@same_type(MRInt, &i32));
+    var _ = @static_assert(@same_type(MRInt, &mut i32));
 
 }
 

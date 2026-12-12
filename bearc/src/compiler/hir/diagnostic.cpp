@@ -659,6 +659,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "cannot `use` variable";
     case diag_code::top_level_mut_in_a_deftypes_type_is_ignored:
         return "top-level `mut` in a deftype's type is ignored";
+    case diag_code::mut_has_no_effect_on_a_reference_type:
+        return "`mut` has no effect on a reference type";
     case diag_code::did_you_mean_colon:
     case diag_code::did_you_mean_colon_no_replace:
         return "did you mean:";

@@ -327,16 +327,16 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         // recommend a borrow
         if (into_ty.holds<TypeRef>() && into_ty.try_inner().has_value()
             && (context.is_lvalue(maybe_eid.as_id())
-                || (context.exec(maybe_eid.as_id()).compt && !into_ty.mut))
+                || (context.exec(maybe_eid.as_id()).compt && !context.ref_is_mut(into_ty)))
             && context.assignable_and_inferable_from_type_to(maybe_tid.as_id(),
-                                                             into_ty.try_inner().as_id())) {
+                                                             into_ty.as<TypeRef>().decayed)) {
 
             context.prev_diagnostic()->value = DiagnosticInfoValue{
                 DiagnosticSubCode{.sub_code = diag_code::did_you_mean_to_borrow}};
 
             const Exec& exec = context.exec(maybe_eid.as_id());
             std::string replacement_str{'&'};
-            if (into_ty.mut) {
+            if (context.ref_is_mut(into_ty)) {
                 replacement_str += "mut ";
             }
             replacement_str += context.symbol(context.symbol_id(exec.span));
@@ -702,6 +702,18 @@ void RuntimeSolver::finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, s
         span);
 }
 
+[[nodiscard]] static ExecId auto_deref_member_access(Context& context, ExecId owner, DefId member,
+                                                     Span span) {
+    const ExecId access_eid
+        = context.emplace_exec(ExecMemberAccess{.owner = owner, .member = member}, span);
+    const Type& member_ty = context.type(context.def(member).as<DefVariable>().type_id);
+    if (!member_ty.holds<TypeRef>()) {
+        return access_eid;
+    }
+    return context.emplace_exec(
+        ExecDeref{.dereferenced = access_eid, .mut = context.ref_is_mut(member_ty)}, span);
+}
+
 [[nodiscard]] static ExecDeref member_read(Context& context, ExecId owner, DefId member,
                                            Span span) {
     const ExecId member_eid
@@ -1008,16 +1020,14 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
         maybe_runtime_eid = solve_expr(fid, lctx, stmt->stmt.var_init_decl.rhs, maybe_written_tid);
         if (TypeTransformer<TypeContainsVar>{context}(maybe_written_tid.as_id())
             && maybe_runtime_eid.has_value()) {
-            bool mut = context.type(maybe_written_tid.as_id()).mut;
             const auto maybe_inferred_tid = infer_type_from_exec(maybe_runtime_eid.as_id());
             if (maybe_inferred_tid.has_value()) {
                 // this handles diagnostics, but continue onward regardless as to reduce cascades
                 context.guard_non_assignable_inferred_type(
                     maybe_inferred_tid.as_id(), maybe_written_tid.as_id(),
                     context.exec(maybe_runtime_eid.as_id()).span);
-                maybe_written_tid
-                    = context.emplace_type(context.type(maybe_inferred_tid.as_id()).value,
-                                           context.type(maybe_inferred_tid.as_id()).span, mut);
+                maybe_written_tid = context.with_written_mut(maybe_inferred_tid.as_id(),
+                                                             maybe_written_tid.as_id());
             }
         }
     }
@@ -2223,7 +2233,7 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
         const Type written_ty = context.type(written_tid);
         const bool by_ref
             = written_ty.holds<TypeRef>()
-              && context.type_inferable_as(written_ty.as<TypeRef>().inner, member_tid);
+              && context.type_inferable_as(written_ty.as<TypeRef>().decayed, member_tid);
         if (!by_ref && !decomp_type_matches(context, written_tid, member_did)) {
             ok = false;
             continue;
@@ -2234,7 +2244,8 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
             ExecMemberAccess{.owner = variant_eid, .member = member_did}, span);
         TypeId tid = member_tid;
         if (by_ref) {
-            const auto maybe_borrow = try_checked_borrow(context, rhs_eid, written_ty.mut, span);
+            const auto maybe_borrow
+                = try_checked_borrow(context, rhs_eid, context.ref_is_mut(written_ty), span);
             if (maybe_borrow.empty()) {
                 ok = false;
                 continue;
@@ -3411,9 +3422,8 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
         if (!context.def(maybe_mem_var.as_id()).holds<DefVariable>()) {
             return {};
         }
-        return context.emplace_exec(
-            ExecMemberAccess{.owner = lhs_eid, .member = maybe_mem_var.as_id()},
-            Span{context, fid, expr});
+        return auto_deref_member_access(context, lhs_eid, maybe_mem_var.as_id(),
+                                        Span{context, fid, expr});
     }
 
     if (!lhs_ty.holds<TypeStruct>()) {
@@ -3453,9 +3463,8 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
             return context.emplace_compt_exec(mem_exec.value, Span{context, fid, expr});
         }
 
-        return context.emplace_exec(
-            ExecMemberAccess{.owner = lhs_eid, .member = maybe_mem_var.as_id()},
-            Span{context, fid, expr});
+        return auto_deref_member_access(context, lhs_eid, maybe_mem_var.as_id(),
+                                        Span{context, fid, expr});
     }
 
     const auto prior_diag_cnt = context.diagnostic_count();
@@ -3478,8 +3487,7 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
             if (!context.def(member_did).holds<DefVariable>()) {
                 return {};
             }
-            return context.emplace_exec(ExecMemberAccess{.owner = lhs_eid, .member = member_did},
-                                        Span{context, fid, expr});
+            return auto_deref_member_access(context, lhs_eid, member_did, Span{context, fid, expr});
         }
     }
 
@@ -4179,7 +4187,7 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
     const bool by_ref = src != for_each_src::range && written_ty.holds<TypeRef>()
                         && !context.type(elem_tid).holds<TypeRef>()
                         && context.assignable_and_inferable_from_type_to(
-                            elem_tid, written_ty.as<TypeRef>().inner);
+                            elem_tid, written_ty.as<TypeRef>().decayed);
 
     TypeId tid = written_tid;
     OptId<ExecId> maybe_rhs_eid{};
@@ -4187,7 +4195,7 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
     if (by_ref) {
 
         const bool written_ty_contains_var = TypeTransformer<TypeContainsVar>{context}(written_tid);
-        maybe_rhs_eid = try_checked_borrow(context, elem_eid, written_ty.mut, span);
+        maybe_rhs_eid = try_checked_borrow(context, elem_eid, context.ref_is_mut(written_ty), span);
 
         if (maybe_rhs_eid.has_value() && written_ty_contains_var) {
             const auto maybe_inferred_tid = infer_type_from_exec(maybe_rhs_eid.as_id());
@@ -4225,10 +4233,11 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
 
     if (TypeTransformer<TypeContainsVar>{context}(tid)) {
         // fill in the var from the element type, keeping the written top-level mut
-        if (context.type(written_tid).mut == context.type(elem_tid).mut) {
+        if (!written_ty.holds<TypeRef>()
+            && context.type(written_tid).mut == context.type(elem_tid).mut) {
             tid = elem_tid;
         } else {
-            tid = context.emplace_type(context.type(elem_tid).value, span, written_ty.mut);
+            tid = context.with_written_mut(elem_tid, written_tid);
         }
     }
 
@@ -4475,7 +4484,7 @@ OptId<ExecId> RuntimeSolver::solve_indexable_for_in(FileId fid, LexicalCtx lctx,
 
     const DefId seq_did = emplace_hidden_local(block, context.symbol_id(seq_span), var_tid,
                                                seq_span, maybe_init_eid);
-    const bool deref_mut = deref && context.type(var_tid).mut;
+    const bool deref_mut = deref && context.ref_is_mut(context.type(var_tid));
     const auto seq_base = [&] {
         ExecId eid
             = context.emplace_exec(ExecVariable{.def_id = seq_did, .type_id = var_tid}, seq_span);
@@ -4608,9 +4617,10 @@ OptId<ExecId> RuntimeSolver::solve_iterator_for_in(FileId fid, LexicalCtx lctx,
     }
 
     const bool thru_ref = context.exec(iterable_eid).holds<ExecDeref>();
-    const auto maybe_init_eid
-        = thru_ref ? try_checked_borrow(context, iterable_eid, self_ty.mut, iterable_span)
-                   : consume(lctx, iterable_eid);
+    const auto maybe_init_eid = thru_ref
+                                    ? try_checked_borrow(context, iterable_eid,
+                                                         context.ref_is_mut(self_ty), iterable_span)
+                                    : consume(lctx, iterable_eid);
     if (maybe_init_eid.empty()) {
         return {};
     }
@@ -4632,7 +4642,8 @@ OptId<ExecId> RuntimeSolver::solve_iterator_for_in(FileId fid, LexicalCtx lctx,
                 ExecVariable{.def_id = it_did, .type_id = it_tid}, iterable_span);
             const auto maybe_self_eid
                 = thru_ref ? it_var
-                           : try_checked_borrow(context, it_var, self_ty.mut, iterable_span);
+                           : try_checked_borrow(context, it_var, context.ref_is_mut(self_ty),
+                                                iterable_span);
             if (maybe_self_eid.empty()) {
                 return false;
             }

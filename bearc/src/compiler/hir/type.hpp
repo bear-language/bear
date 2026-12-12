@@ -97,6 +97,7 @@ struct TypeSlice {
 
 struct TypeRef {
     TypeId inner;
+    TypeId decayed;
 };
 
 struct TypePtr {

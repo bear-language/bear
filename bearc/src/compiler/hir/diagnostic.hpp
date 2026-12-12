@@ -333,6 +333,7 @@ enum class diag_code : uint16_t {
     has_no_corresponding_scope,
     cannot_use_variable,
     top_level_mut_in_a_deftypes_type_is_ignored,
+    mut_has_no_effect_on_a_reference_type,
     did_you_mean_colon_no_replace, // for when the span is not the misspelled name itself
     codegen_does_not_yet_support,
     only_bodiless_extern_c_functions_can_be_variadic,

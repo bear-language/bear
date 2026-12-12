@@ -435,7 +435,8 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             return RegisteredDefResult{.maybe_did = did};
         }
         // always return non-orderable defs as "static" sub-defs of structs
-        if (parent_node_type == AST_STMT_STRUCT_DEF || parent_node_type == AST_STMT_CONTRACT_IMPL) {
+        if (parent_node_type == AST_STMT_STRUCT_DEF || parent_node_type == AST_STMT_VARIANT_DEF
+            || parent_node_type == AST_STMT_CONTRACT_IMPL) {
             return RegisteredDefResult{.maybe_did = did, .statik = true};
         }
     }

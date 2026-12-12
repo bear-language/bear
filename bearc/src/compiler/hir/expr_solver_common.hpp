@@ -365,7 +365,8 @@ handle_any_id_impl(Context& context, DefVisitor& def_visitor, FileId fid, ScopeI
             return {}; // poisoned
         }
 
-        const bool mut_ref = context.type(tid).mut;
+        const bool mut_ref
+            = context.type(tid).holds<TypeRef>() && context.ref_is_mut(context.type(tid));
 
         const auto variable_exec
             = context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, expr_span);
@@ -1275,7 +1276,10 @@ struct FuncLookUp {
         return {};
     }
 
-    if (mut_borrow && !context.type(maybe_inner_tid.as_id()).mut) {
+    const Type& inner_ty = context.type(maybe_inner_tid.as_id());
+    const bool inner_mut = inner_ty.holds<TypeRef>() ? context.ref_is_mut(inner_ty)
+                                                     : static_cast<bool>(inner_ty.mut);
+    if (mut_borrow && !inner_mut) {
         DiagLinker dlinker{context};
         dlinker.link(context.emplace_diagnostic_with_message_value(
             context.exec(inner_eid).span,
@@ -1298,6 +1302,9 @@ struct FuncLookUp {
         return exec.as<ExecStructInit>().struct_def_id;
     }
     const auto maybe_tid = context.infer_type_from_exec(self_eid);
+    if (maybe_tid.has_value() && context.type(maybe_tid.as_id()).holds<TypeVariant>()) {
+        return context.type(maybe_tid.as_id()).as<TypeVariant>().def_id;
+    }
     if (maybe_tid.has_value() && context.type(maybe_tid.as_id()).holds<TypeStruct>()) {
         return context.type(maybe_tid.as_id()).as<TypeStruct>().def_id;
     }
@@ -1680,7 +1687,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                 = struct_did_for_self_val(context, maybe_self_val.as_id());
                 maybe_struct_did.has_value()) {
                 const DefId struct_did = maybe_struct_did.as_id();
-                if (!context.def(struct_did).template holds<DefStruct>()) {
+                if (!context.def(struct_did).template holds_any_of<DefStruct, DefVariant>()) {
                     return std::nullopt;
                 }
                 if (expr->expr.fn_call.is_generic) {
@@ -2363,18 +2370,19 @@ template <IsExprSolver Solver>
                 = context.type(context.def(params.get(0)).as<DefVariable>().type_id);
             if (self_param_ty.holds<TypeRef>()) {
                 const ExecId self_eid = out_args[0];
-                const bool copy_compt_self = self_param_ty.mut && context.exec(self_eid).compt
-                                             && !context.is_lvalue(self_eid);
+                const bool self_mut = context.ref_is_mut(self_param_ty);
+                const bool copy_compt_self
+                    = self_mut && context.exec(self_eid).compt && !context.is_lvalue(self_eid);
                 const auto maybe_self_place
-                    = solver.materialize(self_eid, self_param_ty.mut, copy_compt_self);
+                    = solver.materialize(self_eid, self_mut, copy_compt_self);
                 const auto maybe_borrow
                     = maybe_self_place.empty()
                           ? OptId<ExecId>{}
-                          : try_checked_borrow(context,
-                                               self_param_ty.mut ? context.mark_as_mutated(
-                                                                       maybe_self_place.as_id())
-                                                                 : maybe_self_place.as_id(),
-                                               self_param_ty.mut, context.exec(out_args[0]).span);
+                          : try_checked_borrow(
+                                context,
+                                self_mut ? context.mark_as_mutated(maybe_self_place.as_id())
+                                         : maybe_self_place.as_id(),
+                                self_mut, context.exec(out_args[0]).span);
                 if (maybe_borrow.empty()) {
                     issue = true;
                 } else {
@@ -2443,7 +2451,9 @@ template <IsExprSolver Solver>
         return call_eid;
     }
     return context.emplace_exec(
-        ExecDeref{.dereferenced = call_eid, .mut = context.type(maybe_tid.as_id()).mut}, span);
+        ExecDeref{.dereferenced = call_eid,
+                  .mut = context.ref_is_mut(context.type(maybe_tid.as_id()))},
+        span);
 }
 
 template <IsExprSolver Solver>

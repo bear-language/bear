@@ -1,0 +1,63 @@
+// tests/hir/c08.br
+
+// testing methods and static functions declared inside variants, and `Opt`/`Res` `force`
+
+variant W<T> {
+    Some(T t),
+    None,
+
+    compt mt is_some() -> bool => match(self) {
+        Some(var _) => true,
+        None => false,
+    };
+    compt fn wrap(T t) -> Self => Some(t);
+}
+
+variant Color {
+    Red,
+    Blue,
+
+    hid compt fn secret() -> i32 => 1;
+    compt mt idx() -> i32 => 0 if self == Red() else Self..secret();
+}
+
+deftype WI = W::i32;
+
+compt WI a = WI..wrap(5);
+compt WI n = W..None::<i32>();
+var _0 = @static_assert a.is_some() && !n.is_some();
+compt Color c = Color..Blue();
+var _1 = @static_assert c.idx() == 1;
+var _2 = Color..secret(); // oops, hid
+var _3 = c.nope(); // oops, no such method
+
+var _4 = @static_assert Opt..Some::<i32>(3).force() == 3;
+compt Res::<i32, u8> ok = Res..Ok::<i32, u8>(4);
+var _5 = @static_assert ok.force() == 4;
+compt Res::<i32, u8> err = Res..Err::<i32, u8>(1 as u8);
+var _6 = err.force(); // oops, panics
+var _7 = Opt..None::<i32>().force(); // oops, panics
+
+fn by_ref(Opt::&i64 o) -> &i64 => &o.force()
+fn by_val(Res::<i64, bool> r) -> i64 => r.force()
+fn by_mut(Opt::&mut i64 o) -> &mut i64 => &mut o.force()
+
+// a reference's `mut` is its borrow kind, so it survives deftypes, generic args, and members
+deftype MR = &mut i64;
+var _8 = @static_assert @same_type(MR, &mut i64);
+compt fn is_mut_ref<T>() -> bool => @same_type(T, &mut i64)
+var _9 = @static_assert is_mut_ref::<&mut i64>();
+struct HoldsMut {
+    &mut i64 r;
+}
+deftype MutTup = struct(&mut i64, i32);
+
+fn ref_members(HoldsMut h) -> i64 {
+    h.r = h.r + 1;
+    return h.r;
+}
+deftype RI = &i64;
+fn mut_on_ref(i64 x) -> i64 {
+    mut RI c = &x; // oops, warn: `mut` has no effect on a reference type
+    return c;
+}

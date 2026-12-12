@@ -1170,11 +1170,11 @@ static bool parser_peek_is_contract_impl(parser_t* p) {
     }
 }
 
-static ast_stmt_t* parse_stmt_inside_contract_impl(parser_t* p) {
+static ast_stmt_t* parse_stmt_member_fn(parser_t* p) {
     switch (parser_peek(p)->type) {
     case TOK_HID:
     case TOK_PUB:
-        return parse_stmt_vis_modifier(p, &parse_stmt_inside_contract_impl);
+        return parse_stmt_vis_modifier(p, &parse_stmt_member_fn);
     case TOK_COMPT:
         return parse_stmt_compt_modifier(p, &parse_fn_decl);
     default:
@@ -1196,7 +1196,7 @@ static ast_stmt_t* parse_stmt_contract_impl(parser_t* p, token_t* contract_tkn) 
     } else {
         parser_expect_token(p, TOK_LBRACE);
         stmt->stmt.contract_impl.fields
-            = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_contract_impl);
+            = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_member_fn);
         parser_expect_token(p, TOK_RBRACE);
     }
     stmt->first = contract_tkn;
@@ -1285,6 +1285,19 @@ ast_stmt_t* parse_stmt_variant_field_decl(parser_t* p) {
     return s;
 }
 
+static ast_stmt_t* parse_stmt_inside_variant(parser_t* p) {
+    switch (parser_peek(p)->type) {
+    case TOK_FN:
+    case TOK_MT:
+    case TOK_HID:
+    case TOK_PUB:
+    case TOK_COMPT:
+        return parse_stmt_member_fn(p);
+    default:
+        return parse_stmt_variant_field_decl(p);
+    }
+}
+
 ast_stmt_t* parse_stmt_variant_decl(parser_t* p) {
     ast_stmt_t* s = parser_alloc_stmt(p);
     s->type = AST_STMT_VARIANT_DEF;
@@ -1306,7 +1319,7 @@ ast_stmt_t* parse_stmt_variant_decl(parser_t* p) {
     }
     parser_expect_token(p, TOK_LBRACE);
     s->stmt.variant_decl.fields
-        = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_variant_field_decl);
+        = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_variant);
     parser_expect_token(p, TOK_RBRACE);
     s->first = vari_tkn;
     s->last = parser_prev(p);

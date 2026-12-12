@@ -22,7 +22,7 @@ fn consume<T>(T ... _) => @members_of(T).len;
 fn take_tuple(struct(Ticket, Ticket) _) => 2;
 
 fn sum_refs<T>(T ... args) -> i32 {
-    &i32 r = args.0;
+    &i32 r = &args.0;
     return r + args.1;
 }
 
