@@ -988,7 +988,11 @@ use Range;
 contract Default {
     fn default() -> Self;
 }
+fn default_destruct<T>(&mut T _) {;}
+fn struct_default<T>() -> T => T{}
 mod std {
+use default_destruct;
+use struct_default;
 use Default;
 }
         )";
@@ -1048,28 +1052,20 @@ variant Opt<T> {
     Some(T t),
     None,
 }
-mod std {
-use Opt;
-use Opt..Some;
-use Opt..None;
-}
-        )";
-    file_intrinsic(symbol_id(opt_name), opt_src);
-
-    const char* err_name = "intrinsic/err";
-    const char* err_src =
-        R"(
 variant Res<T, E> {
     Ok(T t),
     Err(E e),
 }
 mod std {
+use Opt;
+use Opt..Some;
+use Opt..None;
 use Res;
 use Res..Ok;
 use Res..Err;
 }
-        )";
-    file_intrinsic(symbol_id(err_name), err_src);
+)";
+    file_intrinsic(symbol_id(opt_name), opt_src);
 
     const char* iterator_name = "intrinsic/iterator";
     const char* iterator_src =
