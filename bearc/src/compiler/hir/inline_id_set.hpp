@@ -24,13 +24,11 @@ namespace hir {
 template <IsId T, size_t BUFFER_SIZE = 0> class InlineIdSet {
     static constexpr std::size_t MAX_ELEMS = (BUFFER_SIZE == 0) ? 64 / sizeof(T) : BUFFER_SIZE;
     static constexpr std::size_t SET_STARTING_SIZE = MAX_ELEMS * 4;
-    static constexpr std::size_t DATA_ARENA_STARTING_SIZE = SET_STARTING_SIZE * sizeof(T) * 32;
 
     static_assert(MAX_ELEMS > 0, "T is too large for the inline buffer");
 
     llvm::SmallVector<T, MAX_ELEMS> elems{};
-    // Declared before maybe_set so the arena is destroyed after the set that uses it.
-    std::optional<DataArena> maybe_data_arena;
+    DataArena& arena;
     std::optional<IdSet<T>> maybe_set;
 
     [[nodiscard]] bool set_is_active() const { return maybe_set.has_value(); }
@@ -39,8 +37,7 @@ template <IsId T, size_t BUFFER_SIZE = 0> class InlineIdSet {
         if (set_is_active() || elems.size() < MAX_ELEMS) {
             return;
         }
-        maybe_data_arena.emplace(DATA_ARENA_STARTING_SIZE);
-        maybe_set.emplace(*maybe_data_arena, SET_STARTING_SIZE);
+        maybe_set.emplace(arena, SET_STARTING_SIZE);
 
         for (const T elt : elems) {
             maybe_set->insert(elt);
@@ -49,7 +46,7 @@ template <IsId T, size_t BUFFER_SIZE = 0> class InlineIdSet {
     }
 
   public:
-    InlineIdSet() = default;
+    explicit InlineIdSet(DataArena& arena) : arena{arena} {}
     InlineIdSet(const InlineIdSet&) = delete;
     InlineIdSet& operator=(const InlineIdSet&) = delete;
     InlineIdSet(InlineIdSet&&) = delete;

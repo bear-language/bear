@@ -1229,6 +1229,7 @@ class Context {
     IdHashMap<DefId, OrderedDefSliceId> def_to_static_def_slice_id;
 
     using ContractSet = InlineIdSet<DefId>;
+    DataArena contract_set_arena;
     using ContractSetId = Id<ContractSet>;
     DataArena struct_did_to_contract_set_id_arena;
     IdHashMap<DefId, ContractSetId> struct_did_to_contract_set_id;

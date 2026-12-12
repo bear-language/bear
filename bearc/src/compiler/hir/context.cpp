@@ -142,7 +142,7 @@ Context::Context(const bearc_args_t& args, instances instances,
       def_to_static_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id(struct_did_to_contract_set_id_arena, DEFAULT_DEF_CAP),
-      contract_sets{DEFAULT_DEF_CAP},
+      contract_set_arena{DEFAULT_ARENA_CAP}, contract_sets{DEFAULT_DEF_CAP},
       canon_tid_to_contract_set_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       canon_tid_to_method_scope{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_non_copyable_cause_arena{DEFAULT_ARENA_CAP},
@@ -3825,7 +3825,7 @@ InlineIdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
     const auto maybe_set_id = struct_did_to_contract_set_id.at(struct_did);
     // one doesn't already exist, so make one
     if (maybe_set_id.empty()) {
-        const auto set_id = contract_sets.emplace_and_get_id();
+        const auto set_id = contract_sets.emplace_and_get_id(contract_set_arena);
         struct_did_to_contract_set_id.insert(struct_did, set_id);
         return contract_sets.at(set_id);
     }
@@ -3842,7 +3842,7 @@ std::pair<InlineIdSet<DefId>&, ScopeId> Context::contract_set_and_method_scope_f
         return {contract_sets.at(maybe_set_id.as_id()),
                 canon_tid_to_method_scope.at(ty.canonical).as_id()};
     }
-    const auto set_id = contract_sets.emplace_and_get_id();
+    const auto set_id = contract_sets.emplace_and_get_id(contract_set_arena);
     const ScopeId scope = make_scope(std::nullopt, span);
     const CanonicalTypeId other_mut_canon = type(emplace_type(ty.value, span, !ty.mut)).canonical;
     for (const CanonicalTypeId canon : {ty.canonical, other_mut_canon}) {
