@@ -1191,10 +1191,14 @@ static ast_stmt_t* parse_stmt_contract_impl(parser_t* p, token_t* contract_tkn) 
         return parser_sync_stmt(p);
     }
     stmt->stmt.contract_impl.for_type = parse_type(p);
-    parser_expect_token(p, TOK_LBRACE);
-    stmt->stmt.contract_impl.fields
-        = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_contract_impl);
-    parser_expect_token(p, TOK_RBRACE);
+    if (parser_match_token(p, TOK_SEMICOLON)) {
+        stmt->stmt.contract_impl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
+    } else {
+        parser_expect_token(p, TOK_LBRACE);
+        stmt->stmt.contract_impl.fields
+            = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_contract_impl);
+        parser_expect_token(p, TOK_RBRACE);
+    }
     stmt->first = contract_tkn;
     stmt->last = parser_prev(p);
     return stmt;

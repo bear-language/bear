@@ -48,6 +48,7 @@ class DefVisitor {
     supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId did,
                                         ast_slice_of_exprs_t contracts);
     void resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t& impl);
+    void satisfy_contract_impl(DefId did);
     [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
                                                             Span request_span);
     /// try to satisfy a contract for `self_tid` with the functions in `scope`, where `owner_did` is

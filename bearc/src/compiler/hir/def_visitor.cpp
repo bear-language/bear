@@ -30,8 +30,11 @@ namespace hir {
 void DefVisitor::resolve_top_level_definitions() {
     assert(!this->began_resolution && "already began resolving top level declarations");
     this->began_resolution = true;
-    for (size_t i = 0; i < context.contract_impls().size(); ++i) {
-        visit_as_independent(context.contract_impls()[i]);
+    for (const DefId impl_did : context.contract_impls()) {
+        visit_as_independent(impl_did);
+    }
+    for (const DefId impl_did : context.contract_impls()) {
+        satisfy_contract_impl(impl_did);
     }
     auto last_top_level = context.end_def_id();
     for (auto d = context.begin_def_id(); d != last_top_level; d++) {
@@ -1445,8 +1448,6 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
     context.def(did).name
         = context.symbol_id("(" + std::string{context.symbol(context.def(contract_did).name)}
                             + " for " + type_to_string_without_muts(context, for_tid) + ")");
-    context.def(did).set_value(
-        DefContractImpl{.scope = impl_scope, .contract = contract_did, .for_type = for_tid});
 
     auto [contract_set, method_scope]
         = context.contract_set_and_method_scope_for_type(for_tid, for_span);
@@ -1458,6 +1459,8 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
             diag_type::error, DiagnosticSymbolAfterMessage{context.def(contract_did).name}));
         return;
     }
+    context.def(did).set_value(
+        DefContractImpl{.scope = impl_scope, .contract = contract_did, .for_type = for_tid});
     for (const auto didx : context.static_defs_for(did)) {
         const DefId fn_did = context.def_id(didx);
         const SymbolId fn_name = context.def(fn_did).name;
@@ -1471,7 +1474,19 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
         }
         context.scope(method_scope).insert_variable(fn_name, fn_did);
     }
-    try_satisfy_contract(did, impl_scope, for_tid, contract_did);
+}
+
+void DefVisitor::satisfy_contract_impl(DefId did) {
+    const auto maybe_impl = context.def(did).try_as<DefContractImpl>();
+    if (!maybe_impl) {
+        return;
+    }
+    const DefContractImpl impl = maybe_impl.value();
+    const auto maybe_method_scope = context.try_scope_for_type(impl.for_type);
+    if (maybe_method_scope.empty()) {
+        return;
+    }
+    try_satisfy_contract(did, maybe_method_scope.as_id(), impl.for_type, impl.contract);
 }
 
 void DefVisitor::resolve_use_stmt(FileId fid, ScopeId scope, const ast_stmt_t* stmt) {

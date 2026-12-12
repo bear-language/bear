@@ -57,6 +57,18 @@ contract From<i32> for P {
     fn from(i32 x) -> P => P{.x = x};
 }
 
+contract Conv<T> {
+    fn conv(T t) -> i32;
+}
+contract Conv<i64> for i32;
+contract Conv<u8> for i32 {
+    fn conv<U>(U t) -> i32 => t as i32 + 1;
+}
+contract Conv<i64> for P {}
+contract Conv<u8> for P {
+    fn conv<U>(U t) -> i32 => t as i32 + 2;
+}
+
 fn total<T has Describe>(T v) -> i32 => v.describe() + T..make().describe()
 
 fn sum_area<T has shapes..Area>(&T t) -> i64 => t.area()
@@ -68,6 +80,8 @@ var _d = @static_assert @has_contract(P, From<i32>);
 var _e = @static_assert @has_contract(*i32, shapes..Area);
 var _f = @static_assert !@has_contract(*u8, shapes..Area);
 var _g = @static_assert !@has_contract(i64, Describe);
+var _h = @static_assert @has_contract(i32, Conv<i64>);
+var _i = @static_assert @has_contract(P, Conv<i64>);
 
 fn main() -> i32 {
     i32 n = 5;
@@ -81,6 +95,9 @@ fn main() -> i32 {
     i32 g = P..from(9).x;
     if a + b + c + d + e + f + g != 10 + 103 + 7 + 7 + 24 + 204 + 9 {
         return 1;
+    }
+    if i32..conv(10 as i64) + P..conv(20 as i64) + i32..conv(1 as u8) != 11 + 22 + 2 {
+        return 3;
     }
 
     i32 x = 5;
