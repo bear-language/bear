@@ -1,0 +1,56 @@
+// tests/hir/c07.br
+
+// testing per-type contract implementation diagnostics
+
+contract A {
+    mt a() -> i32;
+}
+contract B {
+    mt a() -> i32;
+}
+contract C {
+    fn c(Self x) -> Self;
+}
+struct S has A {
+    i32 x;
+    mt a() -> i32 => self.x;
+}
+deftype Num = i32;
+
+contract A for i64 {} // oops
+contract A for i32 {
+    mt a() -> i32 => self;
+}
+contract A for Num { // oops
+    mt a() -> i32 => self;
+}
+contract B for i32 {
+    mt a() -> i32 => self; // oops
+}
+contract A for S { // oops
+    mt a() -> i32 => self.x;
+}
+contract C for u8 {
+    fn c(u16 x) -> Self => x as u8; // oops
+}
+contract S for u8 {} // oops
+contract Nope for u8 {} // oops
+contract C for &i32 { // oops
+    fn c(Self x) -> Self => x;
+}
+contract C for struct(i32, i32) {
+    fn c(Self x) -> Self => x;
+}
+
+var _0 = @static_assert @has_contract(struct(i32, i32), C);
+var _1 = @static_assert @has_contract(mut i32, A);
+var _2 = @static_assert !@has_contract(u16, A);
+var _3 = @static_assert !@has_contract(i64, B);
+
+fn main() -> i32 {
+    i32 n = 1;
+    i16 m = 2 as i16;
+    var _4 = m.a(); // oops
+    var _5 = i64..nope(); // oops
+    return n.a() + u8..c(3 as u16) as i32;
+}

@@ -275,6 +275,15 @@ static std::string preview_def_to_string(Context& ctx, DefId did) {
             str += "{}";
             return str;
         },
+        [&ctx](const DefContractImpl& d) -> std::string {
+            std::string str;
+            str += "contract ";
+            str += ctx.symbol(ctx.def(d.contract).name);
+            str += " for ";
+            str += type_to_string_with_akas(ctx, d.for_type);
+            str += "{}";
+            return str;
+        },
         [&ctx, did](const DefDeftype& d) -> std::string {
             std::string str{"deftype "};
             str += ctx.symbol(ctx.def(did).name);
@@ -414,6 +423,18 @@ class HirPrettyPrinter {
                 type_name(def_name_with_gen_args(did, d.maybe_generic_args));
                 out += ' ';
                 print_braced_scope(d.scope, d.funcs);
+            },
+            [&](const DefContractImpl& d) {
+                print_def_prefix(def);
+                keyword("contract");
+                out += ' ';
+                type_name(ctx.symbol(ctx.def(d.contract).name));
+                out += ' ';
+                keyword("for");
+                out += ' ';
+                type_name(type_to_string_with_akas(ctx, d.for_type));
+                out += ' ';
+                print_braced_scope(d.scope, {});
             },
             [&](const DefDeftype& d) {
                 print_def_prefix(def);
@@ -1235,6 +1256,9 @@ std::string def_to_pretty_string_preview(Context& ctx, DefId did,
             return preview_def_to_string(ctx, did);
         },
         [&ctx, did](const DefContract&) -> std::string { return preview_def_to_string(ctx, did); },
+        [&ctx, did](const DefContractImpl&) -> std::string {
+            return preview_def_to_string(ctx, did);
+        },
         [&ctx, did](const DefDeftype&) -> std::string { return preview_def_to_string(ctx, did); },
         [&ctx, did](const DefScopeWrapper&) -> std::string {
             return preview_def_to_string(ctx, did);

@@ -41,16 +41,22 @@ class DefVisitor {
     resolve_generic_param(FileId fid, ScopeId scope, const ast_generic_parameter_t* gen_param);
     [[nodiscard]] IdSlice<DefId>
     resolve_contracts_for_generic_param(FileId fid, ScopeId scope, ast_slice_of_exprs_t contracts);
+    [[nodiscard]] OptId<DefId> resolve_contract_ref(FileId fid, ScopeId scope,
+                                                    const ast_expr_t* contract,
+                                                    DiagLinker& dlinker);
     [[nodiscard]] IdSlice<DefId>
     supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId did,
                                         ast_slice_of_exprs_t contracts);
+    void resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t& impl);
     [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
                                                             Span request_span);
-    /// try to satisfy a contract for a struct upon construction
-    bool try_satisfy_contract(DefId struct_did, DefId contract_did);
+    /// try to satisfy a contract for `self_tid` with the functions in `scope`, where `owner_did` is
+    /// the struct or contract impl providing them
+    bool try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid, DefId contract_did);
 
     /// try to satisfy contracts for a struct upon construction
-    bool try_satisfy_contracts(DefId struct_did, IdSlice<DefId> contract_dids);
+    bool try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,
+                               IdSlice<DefId> contract_dids);
 
     [[nodiscard]] OptId<DefId> resolve_param(FileId fid, ScopeId scope, const ast_param_t* param);
     [[nodiscard]] OptId<DefId> resolve_param(TypeId tid, SymbolId name, Span span);

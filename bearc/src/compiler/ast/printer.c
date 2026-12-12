@@ -1094,6 +1094,25 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         print_delineator_from_type(TOK_SEMICOLON);
         break;
     }
+    case AST_STMT_CONTRACT_IMPL: {
+        print_title("contract implementation");
+        ast_stmt_contract_impl_t impl = stmt->stmt.contract_impl;
+        print_delineator_from_type(TOK_CONTRACT);
+        printer_do_indent();
+        pretty_print_expr(impl.contract);
+        print_delineator_from_type(TOK_FOR);
+        print_type(impl.for_type);
+        print_indent();
+        print_title("fields");
+        printer_do_indent();
+        for (size_t i = 0; i < impl.fields.len; i++) {
+            pretty_print_stmt(impl.fields.start[i]);
+        }
+        printer_deindent();
+        print_closing_green_brace_newline();
+        printer_deindent();
+        break;
+    }
     case AST_STMT_CONTRACT_DEF: {
         print_title("contract declaration");
         ast_stmt_contract_decl_t con = stmt->stmt.contract_decl;

@@ -143,6 +143,8 @@ enum class diag_code : uint16_t {
     immutable_reference_to_mut_value_is_malformed,
     redundant_mut_reference_to_mut_value,
     struct_already_has_contract,
+    type_already_has_contract,
+    contracts_cannot_be_implemented_for_reference_types,
     should_be_declared_compt,
     should_not_be_declared_compt,
     too_many_initializers_for_union,
@@ -445,6 +447,7 @@ struct DiagnosticStructDoesNotDefineBlankForContract {
     SymbolId func_name;
     SymbolId contract_name;
     OptId<GenericArgIdSliceId> maybe_gen_args;
+    bool is_struct = true;
 };
 
 struct DiagnosticContractFnExpectedButGotNumParams {

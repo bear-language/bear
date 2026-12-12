@@ -143,6 +143,8 @@ Context::Context(const bearc_args_t& args, instances instances,
       struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id(struct_did_to_contract_set_id_arena, DEFAULT_DEF_CAP),
       contract_set_arena{DEFAULT_ARENA_CAP}, contract_sets{DEFAULT_DEF_CAP},
+      canon_tid_to_contract_set_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
+      canon_tid_to_method_scope{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_non_copyable_cause_arena{DEFAULT_ARENA_CAP},
       def_to_non_copyable_cause{def_to_non_copyable_cause_arena, DEFAULT_DEF_CAP},
       type_ids{DEFAULT_DEF_CAP}, types{DEFAULT_TYPE_CAP},
@@ -197,6 +199,7 @@ Context::Context(const bearc_args_t& args, instances instances,
     for (size_t i = 0; i < BUILTIN_TYPE_COUNT; ++i) {
         builtin_tids[i] = emplace_type(TypeBuiltin{.type = static_cast<builtin_type>(i)},
                                        Span::generated(), false);
+        builtin_sids[i] = symbol_id(builtin_type_to_cstr(static_cast<builtin_type>(i)));
     }
 
     var_tid = emplace_type(TypeVar{}, Span::generated(), false);
@@ -1281,6 +1284,14 @@ void Context::try_print_info() {
         std::cout << scope_to_string(*this, root_scope());
         std::cout << '\n';
 
+        std::cout << ansi_bold_cyan() << "=== Contract implementations ===\n" << ansi_reset();
+        for (const auto did : contract_impl_dids) {
+            if (def(did).holds<DefContractImpl>()) {
+                std::cout << def_to_string(*this, did) << '\n';
+            }
+        }
+        std::cout << ansi_bold_cyan() << "^^^ Contract implementations ^^^\n" << ansi_reset();
+
         std::cout << ansi_bold_cyan() << "=== Instatiated generic functions ===\n" << ansi_reset();
         // print all generic functions (these aren't inside of scopes!)
         for (const auto did : all_function_dids) {
@@ -1972,6 +1983,10 @@ void Context::insert_expr_for_def(DefId did, const ast_expr_t* expr) {
     return def_ast_nodes.at(def_id)->type == AST_STMT_STRUCT_DEF;
 }
 
+[[nodiscard]] bool Context::is_contract_impl_def(DefId def_id) const {
+    return def_ast_nodes.at(def_id)->type == AST_STMT_CONTRACT_IMPL;
+}
+
 [[nodiscard]] bool Context::is_union_def(DefId def_id) const {
     return def_ast_nodes.at(def_id)->type == AST_STMT_UNION_DEF;
 }
@@ -1993,6 +2008,7 @@ OptId<ScopeId> Context::try_scope_for_def(DefId def_id) const {
         if (type.holds<TypeUnion>()) {
             return def_to_scope.at(type.as<TypeUnion>().def_id);
         }
+        return canon_tid_to_method_scope.at(type.canonical);
     }
     OptId<ScopeId> maybe{};
     if (def.holds<DefFunction>()) {
@@ -2273,7 +2289,11 @@ OptId<DefId> Context::look_up_local_namespace(ScopeId scope, SymbolId sid) const
 
 OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
                                      IdSlice<SymbolId> id_slice, Span id_span) {
-    ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
+    const auto maybe_start_scope = scoped_look_up_start(scope, id_slice);
+    if (maybe_start_scope.empty()) {
+        return {};
+    }
+    ScopeId curr_scope = maybe_start_scope.as_id();
     for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
         SymbolId sid = symbol_ids.at(sidx);
         // base case, last elem should be the variable
@@ -2354,7 +2374,11 @@ DefId Context::guard_hid_namespace(ScopeId scope, DefId did, IdSlice<SymbolId> i
 OptId<DefId> Context::look_up_scoped_bypassing_visibility(auto on_first, auto on_last,
                                                           ScopeId scope,
                                                           IdSlice<SymbolId> id_slice) {
-    ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
+    const auto maybe_start_scope = scoped_look_up_start(scope, id_slice);
+    if (maybe_start_scope.empty()) {
+        return {};
+    }
+    ScopeId curr_scope = maybe_start_scope.as_id();
     for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
         SymbolId sid = symbol_ids.at(sidx);
         // base case, last elem should be the variable
@@ -3024,7 +3048,7 @@ bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span fr
     return false;
 }
 
-bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2, DefId struct_id) {
+bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2, TypeId self_tid) {
     if (s1.len() != s2.len()) {
         return false;
     }
@@ -3038,7 +3062,7 @@ bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
         TypeId t2 = type_id(s2.get(i));
         // the inferable_as use lets structs supply themselves as `Self` for contracts, since
         // contract forward a Self as a deftype to var
-        if (!inferable_as_struct(t1, t2, struct_id)) {
+        if (!inferable_as_self(t1, t2, self_tid)) {
             return false;
         }
     }
@@ -3501,7 +3525,7 @@ bool Context::check_variant_field_has_parent(DiagLinker& dl, DefId variant_field
     return true;
 }
 
-bool Context::func_sigs_match_for_contract(DefId did1, DefId did2, DefId struct_did) {
+bool Context::func_sigs_match_for_contract(DefId did1, DefId did2, TypeId self_tid) {
     const Def& def1 = def(did1);
     const Def& def2 = def(did2);
 
@@ -3557,16 +3581,15 @@ bool Context::func_sigs_match_for_contract(DefId did1, DefId did2, DefId struct_
     }
 
     if (return_tid1.has_value() && return_tid2.has_value()
-        && !inferable_as_struct(return_tid1.as_id(), return_tid2.as_id(), struct_did)) {
+        && !inferable_as_self(return_tid1.as_id(), return_tid2.as_id(), self_tid)) {
         return false;
     }
 
-    return compatible_contract_params(param_tids1, param_tids2, struct_did);
+    return compatible_contract_params(param_tids1, param_tids2, self_tid);
 }
 
 DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_proto_did,
-                                                              DefId function_did,
-                                                              DefId struct_did) {
+                                                              DefId function_did, TypeId self_tid) {
     const Def& contracts_def = def(contract_fn_proto_did);
     const Def& fn_def = def(function_did);
 
@@ -3640,7 +3663,7 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
         for (HirSize i = 0; i < ct_param_tids.len(); ++i) {
             TypeId fn_tid = type_id(fn_param_tids.get(i));
             TypeId ct_tid = type_id(ct_param_tids.get(i));
-            if (!inferable_as_struct(fn_tid, ct_tid, struct_did)) {
+            if (!inferable_as_self(fn_tid, ct_tid, self_tid)) {
                 dlinker.link(emplace_diagnostic_with_message_value(
                     type(fn_tid).span, diag_code::only_message_value_is_meaningful, diag_type::note,
                     DiagnosticContractFnParamExpectedTyButGot{
@@ -3673,7 +3696,7 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
     }
 
     if (ct_return_tid.has_value() && fn_return_tid.has_value()
-        && !inferable_as_struct(ct_return_tid.as_id(), fn_return_tid.as_id(), struct_did)) {
+        && !inferable_as_self(ct_return_tid.as_id(), fn_return_tid.as_id(), self_tid)) {
         dlinker.link(emplace_diagnostic_with_message_value(
             type(fn_return_tid.as_id()).span, diag_code::only_message_value_is_meaningful,
             diag_type::note,
@@ -3722,10 +3745,12 @@ bool Context::struct_has_contract(DefId struct_did, DefId contract_did) {
 bool Context::type_has_contract(TypeId tid, DefId contract_did) {
     TypeId canon_tid = try_decay(tid);
     const Type& ty = type(canon_tid);
-    if (!ty.holds<TypeStruct>()) {
-        return false;
+    if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
+        return struct_has_contract(ty.as<TypeStruct>().def_id, contract_did);
     }
-    return struct_has_contract(ty.as<TypeStruct>().def_id, contract_did);
+    const auto maybe_set_id = canon_tid_to_contract_set_id.at(ty.canonical);
+    return maybe_set_id.has_value()
+           && contract_sets.at(maybe_set_id.as_id()).contains(contract_did);
 }
 
 bool Context::type_is_copyable(TypeId tid) {
@@ -3812,7 +3837,28 @@ IdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
     return contract_sets.at(maybe_set_id.as_id());
 }
 
-bool Context::inferable_as_struct(TypeId tid1, TypeId tid2, DefId struct_did) {
+std::pair<IdSet<DefId>&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
+                                                                                  Span span) {
+    const Type& ty = type(tid);
+    if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
+        const DefId struct_did = ty.as<TypeStruct>().def_id;
+        return {contract_set_for_struct_did(struct_did), scope_for_def(struct_did)};
+    }
+    if (const auto maybe_set_id = canon_tid_to_contract_set_id.at(ty.canonical)) {
+        return {contract_sets.at(maybe_set_id.as_id()),
+                canon_tid_to_method_scope.at(ty.canonical).as_id()};
+    }
+    const auto set_id = contract_sets.emplace_and_get_id(contract_set_arena, 8);
+    const ScopeId scope = make_scope(std::nullopt, span);
+    const CanonicalTypeId other_mut_canon = type(emplace_type(ty.value, span, !ty.mut)).canonical;
+    for (const CanonicalTypeId canon : {ty.canonical, other_mut_canon}) {
+        canon_tid_to_contract_set_id.insert(canon, set_id);
+        canon_tid_to_method_scope.insert(canon, scope);
+    }
+    return {contract_sets.at(set_id), scope};
+}
+
+bool Context::inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid) {
     const Type* t1 = &type(tid1);
     const Type* t2 = &type(tid2);
     if (t1->mut != t2->mut) {
@@ -3829,21 +3875,19 @@ bool Context::inferable_as_struct(TypeId tid1, TypeId tid2, DefId struct_did) {
     t1 = &type(tid1_canonical);
     t2 = &type(tid2_canonical);
 
-    if (t1->holds<TypeVar>()) {
-        if (!t2->holds<TypeStruct>()) {
-            return false;
-        }
-        if (t2->as<TypeStruct>().def_id != struct_did) {
-            return false;
-        }
+    const auto is_self = [this, self_tid](TypeId tid) {
+        const Type& ty = type(tid);
+        const Type& self_ty = type(self_tid);
+        return ty.canonical == self_ty.canonical
+               || (ty.mut != self_ty.mut
+                   && type(emplace_type(ty.value, ty.span, self_ty.mut)).canonical
+                          == self_ty.canonical);
+    };
+    if (t1->holds<TypeVar>() && !is_self(tid2_canonical)) {
+        return false;
     }
-    if (t2->holds<TypeVar>()) {
-        if (!t1->holds<TypeStruct>()) {
-            return false;
-        }
-        if (t1->as<TypeStruct>().def_id != struct_did) {
-            return false;
-        }
+    if (t2->holds<TypeVar>() && !is_self(tid1_canonical)) {
+        return false;
     }
     return type_inferable_as(tid1, tid2);
 }
@@ -3994,7 +4038,7 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
     if (ty.holds<TypeStruct>() && !ty.as<TypeStruct>().anonymous) {
         return scope_for_def(ty.as<TypeStruct>().def_id);
     }
-    return {};
+    return canon_tid_to_method_scope.at(ty.canonical);
 }
 
 bool Context::type_matches_struct_def(TypeId tid, DefId did) {

@@ -176,6 +176,12 @@ struct DefGenericContract {
     IdSlice<GenericParamId> generic_params;
 };
 
+struct DefContractImpl {
+    ScopeId scope;
+    DefId contract;
+    TypeId for_type;
+};
+
 struct DefDeftype {
     TypeId type;
 };
@@ -192,8 +198,8 @@ struct DefUnevaluated {};
 using DefValue
     = std::variant<DefModule, DefFunction, DefGenericFunction, DefFunctionPrototype, DefVariable,
                    DefStruct, DefGenericStruct, DefVariant, DefGenericVariant, DefVariantField,
-                   DefGenericVariantField, DefUnion, DefGenericContract, DefContract, DefDeftype,
-                   DefScopeWrapper, DefUnevaluated, DefMalformed>;
+                   DefGenericVariantField, DefUnion, DefGenericContract, DefContract,
+                   DefContractImpl, DefDeftype, DefScopeWrapper, DefUnevaluated, DefMalformed>;
 
 enum class abi_lang : uint8_t {
     bear = 0,

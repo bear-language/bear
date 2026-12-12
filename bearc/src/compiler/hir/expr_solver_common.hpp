@@ -1697,12 +1697,22 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                         def_visitor, struct_did, func_name, fn_name_span, scope);
                 }
             } else {
+                ScopeId fn_scope = scope;
+                if (const auto maybe_tid = context.infer_type_from_exec(maybe_self_val.as_id())) {
+                    const auto maybe_method_scope = context.try_scope_for_type(maybe_tid.as_id());
+                    if (maybe_method_scope.has_value()
+                        && context.scope(maybe_method_scope.as_id())
+                               .already_defines_variable(func_name)
+                               .has_value()) {
+                        fn_scope = maybe_method_scope.as_id();
+                    }
+                }
                 if (expr->expr.fn_call.is_generic) {
                     if (const auto maybe_gen_arg_id = solver.lower_generic_args(
                             fid, scope, expr->expr.fn_call.generic_args, false);
                         maybe_gen_arg_id.has_value()) {
                         maybe_func_did = context.look_up_scoped_variable_generic(
-                            def_visitor, scope,
+                            def_visitor, fn_scope,
                             context.freeze_id_vec(llvm::SmallVector<SymbolId, 1>{func_name}),
                             Span{context, fid, expr->expr.fn_call.left_expr},
                             maybe_gen_arg_id.as_id());
@@ -1711,7 +1721,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                         maybe_func_did = context.try_func_did(maybe_func_did.as_id());
                     }
                 } else {
-                    maybe_func_did = context.look_up_variable(scope, func_name);
+                    maybe_func_did = context.look_up_variable(fn_scope, func_name);
                     if (maybe_func_did.has_value()) {
                         maybe_func_did = context.try_func_did(maybe_func_did.as_id());
                     }

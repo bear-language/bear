@@ -109,6 +109,8 @@ TESTS = [
     (["cg/49.br", "-g"], 42),
     (["cg/50.br"], 42),
     (["cg/50.br", "-g"], 42),
+    (["cg/51.br"], 42),
+    (["cg/51.br", "-g"], 42),
     (["cg/28.br", "-g"], 42),
     (["cg/29.br"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
     (["cg/29.br", "-g"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),

@@ -1,0 +1,106 @@
+// tests/cg/51.br
+
+// testing per-type contract implementations: `contract X for T { ... }`
+
+import "std/arrlist.br";
+
+contract Describe {
+    mt describe() -> i32;
+    fn make() -> Self;
+}
+
+contract Describe for i32 {
+    mt describe() -> i32 => self * 2;
+    fn make() -> Self => 7;
+}
+
+struct P {
+    i32 x;
+}
+
+contract Describe for P {
+    mt describe() -> i32 => self.x + 100;
+    fn make() -> Self => P{.x = 1};
+}
+
+deftype Num = i32;
+deftype PI = *i32;
+
+mod shapes {
+contract Area {
+    mt area() -> i64;
+    fn unit() -> Self;
+}
+contract Area for *i32 {
+    mt area() -> i64 => self.* as i64;
+    fn unit() -> Self => null;
+}
+contract Area for std..ArrList<i32> {
+    mt area() -> i64 => self.size() as i64 * 10;
+    fn unit() -> Self => std..ArrList..new::<i32>();
+}
+} // mod shapes
+
+contract shapes..Area for u8 {
+    mt area() -> i64 => self as i64 + 1;
+    fn unit() -> Self => 1 as u8;
+}
+
+contract Len {
+    mt l() -> i64;
+}
+contract Len for [&]i32 {
+    mt l() -> i64 => self.len as i64;
+}
+
+contract From<i32> for P {
+    fn from(i32 x) -> P => P{.x = x};
+}
+
+fn total<T has Describe>(T v) -> i32 {
+    T m = T..make();
+    return v.describe() + m.describe();
+}
+
+fn sum_area<T has shapes..Area>(&T t) -> i64 => t.area()
+
+var _a = @static_assert @has_contract(i32, Describe);
+var _b = @static_assert @has_contract(Num, Describe);
+var _c = @static_assert @has_contract(P, Describe);
+var _d = @static_assert @has_contract(P, From<i32>);
+var _e = @static_assert @has_contract(*i32, shapes..Area);
+var _f = @static_assert !@has_contract(*u8, shapes..Area);
+var _g = @static_assert !@has_contract(i64, Describe);
+
+fn main() -> i32 {
+    i32 n = 5;
+    P p = P{.x = 3};
+    i32 a = n.describe();
+    i32 b = p.describe();
+    i32 c = (i32..make());
+    i32 d = Num..make();
+    i32 e = total(n);
+    i32 f = total(p);
+    i32 g = P..from(9).x;
+    if a + b + c + d + e + f + g != 10 + 103 + 7 + 7 + 24 + 204 + 9 {
+        return 1;
+    }
+
+    i32 x = 5;
+    *i32 px = ^x;
+    [3]i32 arr = [1, 2, 3];
+    [&]i32 s = arr;
+    mut std..ArrList<i32> al = std..ArrList..new::<i32>();
+    al.push(1);
+    al.push(2);
+    mut u8 m = 4 as u8;
+    m = m + 1 as u8;
+    &u8 rm = &m;
+    i64 area = px.area() + s.l() + al.area() + m.area() + rm.area() + sum_area(&m) + sum_area(&al);
+    if area != 5 + 3 + 20 + 6 + 6 + 6 + 20 {
+        return 2;
+    }
+    *i32 null_p = PI..unit();
+    u8 one = u8..unit();
+    return (42 if null_p == null else 3) + one as i32 - 1;
+}

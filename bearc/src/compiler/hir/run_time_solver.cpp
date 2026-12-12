@@ -816,6 +816,7 @@ OptId<ExecId> RuntimeSolver::handle_stmt_impl(FileId fid, LexicalCtx lctx, InPro
     case AST_STMT_VISIBILITY_MODIFIER:
     case AST_STMT_STRUCT_DEF:
     case AST_STMT_CONTRACT_DEF:
+    case AST_STMT_CONTRACT_IMPL:
     case AST_STMT_UNION_DEF:
     case AST_STMT_VARIANT_DEF:
     case AST_STMT_VARIANT_FIELD_DECL:

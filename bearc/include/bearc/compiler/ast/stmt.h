@@ -41,6 +41,7 @@ typedef enum ast_statement_type {
     // structures
     AST_STMT_STRUCT_DEF,
     AST_STMT_CONTRACT_DEF,
+    AST_STMT_CONTRACT_IMPL,
     AST_STMT_UNION_DEF,
 
     // variants
@@ -256,6 +257,12 @@ typedef struct ast_stmt_contract_decl {
     bool is_generic;
 } ast_stmt_contract_decl_t;
 
+typedef struct ast_stmt_contract_impl {
+    ast_expr_t* contract;
+    ast_type_t* for_type;
+    ast_slice_of_stmts_t fields;
+} ast_stmt_contract_impl_t;
+
 typedef struct ast_stmt_empty {
     token_t* terminator;
 } ast_stmt_empty_t;
@@ -326,6 +333,7 @@ typedef union ast_stmt_u {
     ast_stmt_return_t return_stmt;
     ast_stmt_struct_decl_t struct_decl;
     ast_stmt_contract_decl_t contract_decl;
+    ast_stmt_contract_impl_t contract_impl;
     ast_stmt_union_decl_t union_decl;
     ast_stmt_empty_t empty;
     ast_stmt_vis_modifier_t vis_modifier;

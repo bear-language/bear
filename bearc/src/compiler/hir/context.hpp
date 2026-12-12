@@ -258,7 +258,11 @@ class Context {
                            GenericArgIdSliceId gen_args_id,
                            OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr) {
         TickableGenArgSlice targs{gen_arg_id_slice(gen_args_id)};
-        ScopeId curr_scope = scoped_look_up_start(scope, id_slice);
+        const auto maybe_start_scope = scoped_look_up_start(scope, id_slice);
+        if (maybe_start_scope.empty()) {
+            return {};
+        }
+        ScopeId curr_scope = maybe_start_scope.as_id();
         for (IdIdx<SymbolId> sidx = id_slice.begin(); sidx != id_slice.end(); sidx++) {
             SymbolId sid = symbol_ids.at(sidx);
             // base case, last elem should be the variable
@@ -352,10 +356,20 @@ class Context {
                                                    Span id_span);
     [[nodiscard]] OptId<DefId> look_up_scoped_namespace(ScopeId scope, IdSlice<SymbolId> id_slice,
                                                         Span id_span);
-    [[nodiscard]] ScopeId scoped_look_up_start(ScopeId scope, IdSlice<SymbolId>& id_slice) {
-        if (id_slice.len() > 1 && symbol_ids.at(id_slice.begin()) == symbol_id<"..">()) {
+    [[nodiscard]] OptId<ScopeId> scoped_look_up_start(ScopeId scope, IdSlice<SymbolId>& id_slice) {
+        if (id_slice.len() <= 1) {
+            return scope;
+        }
+        const SymbolId first = symbol_ids.at(id_slice.begin());
+        if (first == symbol_id<"..">()) {
             id_slice = id_slice.sub_slice(1, id_slice.len());
             return root_scope();
+        }
+        for (size_t i = 0; i < BUILTIN_TYPE_COUNT; ++i) {
+            if (first == builtin_sids[i]) {
+                id_slice = id_slice.sub_slice(1, id_slice.len());
+                return canon_tid_to_method_scope.at(type(builtin_tids[i]).canonical);
+            }
         }
         return scope;
     }
@@ -689,7 +703,7 @@ class Context {
     bool guard_non_assignable_inferred_type(TypeId from, TypeId to, Span from_span);
 
     [[nodiscard]] bool compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
-                                                  DefId struct_id);
+                                                  TypeId self_tid);
 
     // returns true on an invalid return type
     bool report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool is_compt);
@@ -817,6 +831,7 @@ class Context {
     void insert_expr_for_def(DefId did, const ast_expr_t* expr);
 
     [[nodiscard]] bool is_struct_def(DefId def_id) const;
+    [[nodiscard]] bool is_contract_impl_def(DefId def_id) const;
 
     [[nodiscard]] bool is_union_def(DefId def_id) const;
 
@@ -852,18 +867,18 @@ class Context {
 
     /// checks if a type can be inferred as another
     /// - ordering of the arguments doesn't matter
-    [[nodiscard]] bool inferable_as_struct(TypeId tid1, TypeId tid2, DefId struct_did);
+    [[nodiscard]] bool inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid);
 
     /// checks if two functions signatures match
     /// returns true on match, else false (also returns false if either DefId does not correspond to
     /// a function)
-    [[nodiscard]] bool func_sigs_match_for_contract(DefId did1, DefId did2, DefId struct_did);
+    [[nodiscard]] bool func_sigs_match_for_contract(DefId did1, DefId did2, TypeId self_tid);
 
     /// does nothing if either passed in DefId isn't a DefFunction or DefFunctionPrototype
     /// - emplaces notes and assumes that an initial primary error has already been emplaced
     /// - returns the first DiagnosticId (to be linked) if it exists
     DiagRange report_function_disagreement_with_contract(DefId contract_fn_proto_did,
-                                                         DefId function_did, DefId struct_did);
+                                                         DefId function_did, TypeId self_tid);
 
     /// tries to get the default (compt) value for a variable definition of some type
     /// - emits diagnostics when a default value is not found
@@ -964,6 +979,12 @@ class Context {
     [[nodiscard]] TypeId drop_normal_type(TypeId tid);
 
     [[nodiscard]] IdSet<DefId>& contract_set_for_struct_did(DefId struct_did);
+    /// gets the contract set and method scope that a type's contract impls register into,
+    /// making them for non-struct types on first use
+    [[nodiscard]] std::pair<IdSet<DefId>&, ScopeId>
+    contract_set_and_method_scope_for_type(TypeId tid, Span span);
+    void record_contract_impl(DefId did) { contract_impl_dids.push_back(did); }
+    [[nodiscard]] const std::vector<DefId>& contract_impls() const { return contract_impl_dids; }
 
     [[nodiscard]] OptId<TypeId> self_type_for_fn(ScopeId scope, const ast_stmt_fn_decl_t* fn_decl);
 
@@ -1208,6 +1229,9 @@ class Context {
     IdHashMap<DefId, ContractSetId> struct_did_to_contract_set_id;
     DataArena contract_set_arena;
     StableIdVecMap<ContractSetId, ContractSet> contract_sets;
+    IdHashMap<CanonicalTypeId, ContractSetId> canon_tid_to_contract_set_id;
+    IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;
+    std::vector<DefId> contract_impl_dids;
     DataArena def_to_non_copyable_cause_arena;
     IdHashMap<DefId, DefId> def_to_non_copyable_cause;
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1369,6 +1393,7 @@ class Context {
 
     static constexpr size_t BUILTIN_TYPE_COUNT = static_cast<size_t>(builtin_type::boolean) + 1;
     std::array<TypeId, BUILTIN_TYPE_COUNT> builtin_tids{};
+    std::array<SymbolId, BUILTIN_TYPE_COUNT> builtin_sids{};
     TypeId var_tid;
     TypeId mut_var_tid;
     bool register_spans{false};

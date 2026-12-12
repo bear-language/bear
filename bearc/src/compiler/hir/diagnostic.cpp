@@ -263,6 +263,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "redundant mutable reference to mutable value type";
     case diag_code::struct_already_has_contract:
         return "struct already has contract";
+    case diag_code::type_already_has_contract:
+        return "type already has contract";
+    case diag_code::contracts_cannot_be_implemented_for_reference_types:
+        return "contracts cannot be implemented for reference types";
     case diag_code::should_be_declared_compt:
         return "should be declared `compt`";
     case diag_code::should_not_be_declared_compt:
@@ -1256,7 +1260,7 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
                        str += ansi_bold_reset();
                    },
                    [&](DiagnosticStructDoesNotDefineBlankForContract d) {
-                       str += "struct ";
+                       str += d.is_struct ? "struct " : "type ";
                        sid_helper(d.struct_name);
                        str += " does not provide function ";
                        sid_helper(d.func_name);
@@ -1466,7 +1470,7 @@ static auto fields(const DiagnosticComptStackOverflow& d) { return std::tie(d.fu
 static auto fields(const DiagnosticIdxOutOfBounds& d) { return std::tie(d.idx_sid, d.length_sid); }
 static auto fields(const DiagnosticStructMemberSymBeforeMsg& d) { return std::tie(d.mem_sid); }
 static auto fields(const DiagnosticStructDoesNotDefineBlankForContract& d) {
-    return std::tie(d.struct_name, d.func_name, d.contract_name, d.maybe_gen_args);
+    return std::tie(d.struct_name, d.func_name, d.contract_name, d.maybe_gen_args, d.is_struct);
 }
 static auto fields(const DiagnosticContractFnExpectedButGotNumParams& d) {
     return std::tie(d.contract_fn_name, d.expected_sid, d.got_sid);

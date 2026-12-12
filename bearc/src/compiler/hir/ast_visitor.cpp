@@ -313,6 +313,8 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
 
     const ScopeId name_scope = abi == abi_lang::c && parent.empty() ? context.root_scope() : scope;
 
+    const bool is_contract_impl = stmt->type == AST_STMT_CONTRACT_IMPL;
+
     // check for redefintion
     OptId<DefId> already_defined{};
     switch (kind) {
@@ -320,7 +322,9 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
         already_defined = context.scope(name_scope).already_defines_variable(name);
         break;
     case scope_kind::type:
-        already_defined = context.scope(name_scope).already_defines_type(name);
+        if (!is_contract_impl) {
+            already_defined = context.scope(name_scope).already_defines_type(name);
+        }
         break;
     default:
         break;
@@ -360,6 +364,9 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     if (stmt->type == AST_STMT_FN_DECL || stmt->type == AST_STMT_FN_PROTOTYPE) {
         context.record_function_def(did); // record this function to ensure it gets lowered
     }
+    if (is_contract_impl) {
+        context.record_contract_impl(did);
+    }
     if (info.is_orderable_var && !compt
         && (statik || parent.empty()
             || context.def_ast_node(parent.as_id())->type == AST_STMT_MODULE)) {
@@ -387,7 +394,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
         case scope_kind::type: {
             // specializations shouldn't map name to def_id since their generic args are how we look
             // them up!
-            if (!currently_instatiating_a_specialized_generic) {
+            if (!currently_instatiating_a_specialized_generic && !is_contract_impl) {
                 context.scope(name_scope).insert_type(name, did);
             }
             // if the type (namely a variant field decl) doesn't have statements then the scope
@@ -398,7 +405,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
 
             context.defs_to_scopes().insert(did, types_scope);
             // warn on lowercase structure definition
-            if (stmt->type != AST_STMT_DEFTYPE && is_lower(name_tkn)) {
+            if (stmt->type != AST_STMT_DEFTYPE && !is_contract_impl && is_lower(name_tkn)) {
                 context.emplace_diagnostic(Span(file_id, context.ast(file_id).buffer(), name_tkn),
                                            diag_code::lowercase_structure, diag_type::warning);
             }
@@ -428,7 +435,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             return RegisteredDefResult{.maybe_did = did};
         }
         // always return non-orderable defs as "static" sub-defs of structs
-        if (parent_node_type == AST_STMT_STRUCT_DEF) {
+        if (parent_node_type == AST_STMT_STRUCT_DEF || parent_node_type == AST_STMT_CONTRACT_IMPL) {
             return RegisteredDefResult{.maybe_did = did, .statik = true};
         }
     }
@@ -483,6 +490,7 @@ void FileAstVisitor::register_top_level_stmts_registering_ordered_members(
                                        diag_code::empty_variant, diag_type::error);
             break;
         case AST_STMT_CONTRACT_DEF:
+        case AST_STMT_CONTRACT_IMPL:
             // this is actually expected to be empty since it's just method decls
             break; // we're done here
         default:
@@ -514,6 +522,16 @@ TopLevelInfo FileAstVisitor::top_level_info_for(const ast_stmt_t* stmt) {
         stmts = stmt->stmt.struct_decl.fields;
         kind = scope_kind::type;
         is_generic = stmt->stmt.struct_decl.is_generic;
+        break;
+    }
+    case AST_STMT_CONTRACT_IMPL: {
+        const ast_expr_t* contract = stmt->stmt.contract_impl.contract;
+        const token_ptr_slice_t ids = contract->type == AST_EXPR_GENERIC_ID
+                                          ? contract->expr.generic_id.slice
+                                          : contract->expr.id.slice;
+        name_tkn = ids.start[ids.len - 1];
+        stmts = stmt->stmt.contract_impl.fields;
+        kind = scope_kind::type;
         break;
     }
     case AST_STMT_CONTRACT_DEF: {

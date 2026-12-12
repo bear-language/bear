@@ -1158,13 +1158,58 @@ ast_stmt_t* parse_fn_prototype(parser_t* p) {
     return decl;
 }
 
-ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
+static bool parser_peek_is_contract_impl(parser_t* p) {
+    for (size_t n = 1;; ++n) {
+        const token_type_e t = parser_peek_n(p, n)->type;
+        if (t == TOK_FOR) {
+            return true;
+        }
+        if (t == TOK_LBRACE || t == TOK_RBRACE || t == TOK_SEMICOLON || t == TOK_EOF) {
+            return false;
+        }
+    }
+}
+
+static ast_stmt_t* parse_stmt_inside_contract_impl(parser_t* p) {
+    switch (parser_peek(p)->type) {
+    case TOK_HID:
+    case TOK_PUB:
+        return parse_stmt_vis_modifier(p, &parse_stmt_inside_contract_impl);
+    case TOK_COMPT:
+        return parse_stmt_compt_modifier(p, &parse_fn_decl);
+    default:
+        return parse_fn_decl(p);
+    }
+}
+
+static ast_stmt_t* parse_stmt_contract_impl(parser_t* p, token_t* contract_tkn) {
     ast_stmt_t* stmt = parser_alloc_stmt(p);
-    stmt->type = AST_STMT_CONTRACT_DEF;
+    stmt->type = AST_STMT_CONTRACT_IMPL;
+    stmt->stmt.contract_impl.contract = parse_expr_contract(p);
+    if (stmt->stmt.contract_impl.contract->type == AST_EXPR_INVALID
+        || !parser_expect_token(p, TOK_FOR)) {
+        return parser_sync_stmt(p);
+    }
+    stmt->stmt.contract_impl.for_type = parse_type(p);
+    parser_expect_token(p, TOK_LBRACE);
+    stmt->stmt.contract_impl.fields
+        = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_contract_impl);
+    parser_expect_token(p, TOK_RBRACE);
+    stmt->first = contract_tkn;
+    stmt->last = parser_prev(p);
+    return stmt;
+}
+
+ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
     token_t* contract_tkn = parser_expect_token(p, TOK_CONTRACT);
     if (!contract_tkn) {
         return parser_sync_stmt(p);
     }
+    if (parser_peek_is_contract_impl(p)) {
+        return parse_stmt_contract_impl(p, contract_tkn);
+    }
+    ast_stmt_t* stmt = parser_alloc_stmt(p);
+    stmt->type = AST_STMT_CONTRACT_DEF;
     token_t* name = parser_expect_token(p, TOK_IDENTIFIER);
     if (!name) {
         return parser_sync_stmt(p);

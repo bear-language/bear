@@ -96,10 +96,10 @@
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
 
-- [ ] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
-    - [ ] will require new `satisfy Foo for Bar {}` syntax
-    - [ ] `DefId` -> `DefId` contract maps will need to be use `CanonicalTypeId` keys instead 
-    - [ ] will complicate method look up (look up type's contract scope, then on miss check current scope)
+- [x] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
+    - [x] new `contract Foo for Bar {}` syntax
+    - [x] non-struct types use `CanonicalTypeId`-keyed contract sets and method scopes (structs keep their `DefId` maps)
+    - [x] method look up checks the type's method scope, then on miss the current scope
 
 - [ ] generics
     - [ ] easish: default generic args
