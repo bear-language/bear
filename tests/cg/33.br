@@ -1,10 +1,7 @@
 // tests/cg/33.br
 
-struct FILE;
-
 extern C {
-    mut *FILE stdout;
-    fn fwrite(*void buf, usize size, usize n, mut *FILE stream) ~> usize;
+    fn write(i32 fd, *void buf, usize n) ~> isize;
 }
 
 compt str NUL_MID = "x\0y";
@@ -17,7 +14,7 @@ var _e = @static_assert "\0101Z" == "AZ";
 var _f = @static_assert "q\n".len == 2;
 
 fn emit(str s) {
-    fwrite(s, 1, s.len, stdout);
+    write(1, s, s.len);
 }
 
 fn main() -> i32 {

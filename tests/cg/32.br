@@ -3,18 +3,19 @@
 struct FILE;
 
 extern C {
-    mut *FILE stdout;
     mut i32 optind;
+    fn fdopen(i32 fd, *char mode) ~> mut *FILE;
     fn fwrite(*void buf, usize size, usize n, mut *FILE stream) ~> usize;
     fn fputs(*char s, mut *FILE stream) ~> i32;
     fn fflush(mut *FILE stream) ~> i32;
 }
 
 fn main() -> i32 {
+    var out = fdopen(1, "w");
     str s = "a%d|";
-    fwrite(s, 1, s.len, stdout);
-    fputs("tail", stdout);
-    fflush(stdout);
+    fwrite(s, 1, s.len, out);
+    fputs("tail", out);
+    fflush(out);
     if optind != 1 {
         return 1;
     }
