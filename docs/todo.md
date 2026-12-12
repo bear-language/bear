@@ -31,7 +31,9 @@
 
 - [ ] finish runtime (and some compt) solving 
     - `RuntimeSolver` 
-        - [ ] closures (rust-like capture semantics): delayable until after backend
+        - [ ] closures 
+            - [ ] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
+            - [ ] eventually, move each capture in unless explicit `&foo` borrow
     - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
@@ -66,7 +68,7 @@
     - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
 
 - [ ] std on windows
-    - [ ] compt target query (`@target_os`?) for per-platform decls
+    - [ ] compt target query (`@target_os`?) for per-platform decls and/or `imports`s
     - [ ] `print`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
     - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
     - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
@@ -89,6 +91,8 @@
     - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
     - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
+- [ ] add `@in_compt` builtin which is true during compt-eval, else false
+
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
 
@@ -101,8 +105,6 @@
     - [ ] easish: default generic args
     - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
     - [ ] maybe: generic functions inside contracts?
-
-- [ ] add `@in_compt` builtin which is true during compt-eval, else false
 
 - [ ] reflection improvements
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
