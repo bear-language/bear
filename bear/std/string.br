@@ -21,20 +21,16 @@ struct String has Default + Destruct
         + From<i8> + From<i16> + From<i32> + From<i64>
         + From<u8> + From<u16> + From<u32> + From<u64>
         + From<f32> + From<f64> {
-    hid *mut char chars;
-    hid usize sz;
-    hid usize cap;
+    hid *mut char chars = null;
+    hid usize sz = 0;
+    hid usize cap = 0;
 
     hid compt char NUL = '\0';
     compt usize DEFAULT_STARTING_CAP = 16;
     compt usize GROWN_FACTOR = 2;
     hid compt usize NUM_BUF_LEN = 32;
 
-    fn new() -> Self => {
-        .chars = null,
-        .sz = 0,
-        .cap = 0,
-    }
+    fn new() -> Self => {}
 
     fn with_capacity(usize n) -> Self {
         mut String s = new();
