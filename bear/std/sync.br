@@ -23,7 +23,7 @@ struct ThreadRun {
 }
 
 fn run_start(*mut void raw) {
-    *fn(*mut void) run = (raw as *mut ThreadRun).*.run;
+    *fn(*mut void) run = (raw as *mut ThreadRun)->run;
     run(raw);
 }
 
@@ -92,9 +92,9 @@ hid struct ThreadStart<T, R> {
 
 hid fn run_thread<T, R>(*mut void raw) {
     *mut ThreadStart<T, R> start = raw as *mut ThreadStart<T, R>;
-    *fn(T...) -> R f = start.*.f;
-    *mut R result = start.*.result;
-    T args = @ptr_read(^start.*.args);
+    *fn(T...) -> R f = start->f;
+    *mut R result = start->result;
+    T args = @ptr_read(^start->args);
     free(raw);
     @ptr_write(result, f(args...));
 }
@@ -206,7 +206,7 @@ struct Future<R> has Destruct {
     mt mut destruct() {
         self.join_thread();
         if self.job != null {
-            *fn(*mut void) discard = (self.job as *mut internal..ThreadRun).*.discard;
+            *fn(*mut void) discard = (self.job as *mut internal..ThreadRun)->discard;
             discard(self.job);
         } else if self.result != null {
             drop(@ptr_read(self.result));
