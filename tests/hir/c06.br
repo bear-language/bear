@@ -1,0 +1,36 @@
+// tests/hir/c06.br
+
+// testing deduction of a generic struct's args from a static fn call `Wrap..new(x)`
+
+struct Wrap<T> {
+    T value;
+
+    fn new(T value) -> Self => {.value = value};
+    fn pair(T a, T b) -> struct(T, T) => (a, b);
+    fn from_ptr(*T p) -> Self => {.value = p.*};
+    fn unwrap(Wrap<T> w) -> T => w.value;
+    fn convert<U>(T value, U _) -> T => value;
+    fn tagged(i32 _, T value) -> T => value;
+    fn empty() -> i32 => 0;
+    hid fn secret(T value) -> T => value;
+    mt get() -> T => self.value;
+}
+
+fn main() -> i32 {
+    var w = Wrap..new(40);
+    var _ = @static_assert @same_type(typeof(w), Wrap<i32>);
+    var p = Wrap..pair(1 as u8, 2 as u8);
+    var _ = @static_assert @same_type(typeof(p), struct(u8, u8));
+    i64 big = 3;
+    var f = Wrap..from_ptr(^big);
+    var _ = @static_assert @same_type(typeof(f), Wrap<i64>);
+    var _ = @static_assert @same_type(typeof(Wrap..unwrap(f)), i64);
+    var _ = @static_assert @same_type(typeof(Wrap..convert(true, 1)), bool);
+    var _ = Wrap..tagged(0, w);
+    var _ = Wrap..new::<i32>(1);
+    var _ = Wrap..empty(); // error: T is not in the params
+    var _ = Wrap..pair(1, true); // error: mismatched T
+    var _ = Wrap..secret(1); // error: hid
+    var _ = Wrap..get(w); // error: methods are not deduced
+    return w.get();
+}

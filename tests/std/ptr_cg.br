@@ -37,7 +37,7 @@ fn main() -> i32 {
     }
 
     {
-        var t = Box..new::<Ticket>(Ticket{.id = 7, .drops = ^mut drops});
+        var t = Box..new(Ticket{.id = 7, .drops = ^mut drops});
         if t.get().id != 7 || drops != 0 {
             return 2;
         }
@@ -46,15 +46,15 @@ fn main() -> i32 {
         return 3;
     }
 
-    Ticket inner = Box..into_inner::<Ticket>(Box..new::<Ticket>(Ticket{.id = 9, .drops = ^mut drops}));
+    Ticket inner = Box..into_inner(Box..new(Ticket{.id = 9, .drops = ^mut drops}));
     if inner.id != 9 || drops != 1 {
         return 4;
     }
 
     {
-        var node = Box..new::<Node>(Node{.value = 5,
+        var node = Box..new(Node{.value = 5,
                                  .drops = ^mut drops,
-                                 .ticket = Box..new::<Ticket>(Ticket{.id = 1, .drops = ^mut drops})});
+                                 .ticket = Box..new(Ticket{.id = 1, .drops = ^mut drops})});
         if node.get().ticket.get().id != 1 {
             return 5;
         }

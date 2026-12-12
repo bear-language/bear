@@ -993,6 +993,8 @@ class Context {
 
     [[nodiscard]] const ast_stmt_t* find_generic_variant_field_decl(DefId generic_variant_did,
                                                                     SymbolId field_sid);
+    [[nodiscard]] const ast_stmt_fn_decl_t*
+    find_generic_struct_static_fn_decl(DefId generic_struct_did, SymbolId fn_sid);
 
     /// trys to build a deduction guide for a struct
     [[nodiscard]] OptId<DeductionGuideId>

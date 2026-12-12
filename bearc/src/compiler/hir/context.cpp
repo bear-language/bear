@@ -4145,6 +4145,26 @@ Context::try_deduction_guide_for_function(const ast_stmt_fn_decl_t* stmt,
     return nullptr;
 }
 
+[[nodiscard]] const ast_stmt_fn_decl_t*
+Context::find_generic_struct_static_fn_decl(DefId generic_struct_did, SymbolId fn_sid) {
+    const ast_slice_of_stmts_t fields = def_ast_node(generic_struct_did)->stmt.struct_decl.fields;
+    for (size_t i = 0; i < fields.len; ++i) {
+        const ast_stmt_t* stmt = fields.start[i];
+        if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
+            stmt = stmt->stmt.vis_modifier.stmt;
+        }
+        if (stmt->type != AST_STMT_FN_DECL) {
+            continue;
+        }
+        const ast_stmt_fn_decl_t* fn_decl = stmt->stmt.fn_decl;
+        if (fn_decl->kw->type == TOK_FN && fn_decl->name.len == 1
+            && symbol_id(fn_decl->name.start[0]) == fn_sid) {
+            return fn_decl;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] bool Context::array_len_names(const ast_type_t* type, SymbolId sid) {
     if (type->tag != AST_TYPE_ARR || !type->type.arr.size_expr
         || type->type.arr.size_expr->type != AST_EXPR_ID) {

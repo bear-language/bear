@@ -225,7 +225,8 @@ resolve_generic_variant_field_alias(Context& context, DefVisitor& def_visitor, D
     const DefId variant_did = context.def(alias_did).as<DefGenericVariantField>().generic_variant;
     const OptId<DefId> maybe_instance
         = maybe_gen_args.has_value()
-              ? context.try_generic_instantiation(def_visitor, variant_did, maybe_gen_args.as_id())
+              ? context.try_generic_instantiation(def_visitor, variant_did, maybe_gen_args.as_id(),
+                                                  span)
               : try_instance_from_into_type(context, variant_did, maybe_into_tid);
     if (maybe_instance.empty()) {
         if (maybe_gen_args.empty()) {
@@ -1253,10 +1254,10 @@ template <IsExprSolver Solver>
 }
 struct FuncLookUp {
     OptId<DefId> func_did{};
-    OptId<ExecId> maybe_variant_init_res{};
+    OptId<ExecId> maybe_solved_res{};
     OptId<ExecId> maybe_indirect_callee{};
     bool needs_generic_deduction{false};
-    bool did_variant_initializer{false};
+    bool solved_in_look_up{false};
     OptId<GenericArgIdSliceId> partial_gen_args{};
 };
 
@@ -1380,6 +1381,63 @@ solve_variant_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
 }
 
 template <IsExprSolver Solver>
+[[nodiscard]] OptId<GenericArgIdSliceId>
+try_gen_args_from_presolved_args(Solver& solver, FileId fid, ScopeId scope,
+                                 OptId<MoveMapId> maybe_move_map, ast_slice_of_exprs_t args,
+                                 DeductionGuideId guide_id,
+                                 llvm::SmallVectorImpl<OptId<ExecId>>& presolved, bool& poisoned) {
+    Context& context = solver.get_context();
+    llvm::SmallVector<OptId<TypeId>> tids_by_arg(args.len);
+    llvm::SmallBitVector attempted(args.len);
+    for (const auto step_idx : context.deduction_guide(guide_id)) {
+        const HirSize i = context.deduction_step(step_idx).order_idx;
+        if (i >= args.len || attempted.test(i)) {
+            continue;
+        }
+        attempted.set(i);
+        presolved[i] = solve_expr_helper(solver, fid, scope, maybe_move_map, args.start[i]);
+        if (presolved[i].empty()) {
+            poisoned = true;
+            return {};
+        }
+        tids_by_arg[i] = solver.infer_type_from_exec(presolved[i].as_id());
+    }
+    return try_generic_args_from_deduction_guide(context, solver.get_def_visitor(), guide_id,
+                                                 tids_by_arg);
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<DefId> try_generic_type_prefix(Solver& solver, ScopeId scope,
+                                                   IdSlice<SymbolId> sid_slice, Span called_span) {
+    if (sid_slice.len() < 2) {
+        return {};
+    }
+    const auto maybe_did = solver.get_context().look_up_scoped_type(
+        scope, sid_slice.sub_slice_n(sid_slice.len() - 1), called_span);
+    if (maybe_did.empty()) {
+        return {};
+    }
+    return solver.get_def_visitor().visit_as_dependent(maybe_did.as_id());
+}
+
+[[nodiscard]] inline FuncLookUp known_func_look_up(Context& context, DefVisitor& def_visitor,
+                                                   DefId func_did) {
+    return FuncLookUp{
+        .func_did = func_did,
+        .needs_generic_deduction
+        = context.def(def_visitor.visit_as_dependent(func_did)).holds<DefGenericFunction>()};
+}
+
+[[nodiscard]] inline ast_expr_t make_presolved_arg(ast_expr_t* origin, ExecId eid) {
+    ast_expr_t elem{};
+    elem.type = AST_EXPR_PACK_ELEM;
+    elem.expr.pack_elem = ast_expr_pack_elem_t{.origin = origin, .presolved = eid.raw()};
+    elem.first = origin->first;
+    elem.last = origin->last;
+    return elem;
+}
+
+template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_generic_variant_field_init(
     Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
     const ast_expr_t* fn_call_expr, DefId variant_did, const ast_stmt_t* field,
@@ -1404,22 +1462,12 @@ template <IsExprSolver Solver>
                                        field->stmt.variant_field_decl.params, gen_params)
                                  : OptId<DeductionGuideId>{};
     if (maybe_guide.has_value()) {
-        llvm::SmallVector<OptId<TypeId>> tids_by_arg(args.len);
-        llvm::SmallBitVector attempted(args.len);
-        for (const auto step_idx : context.deduction_guide(maybe_guide.as_id())) {
-            const HirSize i = context.deduction_step(step_idx).order_idx;
-            if (i >= args.len || attempted.test(i)) {
-                continue;
-            }
-            attempted.set(i);
-            presolved[i] = solve_expr_helper(solver, fid, scope, maybe_move_map, args.start[i]);
-            if (presolved[i].empty()) {
-                return {};
-            }
-            tids_by_arg[i] = solver.infer_type_from_exec(presolved[i].as_id());
+        bool poisoned = false;
+        maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
+                                                          maybe_guide.as_id(), presolved, poisoned);
+        if (poisoned) {
+            return {};
         }
-        maybe_gen_args = try_generic_args_from_deduction_guide(context, solver.get_def_visitor(),
-                                                               maybe_guide.as_id(), tids_by_arg);
     }
 
     if (maybe_instance.empty() && maybe_gen_args.empty()) {
@@ -1435,8 +1483,8 @@ template <IsExprSolver Solver>
     }
 
     if (maybe_instance.empty()) {
-        maybe_instance
-            = context.try_generic_instantiation(def_visitor, variant_did, maybe_gen_args.as_id());
+        maybe_instance = context.try_generic_instantiation(
+            def_visitor, variant_did, maybe_gen_args.as_id(), Span{context, fid, fn_call_expr});
     }
     if (maybe_instance.empty()) {
         return {};
@@ -1454,30 +1502,99 @@ template <IsExprSolver Solver>
 template <IsExprSolver Solver>
 [[nodiscard]] std::optional<OptId<ExecId>>
 try_deduced_variant_init(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
-                         const ast_expr_t* fn_call_expr, IdSlice<SymbolId> sid_slice,
-                         Span called_span, OptId<TypeId> maybe_into_tid = {}) {
+                         const ast_expr_t* fn_call_expr, DefId variant_did, SymbolId field_sid,
+                         OptId<TypeId> maybe_into_tid = {}) {
     Context& context = solver.get_context();
-    DefVisitor& def_visitor = solver.get_def_visitor();
 
-    if (sid_slice.len() < 2) {
-        return std::nullopt;
-    }
-    const auto maybe_variant_did = context.look_up_scoped_type(
-        scope, sid_slice.sub_slice_n(sid_slice.len() - 1), called_span);
-    if (maybe_variant_did.empty()) {
-        return std::nullopt;
-    }
-    const DefId variant_did = def_visitor.visit_as_dependent(maybe_variant_did.as_id());
     if (!context.def(variant_did).holds<DefGenericVariant>()) {
         return std::nullopt;
     }
-    const ast_stmt_t* field = context.find_generic_variant_field_decl(
-        variant_did, context.symbol_id(sid_slice.last_elem()));
+    const ast_stmt_t* field = context.find_generic_variant_field_decl(variant_did, field_sid);
     if (!field) {
         return std::nullopt;
     }
     return solve_generic_variant_field_init(solver, fid, scope, maybe_move_map, fn_call_expr,
                                             variant_did, field, maybe_into_tid);
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId>
+solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
+                   const ast_expr_t* expr, OptId<ExecId> maybe_self_val = std::nullopt,
+                   OptId<TypeId> maybe_into_tid = {}, OptId<DefId> maybe_known_func_did = {});
+
+template <IsExprSolver Solver>
+[[nodiscard]] std::optional<OptId<ExecId>>
+try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
+                           OptId<MoveMapId> maybe_move_map, const ast_expr_t* fn_call_expr,
+                           DefId struct_did, SymbolId fn_sid, Span called_span,
+                           OptId<TypeId> maybe_into_tid) {
+    Context& context = solver.get_context();
+    DefVisitor& def_visitor = solver.get_def_visitor();
+
+    if (!context.def(struct_did).holds<DefGenericStruct>()) {
+        return std::nullopt;
+    }
+    const ast_stmt_fn_decl_t* fn_decl
+        = context.find_generic_struct_static_fn_decl(struct_did, fn_sid);
+    if (!fn_decl) {
+        return std::nullopt;
+    }
+
+    const ast_slice_of_exprs_t args = fn_call_expr->expr.fn_call.args;
+    llvm::SmallVector<OptId<ExecId>, 8> presolved(args.len);
+    OptId<GenericArgIdSliceId> maybe_gen_args{};
+    if (const auto maybe_guide = context.try_deduction_guide_for_params(
+            fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params)) {
+        bool poisoned = false;
+        maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
+                                                          maybe_guide.as_id(), presolved, poisoned);
+        if (poisoned) {
+            return OptId<ExecId>{};
+        }
+    }
+    if (maybe_gen_args.empty()) {
+        const SymbolId struct_name = context.def(struct_did).name;
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic_with_message_value(
+            Span{context, fid, fn_call_expr},
+            diag_code::cannot_deduce_generic_parameters_for_struct, diag_type::error,
+            DiagnosticSymbolAfterMessage{.sid = struct_name}));
+        dl.link(context.emplace_diagnostic_with_message_value(
+            context.name_span_for_def(struct_did), diag_code::declared_here_as_generic,
+            diag_type::note, DiagnosticSymbolBeforeMessage{.sid = struct_name}));
+        return OptId<ExecId>{};
+    }
+
+    const auto maybe_instance = context.try_generic_instantiation(
+        def_visitor, struct_did, maybe_gen_args.as_id(), Span{context, fid, fn_call_expr});
+    if (maybe_instance.empty()) {
+        return OptId<ExecId>{};
+    }
+    const auto maybe_func_did = context.look_up_member_function_guarding_hid(
+        def_visitor, def_visitor.visit_as_dependent(maybe_instance.as_id()), fn_sid, called_span,
+        scope);
+    if (maybe_func_did.empty()) {
+        return OptId<ExecId>{};
+    }
+
+    llvm::SmallVector<ast_expr_t, 8> elems{};
+    llvm::SmallVector<ast_expr_t*, 8> call_args{};
+    elems.reserve(args.len);
+    for (size_t i = 0; i < args.len; ++i) {
+        if (presolved[i].empty()) {
+            call_args.push_back(args.start[i]);
+            continue;
+        }
+        call_args.push_back(
+            &elems.emplace_back(make_presolved_arg(args.start[i], presolved[i].as_id())));
+    }
+    ast_expr_t call = *fn_call_expr;
+    call.expr.fn_call.args
+        = ast_slice_of_exprs_t{.start = call_args.data(), .len = call_args.size()};
+    return solve_fn_call_impl(
+        solver, fid, scope, maybe_move_map, &call, std::nullopt, maybe_into_tid,
+        context.try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_func_did.as_id())));
 }
 
 /// tries to look up a function from an expression, and optionally a "self" value, if it exists
@@ -1659,13 +1776,13 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                     }
                     const DefId alias_did = maybe_alias_did.as_id();
                     return FuncLookUp{
-                        .maybe_variant_init_res = solve_generic_variant_field_init(
+                        .maybe_solved_res = solve_generic_variant_field_init(
                             solver, fid, scope, maybe_move_map, expr,
                             context.def(alias_did).as<DefGenericVariantField>().generic_variant,
                             context.def_ast_node(alias_did), maybe_into_tid,
                             maybe_explicit_gen_args),
                         .needs_generic_deduction = false,
-                        .did_variant_initializer = true};
+                        .solved_in_look_up = true};
                 }
 
                 // try as variant init, since they take the form of function calls but live in
@@ -1685,18 +1802,28 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                     maybe_res = solve_variant_init_impl(solver, fid, scope, maybe_move_map, expr,
                                                         maybe_func_did.as_id());
                     return FuncLookUp{.func_did = maybe_func_did.as_id(),
-                                      .maybe_variant_init_res = maybe_res,
+                                      .maybe_solved_res = maybe_res,
                                       .needs_generic_deduction = needs_generic_deduction,
-                                      .did_variant_initializer = true};
+                                      .solved_in_look_up = true};
                 }
 
                 if (!expr->expr.fn_call.is_generic) {
-                    if (const auto maybe_deduced
-                        = try_deduced_variant_init(solver, fid, scope, maybe_move_map, expr,
-                                                   sid_slice, called_span, maybe_into_tid)) {
-                        return FuncLookUp{.maybe_variant_init_res = maybe_deduced.value(),
-                                          .needs_generic_deduction = false,
-                                          .did_variant_initializer = true};
+                    if (const OptId<DefId> maybe_prefix_did
+                        = try_generic_type_prefix(solver, scope, sid_slice, called_span)) {
+                        const SymbolId last_sid = context.symbol_id(sid_slice.last_elem());
+                        auto maybe_res = try_deduced_variant_init(
+                            solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
+                            last_sid, maybe_into_tid);
+                        if (!maybe_res.has_value()) {
+                            maybe_res = try_deduced_static_fn_call(
+                                solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
+                                last_sid, called_span, maybe_into_tid);
+                        }
+                        if (maybe_res.has_value()) {
+                            return FuncLookUp{.maybe_solved_res = maybe_res.value(),
+                                              .needs_generic_deduction = false,
+                                              .solved_in_look_up = true};
+                        }
                     }
                 }
 
@@ -1708,11 +1835,11 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                         if (const auto maybe_field_did = try_variant_field_in(
                                 context, def_visitor, maybe_into_variant_did.as_id(),
                                 context.symbol_id(sid_slice.begin()))) {
-                            return FuncLookUp{.maybe_variant_init_res = solve_variant_init_impl(
+                            return FuncLookUp{.maybe_solved_res = solve_variant_init_impl(
                                                   solver, fid, scope, maybe_move_map, expr,
                                                   maybe_field_did.as_id()),
                                               .needs_generic_deduction = false,
-                                              .did_variant_initializer = true};
+                                              .solved_in_look_up = true};
                         }
                     }
                 }
@@ -1756,6 +1883,22 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
             } else if (!is_compt_eval && called_def.holds<DefVariable>()) {
                 return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called);
             } else {
+                if (called->type == AST_EXPR_ID && !expr->expr.fn_call.is_generic) {
+                    const token_ptr_slice_t id_slice = called->expr.id.slice;
+                    const Span called_span{context, fid, id_slice};
+                    const auto sid_slice = context.symbol_slice(id_slice);
+                    if (const OptId<DefId> maybe_prefix_did
+                        = try_generic_type_prefix(solver, scope, sid_slice, called_span)) {
+                        if (const auto maybe_called = try_deduced_static_fn_call(
+                                solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
+                                context.symbol_id(sid_slice.last_elem()), called_span,
+                                maybe_into_tid)) {
+                            return FuncLookUp{.maybe_solved_res = maybe_called.value(),
+                                              .needs_generic_deduction = false,
+                                              .solved_in_look_up = true};
+                        }
+                    }
+                }
                 context.emplace_diagnostic(
                     Span{context, fid, called}, diag_code::value_is_not_callable, diag_type::error,
                     DiagnosticSubCode{.sub_code = diag_code::not_a_function});
@@ -1765,9 +1908,9 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
     }
     if (maybe_func_did.has_value()) {
         return FuncLookUp{.func_did = maybe_func_did.as_id(),
-                          .maybe_variant_init_res = maybe_res,
+                          .maybe_solved_res = maybe_res,
                           .needs_generic_deduction = needs_generic_deduction,
-                          .did_variant_initializer = false, // we early return in that case
+                          .solved_in_look_up = false, // we early return in that case
                           .partial_gen_args = partial_gen_args};
     }
     return {};
@@ -2383,12 +2526,6 @@ template <IsExprSolver Solver>
 
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
-solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
-                   const ast_expr_t* expr, OptId<ExecId> maybe_self_val = std::nullopt,
-                   OptId<TypeId> maybe_into_tid = {});
-
-template <IsExprSolver Solver>
-[[nodiscard]] OptId<ExecId>
 solve_expanded_fn_call(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
                        const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
                        OptId<TypeId> maybe_into_tid) {
@@ -2421,13 +2558,7 @@ solve_expanded_fn_call(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapI
             continue;
         }
         for (HirSize k = 0; k < counts[i]; ++k) {
-            ast_expr_t& elem = elems.emplace_back();
-            elem.type = AST_EXPR_PACK_ELEM;
-            elem.expr.pack_elem
-                = ast_expr_pack_elem_t{.origin = arg, .presolved = eids[next++].raw()};
-            elem.first = arg->first;
-            elem.last = arg->last;
-            expanded_args.push_back(&elem);
+            expanded_args.push_back(&elems.emplace_back(make_presolved_arg(arg, eids[next++])));
         }
     }
     ast_expr_t call = *expr;
@@ -2438,10 +2569,10 @@ solve_expanded_fn_call(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapI
 }
 
 template <IsExprSolver Solver>
-[[nodiscard]] OptId<ExecId> solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope,
-                                               OptId<MoveMapId> maybe_move_map,
-                                               const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
-                                               OptId<TypeId> maybe_into_tid) {
+[[nodiscard]] OptId<ExecId>
+solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
+                   const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
+                   OptId<TypeId> maybe_into_tid, OptId<DefId> maybe_known_func_did) {
     assert(expr->type == AST_EXPR_FN_CALL);
 
     Context& context = solver.get_context();
@@ -2459,17 +2590,20 @@ template <IsExprSolver Solver>
 
     // try to find our function, instantiated generic function, or raw generic function (in this
     // case we must later deduce generic arguments)
-    const std::optional<FuncLookUp> look_up_res = try_fn_look_up_from_expr_impl(
-        solver, fid, scope, maybe_move_map, expr, maybe_self_val, maybe_into_tid);
+    const std::optional<FuncLookUp> look_up_res
+        = maybe_known_func_did.has_value()
+              ? known_func_look_up(context, solver.get_def_visitor(), maybe_known_func_did.as_id())
+              : try_fn_look_up_from_expr_impl(solver, fid, scope, maybe_move_map, expr,
+                                              maybe_self_val, maybe_into_tid);
 
     // failure, so propogate up
     if (!look_up_res.has_value()) {
         return {};
     }
 
-    // the look-up internally solved a variant initialzier, so just return the result of that
-    if (look_up_res->did_variant_initializer) {
-        return look_up_res->maybe_variant_init_res;
+    // the look-up internally solved the whole call, so just return the result of that
+    if (look_up_res->solved_in_look_up) {
+        return look_up_res->maybe_solved_res;
     }
 
     if (look_up_res->maybe_indirect_callee.has_value()) {
