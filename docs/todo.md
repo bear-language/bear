@@ -1,6 +1,9 @@
 ### todos
 
 #### priority
+
+- [ ] parse `mut &var foo;` and give a readable error in HIR resolve_type
+
 - [ ] LLVM (minus closures)
     - [x] `main` + builtins 
     - [x] exprs w/ operators on builtins
@@ -92,8 +95,6 @@
     - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
 - [ ] add `@in_compt` builtin which is true during compt-eval, else false
-
-- [ ] parse `mut &var foo;` and give a readable error
 
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
