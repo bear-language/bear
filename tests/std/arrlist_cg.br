@@ -48,7 +48,7 @@ fn main() -> i32 {
     }
 
     [4]i32 primes = [2, 3, 5, 7];
-    mut ArrList<i32> more_primes = std..arrlist_from_slice::<i32>(primes);
+    mut ArrList<i32> more_primes = std..arrlist_from_slice(primes);
     more_primes.push(11);
     if more_primes.size() != 5 || more_primes.at(0) != 2 || more_primes.at(4) != 11 {
         return 6;
@@ -91,7 +91,7 @@ fn main() -> i32 {
         return 12;
     }
 
-    mut ArrList<i32> evens = ArrList..from_arr::<i32>([0, 2, 4, 6, 8, 10]);
+    mut ArrList<i32> evens = ArrList..from_arr([0, 2, 4, 6, 8, 10]);
     evens.push(12);
     if evens.size() != 7 || evens.at(5) != 10 || evens.pop() != 12 {
         return 13;
@@ -130,7 +130,7 @@ fn main() -> i32 {
 
     drops = 0;
     {
-        mut ArrList<Ticket> direct = ArrList..from_arr::<Ticket>([Ticket{.id = 1, .drops = ^mut drops}]);
+        mut ArrList<Ticket> direct = ArrList..from_arr([Ticket{.id = 1, .drops = ^mut drops}]);
         if direct.size() != 1 || direct.at(0).id != 1 || drops != 0 {
             return 14;
         }

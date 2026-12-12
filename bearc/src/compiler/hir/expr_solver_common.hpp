@@ -1305,6 +1305,35 @@ struct FuncLookUp {
 }
 
 template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> presolve_for_deduction(Solver& solver, FileId fid, ScopeId scope,
+                                                   OptId<MoveMapId> maybe_move_map,
+                                                   const ast_expr_t* arg) {
+    if constexpr (std::same_as<Solver, ComptExprSolver>) {
+        return solve_expr_helper(solver, fid, scope, maybe_move_map, arg);
+    } else {
+        return solver.solve_place(fid, LexicalCtx{.scope = scope, .map = maybe_move_map.as_id()},
+                                  arg);
+    }
+}
+
+[[nodiscard]] inline ast_expr_t make_presolved_arg(ast_expr_t* origin, ExecId eid) {
+    ast_expr_t elem{};
+    elem.type = AST_EXPR_PACK_ELEM;
+    elem.expr.pack_elem = ast_expr_pack_elem_t{.origin = origin, .presolved = eid.raw()};
+    elem.first = origin->first;
+    elem.last = origin->last;
+    return elem;
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId> finish_presolved(Solver& solver, FileId fid, ScopeId scope,
+                                             OptId<MoveMapId> maybe_move_map, ast_expr_t* origin,
+                                             ExecId presolved, OptId<TypeId> maybe_into_tid) {
+    const ast_expr_t elem = make_presolved_arg(origin, presolved);
+    return solve_expr_helper(solver, fid, scope, maybe_move_map, &elem, maybe_into_tid);
+}
+
+template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
 solve_variant_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
                         const ast_expr_t* fn_call_expr, DefId variant_field_did,
@@ -1347,7 +1376,8 @@ solve_variant_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
         const TypeId tid = context.def(var_field_def.members.get(i)).as<DefVariable>().type_id;
         const OptId<ExecId> maybe_eid
             = (i < presolved_args.size() && presolved_args[i].has_value())
-                  ? check_solved_exec_against<Solver>(context, presolved_args[i].as_id(), tid)
+                  ? finish_presolved(solver, fid, scope, maybe_move_map, args.start[i],
+                                     presolved_args[i].as_id(), tid)
                   : solve_expr_helper(solver, fid, scope, maybe_move_map, arg, tid);
         if (maybe_eid.empty()) {
             cooked = true;
@@ -1395,7 +1425,7 @@ try_gen_args_from_presolved_args(Solver& solver, FileId fid, ScopeId scope,
             continue;
         }
         attempted.set(i);
-        presolved[i] = solve_expr_helper(solver, fid, scope, maybe_move_map, args.start[i]);
+        presolved[i] = presolve_for_deduction(solver, fid, scope, maybe_move_map, args.start[i]);
         if (presolved[i].empty()) {
             poisoned = true;
             return {};
@@ -1426,15 +1456,6 @@ template <IsExprSolver Solver>
         .func_did = func_did,
         .needs_generic_deduction
         = context.def(def_visitor.visit_as_dependent(func_did)).holds<DefGenericFunction>()};
-}
-
-[[nodiscard]] inline ast_expr_t make_presolved_arg(ast_expr_t* origin, ExecId eid) {
-    ast_expr_t elem{};
-    elem.type = AST_EXPR_PACK_ELEM;
-    elem.expr.pack_elem = ast_expr_pack_elem_t{.origin = origin, .presolved = eid.raw()};
-    elem.first = origin->first;
-    elem.last = origin->last;
-    return elem;
 }
 
 template <IsExprSolver Solver>
@@ -2180,8 +2201,11 @@ template <IsExprSolver Solver>
                         solved_args[p] = ComptExprSolver{solver.get_def_visitor()}.solve_expr(
                             fid, scope, exprs.start[p - self_offset]);
                     }
+                } else if (exprs.start[p - self_offset] == &pack_tuple) {
+                    solved_args[p] = solve_arg(&pack_tuple, {});
                 } else {
-                    solved_args[p] = solve_arg(exprs.start[p - self_offset], {});
+                    solved_args[p] = presolve_for_deduction(solver, fid, scope, maybe_move_map,
+                                                            exprs.start[p - self_offset]);
                 }
                 issue |= solved_args[p].empty();
             }
@@ -2262,7 +2286,10 @@ template <IsExprSolver Solver>
                       ? OptId<TypeId>{context.def(params.get(p)).as<DefVariable>().type_id}
                       : std::nullopt;
             OptId<ExecId> maybe_arg_eid{};
-            if (solved_args[p].has_value()) {
+            if (solved_args[p].has_value() && exprs.start[i] != &pack_tuple) {
+                maybe_arg_eid = finish_presolved(solver, fid, scope, maybe_move_map, exprs.start[i],
+                                                 solved_args[p].as_id(), maybe_param_tid);
+            } else if (solved_args[p].has_value()) {
                 maybe_arg_eid = maybe_param_tid.has_value()
                                     ? check_solved_exec_against<Solver>(
                                           context, solved_args[p].as_id(), maybe_param_tid.as_id())
