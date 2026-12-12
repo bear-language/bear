@@ -116,7 +116,7 @@ static std::string preview_def_to_string(Context& ctx, DefId did) {
                 }
                 str += ')';
                 if (fn.return_type) {
-                    str += ' ';
+                    str += " -> ";
                     str += Span{ctx, ctx.def(did).span.file_id, fn.return_type->first,
                                 fn.return_type->last}
                                .as_sv(ctx);
