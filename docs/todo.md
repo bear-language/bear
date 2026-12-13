@@ -4,6 +4,17 @@
 
 - [ ] parse `mut &var foo;` and give a readable error in HIR resolve_type
 - [ ] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
+- [ ] contract improvements
+    - [ ] always allow types to automatically "gain" contracts if asked (i.e. `T has Foo` or `@has_contract(T, Foo)`) they can satisfy satisfy it (regardless of explicit satisfaction)
+        - only eval this once and track with OptTombId -> none = not checked, tomb = checked and failed, some = checked and has
+    - [ ] requires clauses: single boolean predicates in a contract 
+        - `contract Foo requires some_predicate_expr {}` 
+        - make sure to pass the checked type thru `Self` to the predicate on satisfaction check
+    - [ ] add `@all_members_have_contract(Foo)` which works on all types (non-agregates just return whether they themselves have it)
+        - good use example(`Send`/`Sync`): `contract Send requires @all_members_have_contract(Send)` -> this example will be a tiny bit tricky getting around circular def issues (although its fairly easy)
+    - [ ] better implicit `Default` for structs (i.e. when `{}` is legal since all members have explicit initializers)
+    - [ ] allow `struct Foo has !Bar` to allow for opting out of contracts, internally just set the contract state as OptTombId::tomb
+
 
 - [ ] LLVM (minus closures)
     - [x] `main` + builtins 
@@ -100,11 +111,6 @@
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
 
-- [x] allow contract satisfaction `CanonicalTypeId`-wise instead of `DefId`-wise (to allow non-structs to have contracts)
-    - [x] new `contract Foo for Bar {}` syntax
-    - [x] non-struct types use `CanonicalTypeId`-keyed contract sets and method scopes (structs keep their `DefId` maps)
-    - [x] method look up checks the type's method scope, then on miss the current scope
-
 - [ ] generics
     - [ ] easish: default generic args
     - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
@@ -112,8 +118,6 @@
 
 - [ ] reflection improvements
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
-
-- [ ] `requires` clauses in contracts (optional single-bool compt predicates per contract)
 
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
