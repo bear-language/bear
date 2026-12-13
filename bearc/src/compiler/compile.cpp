@@ -29,7 +29,7 @@ static int compile_file_impl(const bearc_args_t* args, bool ret_err_cnt = false)
         codegen::CodeGen cg{ctx, *args};
         const bool codegen_failed = cg.emit();
         ctx.print_diagnostics_summary();
-        return diag_cnt + static_cast<int>(codegen_failed);
+        return (ret_err_cnt ? 0 : diag_cnt) + static_cast<int>(codegen_failed);
     }
 
     ctx.print_diagnostics_summary();

@@ -61,11 +61,23 @@ TESTS = [
     (["cg/15.br", "-g"], PANIC, ("null pointer dereference", "cg/15.br:3:27")),
     (["cg/23.br"], 0),
     (["cg/23.br", "-g"], 0),
-    (["cg/24.br", "-g"], PANIC, ("index out of bounds: the len is 3 but the index is 3", "cg/24.br:3:36")),
-    (["cg/25.br", "-g"], PANIC, ("slice range 2...=4 is invalid for len 4", "cg/25.br:3:44")),
+    (
+        ["cg/24.br", "-g"],
+        PANIC,
+        ("index out of bounds: the len is 3 but the index is 3", "cg/24.br:3:36"),
+    ),
+    (
+        ["cg/25.br", "-g"],
+        PANIC,
+        ("slice range 2...=4 is invalid for len 4", "cg/25.br:3:44"),
+    ),
     (["cg/27.br", "--", "foo", "bar baz"], 3, "foo\nbar baz\n"),
     (["cg/27.br", "--", *map(str, range(299))], 300 & 0xFF),
-    (["cg/26.br", "-g"], PANIC, ("index out of bounds: the len is 2 but the index is 5", "cg/26.br:12:12")),
+    (
+        ["cg/26.br", "-g"],
+        PANIC,
+        ("index out of bounds: the len is 2 but the index is 5", "cg/26.br:12:12"),
+    ),
     (["cg/28.br"], 42),
     (["cg/30.br"], 44),
     (["cg/30.br", "-g"], 44),
@@ -77,8 +89,16 @@ TESTS = [
     (["cg/33.br", "-g"], 31, "a\0b|AZAZ|\0y"),
     (["cg/34.br"], 111),
     (["cg/34.br", "-g"], 111),
-    (["cg/35.br"], 0, "write 1\nread 1\ngot 1\nread 2 into call\ntake 2\ndrop 2\nread 3 discarded\nend\ndrop 3\ndrop 1\n"),
-    (["cg/35.br", "-g"], 0, "write 1\nread 1\ngot 1\nread 2 into call\ntake 2\ndrop 2\nread 3 discarded\nend\ndrop 3\ndrop 1\n"),
+    (
+        ["cg/35.br"],
+        0,
+        "write 1\nread 1\ngot 1\nread 2 into call\ntake 2\ndrop 2\nread 3 discarded\nend\ndrop 3\ndrop 1\n",
+    ),
+    (
+        ["cg/35.br", "-g"],
+        0,
+        "write 1\nread 1\ngot 1\nread 2 into call\ntake 2\ndrop 2\nread 3 discarded\nend\ndrop 3\ndrop 1\n",
+    ),
     (["cg/36.br"], 42),
     (["cg/36.br", "-g"], 42),
     (["cg/37.br"], 42),
@@ -115,15 +135,32 @@ TESTS = [
     (["cg/52.br", "-g"], 42, "a 12\ndrop 21\ndrop 10\nb 31\nc 17\n"),
     (["cg/53.br"], 42),
     (["cg/53.br", "-g"], 42),
+    (["cg/54.br"], 0, "Hello, World!\n"),
     (["cg/28.br", "-g"], 42),
-    (["cg/29.br"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
-    (["cg/29.br", "-g"], 0, "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n"),
+    (
+        ["cg/29.br"],
+        0,
+        "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n",
+    ),
+    (
+        ["cg/29.br", "-g"],
+        0,
+        "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n",
+    ),
 ]
 
 
 def build():
     for cmd in (
-        ["cmake", "-S", ROOT, "-B", BUILD_DIR, f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}", "-DTEST=ON"],
+        [
+            "cmake",
+            "-S",
+            ROOT,
+            "-B",
+            BUILD_DIR,
+            f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}",
+            "-DTEST=ON",
+        ],
         ["cmake", "--build", BUILD_DIR, "--target", "bearc", f"-j{WORKERS}"],
     ):
         res = subprocess.run(cmd, capture_output=True, text=True)
@@ -156,7 +193,9 @@ def collect(label, jobs):
 
 def step(cmd, **kwargs):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, **kwargs)
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=TIMEOUT_S, **kwargs
+        )
     except subprocess.TimeoutExpired:
         return None
 

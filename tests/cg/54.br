@@ -1,0 +1,18 @@
+// tests/cg/54.br
+
+import "std/print.br";
+
+fn fib(u64 i) -> u64 => i if i <= 1 else fib(i - 1) + fib(i - 2)
+
+struct Foo<T>;
+
+fn main() {
+    use std..println; 
+
+    println("Hello, World!");
+
+    var _ = @note fib(10) as str;
+    
+    var _ = @note "Yo, my type is this, like this is kinda useful: " + @type_to_str(Foo::Foo::i32);
+
+}
