@@ -1,0 +1,33 @@
+// tests/hir/c09.br
+
+// testing that contract impls are order independent: an impl whose target's generic constraints
+// rely on a later impl should still resolve
+
+contract Bar {
+    mt bar() -> i32;
+}
+contract Foo {
+    mt foo() -> i32;
+}
+struct Wrap<T has Bar> {
+    T t;
+}
+
+// `Bar for i32` is declared after the impl that needs it
+contract Foo for Wrap::<i32> {
+    mt foo() -> i32 => self.t.bar();
+}
+contract Bar for i32 {
+    mt bar() -> i32 => self;
+}
+
+// control: same thing in dependency order
+contract Bar for u8 {
+    mt bar() -> i32 => self as i32;
+}
+contract Foo for Wrap::<u8> {
+    mt foo() -> i32 => self.t.bar();
+}
+
+var _0 = @static_assert @has_contract(Wrap::<i32>, Foo);
+var _1 = @static_assert @has_contract(Wrap::<u8>, Foo);

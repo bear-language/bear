@@ -1,0 +1,36 @@
+// tests/hir/c10.br
+
+// testing that top-level `use` stmts are order independent
+
+mod outer {
+    pub mod inner {
+        pub contract Bar {
+            mt bar() -> i32;
+        }
+        pub struct P {
+            i32 x;
+        }
+    }
+}
+
+// contract impls can rely on uses
+use inner..Bar; // `inner` only exists via the use below
+use outer..inner;
+
+contract Bar for i32 {
+    mt bar() -> i32 => self;
+}
+
+// wildcards wait on pending uses into their source scope
+use zz..*;
+mod zz {
+    use outer..inner..*;
+}
+
+compt P p = P{.x = 1};
+
+var _0 = @static_assert @has_contract(i32, Bar);
+var _1 = @static_assert @has_contract(i32, inner..Bar);
+var _2 = @static_assert p.x == 1;
+
+fn main() -> i32 => 0;

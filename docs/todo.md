@@ -122,9 +122,6 @@ struct Closure<T, R, var F> {
 
 - [ ] `@str(ptr, len)`, ctor for `str`
 
-- [ ] make `use` statements non-order dependent for top-level resolution
-    - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
-
 - [ ] generics
     - [ ] easish: default generic args
     - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 

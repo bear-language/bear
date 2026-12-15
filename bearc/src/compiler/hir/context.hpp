@@ -995,6 +995,9 @@ class Context {
     contract_set_and_method_scope_for_type(TypeId tid, Span span);
     void record_contract_impl(DefId did) { contract_impl_dids.push_back(did); }
     [[nodiscard]] const std::vector<DefId>& contract_impls() const { return contract_impl_dids; }
+    /// top-level `use` stmts, resolved before anything else so they're order independent
+    void record_use(DefId did) { use_dids.push_back(did); }
+    [[nodiscard]] const std::vector<DefId>& uses() const { return use_dids; }
 
     [[nodiscard]] OptId<TypeId> self_type_for_fn(ScopeId scope, const ast_stmt_fn_decl_t* fn_decl);
 
@@ -1242,6 +1245,7 @@ class Context {
     IdHashMap<CanonicalTypeId, ContractSetId> canon_tid_to_contract_set_id;
     IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;
     std::vector<DefId> contract_impl_dids;
+    std::vector<DefId> use_dids;
     DataArena def_to_non_copyable_cause_arena;
     IdHashMap<DefId, DefId> def_to_non_copyable_cause;
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

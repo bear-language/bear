@@ -49,6 +49,12 @@ class DefVisitor {
                                         ast_slice_of_exprs_t contracts);
     void resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t& impl);
     void satisfy_contract_impl(DefId did);
+    /// resolve all recorded `use` stmts, retrying until no more progress is made so that chained,
+    /// so they're non-order dependent
+    void resolve_pending_uses();
+    /// whether a pending `use` stmt's path can currently be found, and (for wildcards) whether its
+    /// source scope has no pending uses into it
+    [[nodiscard]] bool use_is_ready(DefId use_did, const std::vector<DefId>& pending);
     [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
                                                             Span request_span);
     /// try to satisfy a contract for `self_tid` with the functions in `scope`, where `owner_did` is

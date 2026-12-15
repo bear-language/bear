@@ -367,6 +367,9 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     if (is_contract_impl) {
         context.record_contract_impl(did);
     }
+    if (stmt->type == AST_STMT_USE) {
+        context.record_use(did);
+    }
     if (info.is_orderable_var && !compt
         && (statik || parent.empty()
             || context.def_ast_node(parent.as_id())->type == AST_STMT_MODULE)) {

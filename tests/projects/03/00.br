@@ -22,7 +22,7 @@ compt Fooey f = Fooey{.f = 42}; // oops
 
 mod foooo {
     
-    compt bingle..Thingy th1 = bingle..Thingy{}; // oops too early
+    compt bingle..Thingy th1 = bingle..Thingy{}; // fine, uses are order independent
 
     use mod bar..barry..bingle; // fine
 

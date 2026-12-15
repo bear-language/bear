@@ -21,6 +21,7 @@
 #include "compiler/hir/type.hpp"
 #include "compiler/hir/type_resolver.hpp"
 #include "llvm/ADT/SmallVector.h"
+#include <algorithm>
 #include <cassert>
 #include <optional>
 #include <stddef.h>
@@ -30,11 +31,14 @@ namespace hir {
 void DefVisitor::resolve_top_level_definitions() {
     assert(!this->began_resolution && "already began resolving top level declarations");
     this->began_resolution = true;
-    for (const DefId impl_did : context.contract_impls()) {
-        visit_as_independent(impl_did);
+    // uses first, since everything after can rely on them for lookups
+    resolve_pending_uses();
+    // index loops since impls can be recorded mid-resolution (invalidating iterators)
+    for (size_t i = 0; i < context.contract_impls().size(); i++) {
+        visit_as_independent(context.contract_impls()[i]);
     }
-    for (const DefId impl_did : context.contract_impls()) {
-        satisfy_contract_impl(impl_did);
+    for (size_t i = 0; i < context.contract_impls().size(); i++) {
+        satisfy_contract_impl(context.contract_impls()[i]);
     }
     auto last_top_level = context.end_def_id();
     for (auto d = context.begin_def_id(); d != last_top_level; d++) {
@@ -1490,6 +1494,67 @@ void DefVisitor::satisfy_contract_impl(DefId did) {
         return;
     }
     try_satisfy_contract(did, maybe_method_scope.as_id(), impl.for_type, impl.contract);
+}
+
+void DefVisitor::resolve_pending_uses() {
+    std::vector<DefId> pending = context.uses();
+    bool progress = true;
+    while (progress && !pending.empty()) {
+        progress = false;
+        std::vector<DefId> still_pending;
+        for (const DefId did : pending) {
+            if (use_is_ready(did, pending)) {
+                visit_as_independent(did);
+                progress = true;
+            } else {
+                still_pending.push_back(did);
+            }
+        }
+        pending = std::move(still_pending);
+    }
+    // what's left either doesn't exist, is a cycle of wildcards, or names something only generated
+    // during resolution (e.g. a struct's `Self`), so leave it to the in-order top-level visit
+}
+
+bool DefVisitor::use_is_ready(DefId use_did, const std::vector<DefId>& pending) {
+    const ast_stmt_use_t use = context.def_ast_node(use_did)->stmt.use;
+    const ScopeId scope = context.containing_scope(use_did);
+    const IdSlice<SymbolId> sid_slice = context.symbol_slice(use.id);
+
+    // mirrors the look up order of `resolve_use_stmt`, but w/o diagnostics
+    OptId<DefId> found = context.look_up_scoped_namespace_bypassing_visibility(scope, sid_slice);
+    if (!use.mod && found.empty()) {
+        found = context.look_up_scoped_type_bypassing_visibility(scope, sid_slice);
+    }
+    if (!use.mod && found.empty()) {
+        found = context.look_up_scoped_variable_bypassing_visibility(scope, sid_slice);
+    }
+    if (!use.mod && found.empty() && sid_slice.len() >= 2) {
+        // variation of a generic variant
+        const auto maybe_variant = context.look_up_scoped_type_bypassing_visibility(
+            scope, sid_slice.sub_slice_n(sid_slice.len() - 1));
+        const ast_stmt_t* const node
+            = maybe_variant.has_value() ? context.def_ast_node(maybe_variant.as_id()) : nullptr;
+        if (node && node->type == AST_STMT_VARIANT_DEF
+            && context.def(maybe_variant.as_id()).generic) {
+            found = maybe_variant;
+        }
+    }
+    if (found.empty()) {
+        return false;
+    }
+    if (!use.wildcard) {
+        return true;
+    }
+    // a wildcard copies its source scope, so wait on any pending uses into that scope
+    const auto maybe_src_scope = context.try_scope_for_def(found.as_id());
+    if (maybe_src_scope.empty()) {
+        return true; // reported on resolution
+    }
+    return std::ranges::none_of(pending, [&](DefId other) {
+        return other != use_did && context.resol_state_of(other) != Def::resol_state::resolved
+               && context.containing_scope(other) == maybe_src_scope.as_id();
+    });
 }
 
 void DefVisitor::resolve_use_stmt(FileId fid, ScopeId scope, const ast_stmt_t* stmt) {
