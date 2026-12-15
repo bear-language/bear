@@ -1,0 +1,88 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/math.br
+
+import "std/ctypes.br";
+
+extern C {
+    fn acos(f64 x) -> f64;
+    fn acosf(f32 x) -> f32;
+    fn asin(f64 x) -> f64;
+    fn asinf(f32 x) -> f32;
+    fn atan(f64 x) -> f64;
+    fn atanf(f32 x) -> f32;
+    fn atan2(f64 y, f64 x) -> f64;
+    fn atan2f(f32 y, f32 x) -> f32;
+    fn cos(f64 x) -> f64;
+    fn cosf(f32 x) -> f32;
+    fn sin(f64 x) -> f64;
+    fn sinf(f32 x) -> f32;
+    fn tan(f64 x) -> f64;
+    fn tanf(f32 x) -> f32;
+    fn acosh(f64 x) -> f64;
+    fn asinh(f64 x) -> f64;
+    fn atanh(f64 x) -> f64;
+    fn cosh(f64 x) -> f64;
+    fn sinh(f64 x) -> f64;
+    fn tanh(f64 x) -> f64;
+    fn exp(f64 x) -> f64;
+    fn expf(f32 x) -> f32;
+    fn exp2(f64 x) -> f64;
+    fn exp2f(f32 x) -> f32;
+    fn expm1(f64 x) -> f64;
+    fn frexp(f64 x, *mut i32 exp) -> f64;
+    fn ldexp(f64 x, i32 exp) -> f64;
+    fn log(f64 x) -> f64;
+    fn logf(f32 x) -> f32;
+    fn log10(f64 x) -> f64;
+    fn log10f(f32 x) -> f32;
+    fn log1p(f64 x) -> f64;
+    fn log2(f64 x) -> f64;
+    fn log2f(f32 x) -> f32;
+    fn modf(f64 x, *mut f64 int_part) -> f64;
+    fn cbrt(f64 x) -> f64;
+    fn cbrtf(f32 x) -> f32;
+    fn fabs(f64 x) -> f64;
+    fn fabsf(f32 x) -> f32;
+    fn hypot(f64 x, f64 y) -> f64;
+    fn hypotf(f32 x, f32 y) -> f32;
+    fn pow(f64 x, f64 y) -> f64;
+    fn powf(f32 x, f32 y) -> f32;
+    fn sqrt(f64 x) -> f64;
+    fn sqrtf(f32 x) -> f32;
+    fn erf(f64 x) -> f64;
+    fn erfc(f64 x) -> f64;
+    fn lgamma(f64 x) -> f64;
+    fn tgamma(f64 x) -> f64;
+    fn ceil(f64 x) -> f64;
+    fn ceilf(f32 x) -> f32;
+    fn floor(f64 x) -> f64;
+    fn floorf(f32 x) -> f32;
+    fn nearbyint(f64 x) -> f64;
+    fn rint(f64 x) -> f64;
+    fn round(f64 x) -> f64;
+    fn roundf(f32 x) -> f32;
+    fn lround(f64 x) -> CLong;
+    fn llround(f64 x) -> i64;
+    fn trunc(f64 x) -> f64;
+    fn truncf(f32 x) -> f32;
+    fn fmod(f64 x, f64 y) -> f64;
+    fn fmodf(f32 x, f32 y) -> f32;
+    fn remainder(f64 x, f64 y) -> f64;
+    fn copysign(f64 x, f64 y) -> f64;
+    fn copysignf(f32 x, f32 y) -> f32;
+    fn nextafter(f64 x, f64 y) -> f64;
+    fn fdim(f64 x, f64 y) -> f64;
+    fn fmax(f64 x, f64 y) -> f64;
+    fn fmaxf(f32 x, f32 y) -> f32;
+    fn fmin(f64 x, f64 y) -> f64;
+    fn fminf(f32 x, f32 y) -> f32;
+    fn fma(f64 x, f64 y, f64 z) -> f64;
+    fn fmaf(f32 x, f32 y, f32 z) -> f32;
+}

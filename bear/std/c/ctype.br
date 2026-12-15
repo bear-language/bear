@@ -1,0 +1,26 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/ctype.br
+
+extern C {
+    fn isalnum(i32 c) -> i32;
+    fn isalpha(i32 c) -> i32;
+    fn isblank(i32 c) -> i32;
+    fn iscntrl(i32 c) -> i32;
+    fn isdigit(i32 c) -> i32;
+    fn isgraph(i32 c) -> i32;
+    fn islower(i32 c) -> i32;
+    fn isprint(i32 c) -> i32;
+    fn ispunct(i32 c) -> i32;
+    fn isspace(i32 c) -> i32;
+    fn isupper(i32 c) -> i32;
+    fn isxdigit(i32 c) -> i32;
+    fn tolower(i32 c) -> i32;
+    fn toupper(i32 c) -> i32;
+}

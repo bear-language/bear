@@ -1,0 +1,45 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/stdlib.br
+
+import "std/ctypes.br";
+
+extern C {
+    fn atof(*char s) -> f64;
+    fn atoi(*char s) -> i32;
+    fn atol(*char s) -> CLong;
+    fn atoll(*char s) -> i64;
+    fn strtod(*char s, *mut *char end) -> f64;
+    fn strtof(*char s, *mut *char end) -> f32;
+    fn strtol(*char s, *mut *char end, i32 base) -> CLong;
+    fn strtoll(*char s, *mut *char end, i32 base) -> i64;
+    fn strtoul(*char s, *mut *char end, i32 base) -> CULong;
+    fn strtoull(*char s, *mut *char end, i32 base) -> u64;
+    fn rand() -> i32;
+    fn srand(u32 seed);
+    fn aligned_alloc(usize alignment, usize size) -> *mut void;
+    fn calloc(usize n, usize size) -> *mut void;
+    fn free(*mut void p);
+    fn malloc(usize size) -> *mut void;
+    fn realloc(*mut void p, usize size) -> *mut void;
+    fn abort();
+    fn atexit(*fn() f) -> i32;
+    fn at_quick_exit(*fn() f) -> i32;
+    fn exit(i32 status);
+    fn _Exit(i32 status);
+    fn getenv(*char name) -> *char;
+    fn quick_exit(i32 status);
+    fn system(*char command) -> i32;
+    fn bsearch(*void key, *void base, usize n, usize size, *fn(*void, *void) -> i32 cmp)
+        -> *void;
+    fn qsort(*mut void base, usize n, usize size, *fn(*void, *void) -> i32 cmp);
+    fn abs(i32 x) -> i32;
+    fn labs(CLong x) -> CLong;
+    fn llabs(i64 x) -> i64;
+}

@@ -1,0 +1,34 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/string.br
+
+extern C {
+    fn memcpy(*mut void dst, *void src, usize n) ~> *mut void;
+    fn memmove(*mut void dst, *void src, usize n) ~> *mut void;
+    fn strcpy(*mut char dst, *char src) ~> *mut char;
+    fn strncpy(*mut char dst, *char src, usize n) ~> *mut char;
+    fn strcat(*mut char dst, *char src) ~> *mut char;
+    fn strncat(*mut char dst, *char src, usize n) ~> *mut char;
+    fn memcmp(*void a, *void b, usize n) -> i32;
+    fn strcmp(*char a, *char b) -> i32;
+    fn strcoll(*char a, *char b) -> i32;
+    fn strncmp(*char a, *char b, usize n) -> i32;
+    fn strxfrm(*mut char dst, *char src, usize n) -> usize;
+    fn memchr(*void p, i32 c, usize n) -> *void;
+    fn strchr(*char s, i32 c) -> *char;
+    fn strcspn(*char s, *char reject) -> usize;
+    fn strpbrk(*char s, *char accept) -> *char;
+    fn strrchr(*char s, i32 c) -> *char;
+    fn strspn(*char s, *char accept) -> usize;
+    fn strstr(*char haystack, *char needle) -> *char;
+    fn strtok(*mut char s, *char delims) -> *mut char;
+    fn memset(*mut void dst, i32 c, usize n) ~> *mut void;
+    fn strerror(i32 errnum) -> *char;
+    fn strlen(*char s) -> usize;
+}
