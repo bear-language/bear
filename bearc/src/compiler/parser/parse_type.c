@@ -193,7 +193,7 @@ static void parser_shed_rparens(parser_t* p, int* cnt) {
     }
 }
 
-static ast_type_t* parse_type_ptr_with_leading_mut(parser_t* p);
+static ast_type_t* parse_type_ref_ptr_with_leading_mut(parser_t* p);
 
 static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bool has_leading_id) {
     int paren_count = 0;
@@ -219,8 +219,8 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
             inner = parse_type_anon_struct(p);
         } else if (t1 == TOK_STAR && t2 == TOK_FN) {
             inner = parse_type_fn_ptr(p);
-        } else if (t1 == TOK_STAR) {
-            inner = parse_type_ptr_with_leading_mut(p);
+        } else if (t1 == TOK_STAR || t1 == TOK_AMPER) {
+            inner = parse_type_ref_ptr_with_leading_mut(p);
         } else {
             inner = parse_type_base_with_leading_mut(p);
         }
@@ -309,10 +309,14 @@ ast_type_t* parse_type_ref_ptr(parser_t* p) {
     return outer;
 }
 
-static ast_type_t* parse_type_ptr_with_leading_mut(parser_t* p) {
+static ast_type_t* parse_type_ref_ptr_with_leading_mut(parser_t* p) {
     token_t* mut_tkn = parser_expect_token(p, TOK_MUT);
     if (!mut_tkn) {
         return parser_sync_type(p);
+    }
+    // report and recover `mut& T` as `&mut T`
+    if (parser_peek_match(p, TOK_AMPER)) {
+        compiler_error_list_emplace(p->error_list, mut_tkn, ERR_REF_MUT_GOES_AFTER_AMPER);
     }
     ast_type_t* outer = parse_type_ref_ptr(p);
     if (outer->tag != AST_TYPE_REF_PTR) {

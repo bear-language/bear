@@ -1,0 +1,11 @@
+// tests/parser/71.br
+
+deftype A = mut &i32;     // error: 'mut' goes after the '&'
+deftype B = mut &mut i32; // error: 'mut' goes after the '&'
+deftype C = &mut i32;
+deftype D = mut *i32;
+
+mut &i32 x;                       // error: 'mut' goes after the '&'
+fn foo(mut &i32 a, &mut i32 b) {  // error: 'mut' goes after the '&'
+    mut &i32 c = b;               // error: 'mut' goes after the '&'
+}

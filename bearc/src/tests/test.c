@@ -133,6 +133,7 @@ br_test_result_t test_parser(void) {
     ASSERT_EQ_ERR("parser/68", 16);
     ASSERT_EQ_ERR("parser/69", 5);
     ASSERT_EQ_ERR("parser/70", 1);
+    ASSERT_EQ_ERR("parser/71", 5);
 
     return TEST_RESULT;
 }

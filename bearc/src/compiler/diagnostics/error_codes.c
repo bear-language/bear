@@ -85,6 +85,7 @@ static const char* error_messages[ERR__COUNT] = {
     [ERR_EXTERN_VARIABLES_CANNOT_HAVE_INITIALIZERS] = "`extern` variables cannot have initializers",
     [ERR_FN_PTR_MUT_GOES_BEFORE_STAR]
     = "'mut' goes before the '*' for function pointers: mut *fn(...)",
+    [ERR_REF_MUT_GOES_AFTER_AMPER] = "'mut' goes after the '&' for references: &mut T",
     [NOTE_EXPECTED_FN_PROTOTPE_WITHOUT_BODY]
     = "expected a function prototype, which should not have a body"};
 
