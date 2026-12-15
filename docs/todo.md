@@ -2,9 +2,14 @@
 
 #### priority
 
+- [ ] break up `cstd.br` into components
+
 - [ ] parse `mut &var foo;` and give a readable error in HIR resolve_type
+
 - [ ] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
+
 - [ ] contract improvements
+    - [ ] `try_satisfy_contract` needs to take a bool flag to diag or not, `has` diags but `@has_contract` doesn't.
     - [ ] always allow types to automatically "gain" contracts if asked (i.e. `T has Foo` or `@has_contract(T, Foo)`) they can satisfy satisfy it (regardless of explicit satisfaction)
         - only eval this once and track with OptTombId -> none = not checked, tomb = checked and failed, some = checked and has
     - [ ] requires clauses: single boolean predicates in a contract 
@@ -15,24 +20,28 @@
     - [ ] better implicit `Default` for structs (i.e. when `{}` is legal since all members have explicit initializers)
     - [ ] allow `struct Foo has !Bar` to allow for opting out of contracts, internally just set the contract state as OptTombId::tomb
 
+- [ ] add `@is_instance(Foo::<"meow">)` using parser trick (scoped_id, gen_args) then check if an instantiation exists w/o actually attempting one
+
+- [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
+
+- [ ] improve IdHashMap impl, (make it a templated c++ impl)
+
+- [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
+
+- [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
+    - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
+    - [ ] add a `bearc --init` to fill in a build.br as well (this should make a `.bearls` files)
+    - [ ] use the `build.br` system instead of normal compilation via `bearc --build` (this should also fill in a `.bearls` file appropriately)
+
 
 - [ ] LLVM (minus closures)
-    - [x] `main` + builtins 
-    - [x] exprs w/ operators on builtins
-    - [x] var decls 
-    - [x] ctrl flow 
-    - [x] function calls (direct, indirect via fn ptrs, extern C)
-    - [x] ptrs/refs (borrow, addr-of, deref; null-deref traps in debug)
-    - [x] arrays + slices (by-value arrays, debug bounds panics)
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
-    - [x] unions
     - [ ] variants
         - [ ] init 
         - [ ] checking discrim
         - [ ] match 
         - [ ] `ExecMatch::scrutinee` is now the temp's init assignment
-    - [x] lower `ExecMove::drop_flag`, `ExecAssignment::{drop_old_glue, drop_flag}`
     - [x] static var decls (globals, struct statics, local statics)
         - [ ] statics initialized w/ the address of another static (`&i32 r = &S;`): needs a compt "address of static" value
     - [ ] debug info (`-g`)
@@ -40,15 +49,22 @@
         - [x] locals + params w/ builtin, `str`, ptr
         - [ ] aggregates: structs/unions/arrays/slices as composite types (offsets from `layout_for_type` / `offset_slice_for_type`), modules as `DINamespace`
         - [ ] variants: `DW_TAG_variant_part` w/ the discriminant (see how rustc does it)
-        - [ ] generics: readable, distinct names for instantiated types and functions
+        - [ ] generics: readable, distinct names for instantiated types and functions; right now conflicts are possible
 
 #### function body resolution / runtime eval:
 
-- [ ] finish runtime (and some compt) solving 
-    - `RuntimeSolver` 
-        - [ ] closures 
-            - [ ] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
-            - [ ] eventually, move each capture in unless explicit `&foo` borrow
+- [ ] closures 
+    - [ ] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
+    - [ ] eventually, move each capture in unless explicit `&foo` borrow
+    - [ ] eventually, can just be sugar over (value semantics could get tricky here, try things out):
+```bear
+struct Closure<T, R, var F> {
+    T args;
+    mt mut invoke() -> R => F(self.args...)
+}
+```
+
+- [ ] ranges
     - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
     - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
@@ -83,7 +99,7 @@
     - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
 
 - [ ] std on windows
-    - [ ] compt target query (`@target_os`?) for per-platform decls and/or `imports`s
+    - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
     - [ ] `print`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
     - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
     - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
@@ -107,6 +123,8 @@
     - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
 - [ ] add `@in_compt` builtin which is true during compt-eval, else false
+
+- [ ] `@str(ptr, len)`, ctor for `str`
 
 - [ ] make `use` statements non-order dependent for top-level resolution
     - [ ] track a list of (`ScopeId`, `IdSlice<SymbolId>`) which is (into_scope, pending_path) of pending uses during `AstVisitor`'s walk. At end of walk, resolve and error on undefined uses. Also can probably do redundancy checks for this as well (trivial, just be sure to do a redefinition check)
@@ -134,6 +152,9 @@
         - [ ] strimap copies keys into its own arena -> every embed stored twice; point at the interned bytes instead
 
 #### language server / ContextDatabase stuff
+
+- [ ] move bearls into bear repo. clean up code & try to bring over commits 
+
 - [ ] better Span queries: index Span -> Exec and Span -> Type when `ctx.register_spans` is set
     - [ ] registration lives entirely in the emplacers (`emplace_exec`, `emplace_compt_exec`, `register_exec`, `emplace_type`), Context owns all the state
         - skip generated spans and skip while diagnostics are disabled (speculative solves), so do the diagnostic toggle bullet first
@@ -152,7 +173,12 @@
     - [ ] on query: lazily flatten into a sorted per-file vec and reuse the `scope_for_span` search (innermost containing span)
         - dirty entries -> `value depends on compt/generic parameters` instead of a concrete type
 
+- [ ] member access go-to-defintions
+
+- [ ] better type queries -> good enough for `replace with canonical type` code actions
+
 #### optimizations
+- [ ] use `register_parallel` if num_files > 4 && (nproc >= 2)?
 - [ ] `hir::Context` ctor that takes a stale context and a list of updated files, and then based on the stale context's files (necessary for above flag and also AST reuse for the future LSP):
 ```
     for every file in stale context:
@@ -168,8 +194,12 @@
     # note make sure dtor of files inside context properly handle being moved (no double frees, etc.)
 ```
 
-#### long term (compiler)
-- [ ] LLVM IR
+#### misc. backends
+- [ ] get `--target=foo-foo-foo` or whatever working 
+- [ ] figure out emscripten backend
+- [ ] C backend
+
+#### ffi
 - [ ] automatic extern functions and struct definition exports for static libraries
 - [ ] C header parsing -> extern functions
 
