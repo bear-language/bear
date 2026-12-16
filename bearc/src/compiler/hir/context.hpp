@@ -32,6 +32,7 @@
 #include "compiler/token.h"
 #include "utils/data_arena.hpp"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include <array>
@@ -39,7 +40,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <shared_mutex>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -176,8 +176,6 @@ class Context {
 
     bool is_intrinsic(DefId did) const;
 
-    /// registers a file in parallel
-    FileId file_parallel(SymbolId path);
     /// registers a file from a given filesystem path
     [[nodiscard]] FileId file(std::filesystem::path& path, bool no_warn = false);
     /// retrieves the file name for a given FileId
@@ -1413,7 +1411,8 @@ class Context {
     HirSize generic_inst_depth{};
 
     // for parallel ast building
-    std::shared_mutex import_file_mutex;
+    /// path symbol -> its already parsed ast, see `prefetch_imports`
+    llvm::DenseMap<HirId, FileAst> prefetched_asts;
 
     // for abi styuff, these are usually the same:
     // TODO: actually set these based on target arch
@@ -1461,13 +1460,14 @@ class Context {
     [[nodiscard]] FileId provide_root_file(const char* file_name);
     /// forceably emplaces ast, not checking if it has already been processed. This function is
     /// wrapped by file handling logic and should thus not be used directly anywhere else
-    [[nodiscard]] FileAstId emplace_ast(const char* file_name);
     /// gets the overlaid src for a path, or nullptr if the file should be read from disk
     [[nodiscard]] const char* try_overlay_src_for(SymbolId path) const;
     void register_importer(FileId importee, FileId importer);
     void report_cycle(llvm::SmallVectorImpl<FileId>& import_stack, const token_t* import_path_tkn);
-    [[nodiscard]] OptId<FileId> try_file_from_import_statement(FileId importer_id,
-                                                               const ast_stmt_t* import_statement);
+    /// the path an import statement names, reporting bad escapes and missing files
+    [[nodiscard]] OptId<SymbolId> resolve_import_path(FileId importer_id,
+                                                      const ast_stmt_t* import_statement);
+    void prefetch_imports(llvm::ArrayRef<OptId<SymbolId>> paths);
     void report_generic_inst_limit(Span span);
     [[nodiscard]] DefId outermost_generic_def(DefId generic_did) const;
     [[nodiscard]] OptId<DefId> make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
@@ -1499,7 +1499,6 @@ class Context {
         DefVisitor& def_visitor, TickableGenArgSlice& targs, DefId orig_did, bool last,
         OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr);
 
-    void register_import_files_parallel(const char* const* file_paths, uint32_t count);
     void register_intrinsic_files();
 
     [[nodiscard]] bool array_len_names(const ast_type_t* type, SymbolId sid);

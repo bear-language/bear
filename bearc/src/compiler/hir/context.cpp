@@ -43,11 +43,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <mutex>
 #include <numeric>
 #include <optional>
 #include <ranges>
-#include <shared_mutex>
 #include <span>
 #include <stddef.h>
 #include <string_view>
@@ -237,11 +235,6 @@ Context::Context(const bearc_args_t& args, instances instances,
     // ^ for some odd reason the addition of this can make deeply
     // nested generics fail (see a15.br with that one long type even
     // longer)
-
-    // this is actually slower in tests for some reason
-    // if (args.import_file_cnt) {
-    //    register_import_files_parallel(args.import_files, args.import_file_cnt);
-    // }
 
     // search imports to build all asts
     this->explore_imports(root_id);
@@ -922,14 +915,21 @@ FileId Context::file(SymbolId path_symbol, bool no_warn) {
     if (maybe_file_id.has_value()) {
         return maybe_file_id.as_id();
     }
-    // ****************** all lexing and parsing done in these two lines
-    const char* maybe_overlay_src = try_overlay_src_for(path_symbol);
-    FileAstId ast_id
-        = maybe_overlay_src
-              ? this->file_asts.emplace_and_get_id(symbol_id_to_cstr(path_symbol),
-                                                   maybe_overlay_src, no_warn)
-              : this->file_asts.emplace_and_get_id(symbol_id_to_cstr(path_symbol), no_warn);
-    // ^^^^^^^^^^^^^^^^^^
+    FileAstId ast_id{};
+    if (const auto it = prefetched_asts.find(path_symbol.raw());
+        !no_warn && it != prefetched_asts.end()) {
+        // already parsed
+        ast_id = this->file_asts.emplace_and_get_id(std::move(it->second));
+        prefetched_asts.erase(it);
+    } else {
+        // ****************** all lexing and parsing done in these two lines
+        const char* maybe_overlay_src = try_overlay_src_for(path_symbol);
+        ast_id = maybe_overlay_src
+                     ? this->file_asts.emplace_and_get_id(symbol_id_to_cstr(path_symbol),
+                                                          maybe_overlay_src, no_warn)
+                     : this->file_asts.emplace_and_get_id(symbol_id_to_cstr(path_symbol), no_warn);
+        // ^^^^^^^^^^^^^^^^^^
+    }
     FileId file_id = this->files.emplace_and_get_id(path_symbol, ast_id);
     // store this mapping for future detection
     this->symbol_id_to_file_id_map.insert(path_symbol, file_id);
@@ -1110,49 +1110,10 @@ use Iterator;
     }
 }
 
-FileId Context::file_parallel(SymbolId path_symbol) {
-    {
-        std::shared_lock read_lock{import_file_mutex};
-        // check if file has already been requested
-        OptId<FileId> maybe_file_id = symbol_id_to_file_id_map.at(path_symbol);
-        if (maybe_file_id.has_value()) {
-            return maybe_file_id.as_id();
-        }
-    }
-    // ****************** all lexing and parsing done in this one line
-    // pure parsing, doesn't touch Context, so this is fully parallelizable
-    const char* overlay_src = try_overlay_src_for(path_symbol);
-    FileAst file_ast = overlay_src ? FileAst{symbol_id_to_cstr(path_symbol), overlay_src}
-                                   : FileAst{symbol_id_to_cstr(path_symbol)};
-    // ^^^^^^^^^^^^^^^^^^
-
-    std::unique_lock write_lock{import_file_mutex};
-    // double-check existing before writing
-    OptId<FileId> maybe_file_id = symbol_id_to_file_id_map.at(path_symbol);
-    if (maybe_file_id.has_value()) {
-        return maybe_file_id.as_id();
-    }
-
-    FileAstId ast_id = this->file_asts.emplace_and_get_id(std::move(file_ast));
-    FileId file_id = this->files.emplace_and_get_id(path_symbol, ast_id);
-    /// store this mapping for future detection
-    this->symbol_id_to_file_id_map.insert(path_symbol, file_id);
-    /// bump necessary things that are track id-wise for files
-    importee_to_importers.bump();
-    importer_to_importees.bump();
-    file_to_diagnostics.bump();
-    file_to_spans_to_scopes.bump();
-    return file_id;
-}
-
 FileId Context::file(std::filesystem::path& path, bool no_warn) {
     SymbolId symbol = symbol_id(path.generic_string());
     return file(symbol, no_warn);
 }
-FileAstId Context::emplace_ast(const char* file_name) {
-    return this->file_asts.emplace_and_get_id(file_name);
-}
-
 const char* Context::try_overlay_src_for(SymbolId path) const {
     const std::string_view path_sv = symbol(path);
     for (const SourceOverlay& overlay : source_overlays) {
@@ -1220,29 +1181,37 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
     file.load_state = file_import_state::in_progress;
 
     // for tracking importees
-    llvm::SmallVector<FileId, EXPECTED_HIGH_NUM_IMPORTS> importees;
+    llvm::SmallVector<FileId> importees;
 
+    // resolve every import's path first so the new files can be parsed in parallel, then register
+    // them depth first in order as usual
+    llvm::SmallVector<const ast_stmt*> import_stmts;
+    llvm::SmallVector<OptId<SymbolId>> import_paths;
     for (size_t i = 0; i < root->stmt.file.stmts.len; i++) {
-        ast_stmt* curr = root->stmt.file.stmts.start[i];
+        const ast_stmt* curr = root->stmt.file.stmts.start[i];
         if (curr->type == AST_STMT_IMPORT) {
-            OptId<FileId> maybe_importee_file_id
-                = this->try_file_from_import_statement(importer_file_id, curr);
-            if (!maybe_importee_file_id.has_value()) {
-                continue;
-            }
-            FileId importee_file_id = maybe_importee_file_id.as_id();
-            // add importee to vec
-            importees.emplace_back(importee_file_id);
-
-            // add to reverse dependency list
-            this->register_importer(importee_file_id, importer_file_id);
-
-            // recursively traverse
-            import_stack.push_back(importer_file_id);
-            const token_t* tkn = curr->stmt.import.file_path;
-            this->explore_imports(importee_file_id, import_stack, tkn);
-            import_stack.pop_back();
+            import_stmts.push_back(curr);
+            import_paths.push_back(resolve_import_path(importer_file_id, curr));
         }
+    }
+    prefetch_imports(import_paths);
+
+    for (size_t i = 0; i < import_stmts.size(); i++) {
+        if (import_paths[i].empty()) {
+            continue;
+        }
+        FileId importee_file_id = this->file(import_paths[i].as_id());
+        // add importee to vec
+        importees.emplace_back(importee_file_id);
+
+        // add to reverse dependency list
+        this->register_importer(importee_file_id, importer_file_id);
+
+        // recursively traverse
+        import_stack.push_back(importer_file_id);
+        const token_t* tkn = import_stmts[i]->stmt.import.file_path;
+        this->explore_imports(importee_file_id, import_stack, tkn);
+        import_stack.pop_back();
     }
 
     // set forward dependency list
@@ -1417,8 +1386,8 @@ OptId<FileId> Context::file_id_for_path(std::string_view path) const {
     return OptId<FileId>{};
 }
 
-OptId<FileId> Context::try_file_from_import_statement(FileId importer_id,
-                                                      const ast_stmt_t* import_statement) {
+OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
+                                             const ast_stmt_t* import_statement) {
     assert(import_statement->type == AST_STMT_IMPORT);
     const token_t* path_tkn = import_statement->stmt.import.file_path;
     SymbolId path_symbol_id = symbol_id_for_str_lit_tkn(path_tkn, importer_id);
@@ -1432,9 +1401,57 @@ OptId<FileId> Context::try_file_from_import_statement(FileId importer_id,
     if (!maybe_path.has_value()) {
         emplace_diagnostic(Span(importer_id, ast(importer_id).buffer(), path_tkn),
                            diag_code::imported_file_dne, diag_type::error);
-        return OptId<FileId>{};
+        return {};
     }
-    return file(maybe_path.value());
+    return symbol_id(maybe_path.value().generic_string());
+}
+
+void Context::prefetch_imports(llvm::ArrayRef<OptId<SymbolId>> paths) {
+    // not worth the threads for a single file
+    static constexpr size_t MIN_FILES = 2;
+    llvm::SmallVector<SymbolId> todo{};
+    for (const OptId<SymbolId> path : paths) {
+        if (path.has_value() && !symbol_id_to_file_id_map.contains(path.as_id())
+            && !prefetched_asts.contains(path.as_id().raw())
+            && !llvm::is_contained(todo, path.as_id())) {
+            todo.push_back(path.as_id());
+        }
+    }
+    if (todo.size() < MIN_FILES) {
+        return;
+    }
+    // workers only lex and parse, so everything they read from `this` is looked up first
+    llvm::SmallVector<const char*> names{};
+    llvm::SmallVector<const char*> overlays{};
+    for (const SymbolId path : todo) {
+        names.push_back(symbol_id_to_cstr(path));
+        overlays.push_back(try_overlay_src_for(path));
+    }
+    std::vector<std::optional<FileAst>> parsed(todo.size());
+    std::atomic<size_t> next{0};
+    const auto worker = [&] {
+        for (size_t i = next.fetch_add(1, std::memory_order_relaxed); i < todo.size();
+             i = next.fetch_add(1, std::memory_order_relaxed)) {
+            if (overlays[i]) {
+                parsed[i].emplace(names[i], overlays[i]);
+            } else {
+                parsed[i].emplace(names[i]);
+            }
+        }
+    };
+    const auto n_threads
+        = std::min<size_t>(todo.size(), std::max(1u, std::thread::hardware_concurrency()));
+    // big stacks, like the main compiler thread, since parsing recurses on the native stack
+    llvm::SmallVector<llvm::thread> threads{};
+    for (size_t i = 0; i < n_threads; ++i) {
+        threads.emplace_back(utils::COMPILER_THREAD_STACK, worker);
+    }
+    for (auto& t : threads) {
+        t.join();
+    }
+    for (size_t i = 0; i < todo.size(); i++) {
+        prefetched_asts.try_emplace(todo[i].raw(), std::move(*parsed[i]));
+    }
 }
 
 [[nodiscard]] OptId<DefId>
@@ -3944,8 +3961,8 @@ Context::ContractSet& Context::contract_set_for_struct_did(DefId struct_did) {
     return contract_sets.at(maybe_set_id.as_id());
 }
 
-std::pair<Context::ContractSet&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
-                                                                                        Span span) {
+std::pair<Context::ContractSet&, ScopeId>
+Context::contract_set_and_method_scope_for_type(TypeId tid, Span span) {
     if (const auto maybe_did = try_nominal_def_for_type(tid)) {
         return {contract_set_for_struct_did(maybe_did.as_id()), scope_for_def(maybe_did.as_id())};
     }
@@ -5212,38 +5229,6 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
             DiagnosticSymbolBeforeMessage{.sid = def(did).name}));
     }
     return !bad_kind;
-}
-
-void Context::register_import_files_parallel(const char* const* file_paths, uint32_t count) {
-    llvm::SmallVector<SymbolId, 128> symbol_vec{}; // decent size;
-    for (uint32_t i = 0; i < count; ++i) {
-        const std::optional<std::filesystem::path> maybe_path
-            = resolve_on_import_path(file_paths[i], ".", &args, bear_dir);
-        if (maybe_path.has_value()) {
-            symbol_vec.push_back(symbol_id(maybe_path.value().generic_string()));
-        }
-    }
-    const uint32_t n_threads = std::min(count, std::thread::hardware_concurrency());
-    std::atomic<uint32_t> curr_index{0};
-    auto worker = [this, &curr_index, &symbol_vec] {
-        while (true) {
-            uint32_t i = curr_index.fetch_add(1, std::memory_order_relaxed);
-            if (i >= symbol_vec.size()) {
-                return;
-            }
-            file_parallel(symbol_vec[i]);
-        }
-    };
-
-    // big stacks, since compt evaluation recurses on the native stack (default secondary thread
-    // stacks are tiny, e.g. 512KB on macOS)
-    llvm::SmallVector<llvm::thread> threads{};
-    for (uint32_t i = 0; i < n_threads; ++i) {
-        threads.emplace_back(utils::COMPILER_THREAD_STACK, worker);
-    }
-    for (auto& t : threads) {
-        t.join();
-    }
 }
 
 [[nodiscard]] OptId<DefId> Context::try_instantiate_def_on_scoped_lookup_if_needed(

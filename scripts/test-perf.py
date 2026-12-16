@@ -9,6 +9,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,7 +18,10 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIR = ROOT / "build"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 OUT_DIR = ROOT / "build-perf" / "src"
+SMALL_DIR = OUT_DIR / "small"
 WORKERS = os.cpu_count() or 1
+# `ru_maxrss` is in bytes on macOS and KiB on Linux
+RSS_PER_MB = 1024 * 1024 if sys.platform == "darwin" else 1024
 
 HIR_SOURCES = sorted((ROOT / "tests" / "hir").glob("*.br"))
 STD_SOURCES = sorted((ROOT / "bear" / "std").glob("*.br")) + sorted((ROOT / "tests" / "std").glob("*.br"))
@@ -138,6 +142,49 @@ def write_files(prefix: str, chosen, file_loc: int, first_mod: int):
     return files, idx
 
 
+def pick(pool, target: int, rng: random.Random):
+    """picks samples that fit in what's left of `target` LoC until none do (at least one)"""
+    chosen, loc = [], 0
+    while fits := [s for s in pool if s.loc <= target - loc]:
+        s = rng.choice(fits)
+        chosen.append(s)
+        loc += s.loc
+    return chosen or [min(pool, key=lambda s: s.loc)]
+
+
+def generate_small(pool, names, rng: random.Random):
+    """writes the small check programs: a root that imports only the std files its samples use,
+    holding the code itself when there's one file, else importing each file"""
+    SMALL_DIR.mkdir(parents=True, exist_ok=True)
+    for old in SMALL_DIR.glob("*.br"):
+        old.unlink()
+    roots = {}
+    for name in names:
+        n_files, file_loc = SMALL[name]
+        prefix = name.replace("-", "_")
+        per_file = [pick(pool, file_loc, rng) for _ in range(n_files)]
+        imports = frozenset().union(*(s.imports for chosen in per_file for s in chosen))
+        root = SMALL_DIR / f"{prefix}.br"
+        idx, files = 0, []
+        with open(root, "w", encoding="utf-8") as out:
+            out.write(header(imports))
+            for i, chosen in enumerate(per_file):
+                if n_files == 1:
+                    dest = out
+                else:
+                    path = SMALL_DIR / f"{prefix}_{i}.br"
+                    files.append(path)
+                    out.write(f'import "{path.name}";\n')
+                    dest = open(path, "w", encoding="utf-8")
+                for s in chosen:
+                    repeat_src.write_repeats(dest, s.body, 1, mod=True, start=idx)
+                    idx += 1
+                if dest is not out:
+                    dest.close()
+        roots[name] = (root, count_loc([root, *files]))
+    return roots
+
+
 def write_root(name: str, files) -> Path:
     root = OUT_DIR / name
     with open(root, "w", encoding="utf-8") as out:
@@ -177,6 +224,8 @@ def generate(args, usable, seed: int, verbose: bool = True):
         old.unlink()
 
     files, next_mod, manifest = {}, 0, []
+    if verbose:
+        print("samples:")
     for name, sources, target, kind in groups(args):
         pool = usable[name]
         chosen, subset = sample(pool, target, rng, args.sample)
@@ -193,6 +242,9 @@ def generate(args, usable, seed: int, verbose: bool = True):
         "codegen": (write_root("build.br", codegen_files), count_loc(codegen_files)),
         "errors": (write_root("errors.br", files["hir-err"]), count_loc(files["hir-err"])),
     }
+    small = [name for name in args.modes if name in SMALL]
+    if small:
+        roots |= generate_small(usable["hir"], small, rng)
     (OUT_DIR / "samples.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
     if verbose:
         print(f"seed {seed}, sample {args.sample:g} -> {OUT_DIR} (picked samples in samples.txt)")
@@ -203,17 +255,15 @@ def run_once(cmd, timeout: int):
     log = tempfile.TemporaryFile("w+", encoding="utf-8")
     start = time.perf_counter()
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
-    deadline = start + timeout
-    while True:
-        pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
-        if pid:
-            break
-        if time.perf_counter() > deadline:
-            proc.kill()
-            os.wait4(proc.pid, 0)
-            return None
-        time.sleep(0.005)
+    # block on the exit (polling would round short runs up to the poll interval), killing at timeout
+    killer = threading.Timer(timeout, proc.kill)
+    killer.start()
+    _, status, usage = os.wait4(proc.pid, 0)
     elapsed = time.perf_counter() - start
+    killer.cancel()
+    if elapsed >= timeout:
+        log.close()
+        return None
     proc.returncode = os.waitstatus_to_exitcode(status)
     log.seek(0)
     found = ERRORS.search(ANSI.sub("", log.read()))
@@ -221,7 +271,7 @@ def run_once(cmd, timeout: int):
     errors = int(found.group(1)) if found else 0
     if proc.returncode < 0:
         errors = f"sig{-proc.returncode}"
-    return elapsed, usage.ru_maxrss / 1024, errors
+    return elapsed, usage.ru_maxrss / RSS_PER_MB, errors
 
 
 MODES = {
@@ -230,7 +280,30 @@ MODES = {
     "build": ("codegen", ["--emit-obj", "--lib", "-o", str(OUT_DIR / "build.o")]),
     "check-err": ("errors", ["--check", "--lib"]),
 }
-HEADER = f"{'mode':<10}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
+# small programs, checked many times to show per-invocation cost: name -> (files, ~LoC per file)
+SMALL = {
+    "small-100": (1, 100),
+    "small-500": (1, 500),
+    "small-5x100": (5, 100),
+    "small-5x500": (5, 500),
+    "small-10x100": (10, 100),
+    "small-10x500": (10, 500),
+    "small-20x100": (20, 100),
+    "small-20x500": (20, 500),
+    "small-40x100": (40, 100),
+    "small-40x500": (40, 500),
+    "small-80x100": (80, 100),
+    "small-80x500": (80, 500),
+}
+MODES |= {name: (name, ["--check", "--lib"]) for name in SMALL}
+HEADER = f"{'mode':<12}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
+
+
+def fmt_time(seconds: float, name: str, width: int) -> str:
+    """seconds for the large modes, milliseconds for the small ones"""
+    if name in SMALL:
+        return f"{seconds * 1000:>{width - 2}.2f}ms"
+    return f"{seconds:>{width - 1}.3f}s"
 
 
 def failed(name: str, res) -> bool:
@@ -241,16 +314,16 @@ def failed(name: str, res) -> bool:
     return name != "check-err" and res["errors"] != {"0"}
 
 
-def bench(roots, args, label: str = ""):
+def bench(roots, args, names, label: str = ""):
     results = {}
-    for name in args.modes:
+    for name in names:
         which, flags = MODES[name]
         root, loc = roots[which]
         times, rss, codes = [], 0.0, set()
-        for _ in range(args.reps):
+        for _ in range(args.small_reps if name in SMALL else args.reps):
             res = run_once([BEARC, root, *flags], args.timeout)
             if res is None:
-                print(f"{label}{name:<10}{'timed out':>10}", flush=True)
+                print(f"{label}{name:<12}{'timed out':>10}", flush=True)
                 results[name] = None
                 break
             elapsed, peak, errors = res
@@ -260,18 +333,30 @@ def bench(roots, args, label: str = ""):
         else:
             med = statistics.median(times)
             results[name] = {"loc": loc, "median": med, "best": min(times), "rss": rss, "errors": codes}
-            print(f"{label}{name:<10}{loc:>9}{med:>9.3f}s{min(times):>9.3f}s{loc / med / 1000:>10.1f}"
-                  f"{rss:>9.1f} MB{','.join(sorted(codes)):>8}", flush=True)
+            print(f"{label}{name:<12}{loc:>9}{fmt_time(med, name, 10)}{fmt_time(min(times), name, 10)}"
+                  f"{loc / med / 1000:>10.1f}{rss:>9.1f} MB{','.join(sorted(codes)):>8}", flush=True)
     return results
 
 
+def sections(args):
+    """the large modes, then the small ones (which get their own table)"""
+    large = [name for name in args.modes if name not in SMALL]
+    small = [name for name in args.modes if name in SMALL]
+    return [(names, title) for names, title in (
+        (large, f"median of {args.reps} reps"),
+        (small, f"small programs, --check only, median of {args.small_reps} reps"),
+    ) if names]
+
+
 def summarize(runs, args):
-    print(f"\nacross {len(runs)} seeds ({runs[0][0]}..{runs[-1][0]}), median of {args.reps} reps each:")
-    print(f"{'mode':<10}{'mean':>9}{'stdev':>9}{'fastest':>14}{'slowest':>14}{'kLoC/s':>9}{'peak RSS':>12}{'errors':>14}")
+    reps = f"{args.reps} reps each" + (f" ({args.small_reps} for small-*)" if any(n in SMALL for n in args.modes) else "")
+    print(f"\nacross {len(runs)} seeds ({runs[0][0]}..{runs[-1][0]}), median of {reps}:")
+    print(f"{'mode':<12}{'mean':>10}{'stdev':>10}{'fastest':>16}{'slowest':>16}{'kLoC/s':>9}{'peak RSS':>12}"
+          f"{'errors':>14}")
     for name in args.modes:
         per_seed = [(seed, res[name]) for seed, res in runs if res.get(name) is not None]
         if not per_seed:
-            print(f"{name:<10}{'no results':>9}")
+            print(f"{name:<12}{'no results':>10}")
             continue
         medians = [r["median"] for _, r in per_seed]
         fast_seed, fast = min(per_seed, key=lambda sr: sr[1]["median"])
@@ -282,9 +367,9 @@ def summarize(runs, args):
         rss = max(r["rss"] for _, r in per_seed)
         errs = sorted(int(e) for _, r in per_seed for e in r["errors"] if e.isdigit())
         err_range = f"{errs[0]}..{errs[-1]}" if errs and errs[0] != errs[-1] else str(errs[0] if errs else "?")
-        fastest = f"{fast['median']:.3f}s (s{fast_seed})"
-        slowest = f"{slow['median']:.3f}s (s{slow_seed})"
-        print(f"{name:<10}{mean:>8.3f}s{stdev:>8.3f}s{fastest:>14}{slowest:>14}"
+        fastest = f"{fmt_time(fast['median'], name, 0).strip()} (s{fast_seed})"
+        slowest = f"{fmt_time(slow['median'], name, 0).strip()} (s{slow_seed})"
+        print(f"{name:<12}{fmt_time(mean, name, 10)}{fmt_time(stdev, name, 10)}{fastest:>16}{slowest:>16}"
               f"{kloc:>9.1f}{rss:>9.1f} MB{err_range:>14}")
 
 
@@ -299,11 +384,11 @@ def main():
     parser.add_argument("--hir-err-loc", type=int, default=100_000)
     parser.add_argument("--file-loc", type=int, default=5_000)
     parser.add_argument("--reps", type=int, default=5)
+    parser.add_argument("--small-reps", type=int, default=100, help="reps for the small-* modes")
     parser.add_argument("--multiseed", type=int, nargs="?", const=10, default=None, metavar="N",
                         help="run N seeds (default 10) starting at --seed and report stats across them")
     parser.add_argument("--timeout", type=int, default=300)
-    parser.add_argument("--modes", nargs="+", default=["parse", "check", "build", "check-err"],
-                        choices=["parse", "check", "build", "check-err"])
+    parser.add_argument("--modes", nargs="+", default=list(MODES), choices=list(MODES))
     args = parser.parse_args()
     if not 0 < args.sample <= 1:
         parser.error("--sample must be in (0, 1]")
@@ -313,15 +398,20 @@ def main():
     usable = pools(args)
     if args.multiseed is None:
         roots = generate(args, usable, args.seed)
-        print(f"\n{HEADER}")
-        results = bench(roots, args)
+        results = {}
+        for names, title in sections(args):
+            print(f"\n{title}:\n{HEADER}")
+            results |= bench(roots, args, names)
         return sum(failed(name, res) for name, res in results.items())
 
     runs = []
-    print(f"\n{'seed':<6}{HEADER}")
     for seed in range(args.seed, args.seed + args.multiseed):
         roots = generate(args, usable, seed, verbose=False)
-        runs.append((seed, bench(roots, args, label=f"{seed:<6}")))
+        results = {}
+        for names, title in sections(args):
+            print(f"\n{title}:\n{'seed':<6}{HEADER}")
+            results |= bench(roots, args, names, label=f"{seed:<6}")
+        runs.append((seed, results))
     summarize(runs, args)
     return sum(failed(name, res) for _, results in runs for name, res in results.items())
 

@@ -163,7 +163,6 @@ void cli_help(void) {
     const char* flags_w_args_title = "flags with arguments:\n";
     const char* flags_w_args
         = "        --import-path, -I <import_dirs...>  supply import paths\n"
-          "        --import-file, -i <import_files...> supply import files\n"
           "        --compile, -c     <root_file>       compile from a root file\n"
           "        --output, -o      <output_file>     specify an output file\n"
 

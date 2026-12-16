@@ -1,0 +1,38 @@
+// tests/hir/c14.br
+
+// testing notes that point at where a contract was first satisfied, and at the impl a contract fn
+// actually comes from
+
+contract Bar {
+    mt bar() -> i32;
+}
+contract Baz {
+    mt baz() -> i32;
+}
+contract Qux {
+    mt bar() -> i64;
+}
+
+// satisfied by the `has` clause first
+struct Foo has Bar {
+    i32 x;
+    mt bar() -> i32 => self.x;
+}
+contract Bar for Foo { // oops, note at `has Bar`
+}
+
+// satisfied by an impl first
+contract Baz for i32 {
+    mt baz() -> i32 => self;
+}
+contract Baz for i32 { // oops, note at the first impl
+    mt baz() -> i32 => self;
+}
+
+// `bar` comes from the impl of `Bar`, but doesn't fit `Qux`'s `bar`
+contract Bar for u8 {
+    mt bar() -> i32 => self as i32;
+}
+contract Qux for u8 {} // oops, note at `impl Bar for u8`
+
+fn main() -> i32 => 0;
