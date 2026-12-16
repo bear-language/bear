@@ -3933,7 +3933,7 @@ OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
     return cause;
 }
 
-InlineIdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
+Context::ContractSet& Context::contract_set_for_struct_did(DefId struct_did) {
     const auto maybe_set_id = struct_did_to_contract_set_id.at(struct_did);
     // one doesn't already exist, so make one
     if (maybe_set_id.empty()) {
@@ -3944,7 +3944,7 @@ InlineIdSet<DefId>& Context::contract_set_for_struct_did(DefId struct_did) {
     return contract_sets.at(maybe_set_id.as_id());
 }
 
-std::pair<InlineIdSet<DefId>&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
+std::pair<Context::ContractSet&, ScopeId> Context::contract_set_and_method_scope_for_type(TypeId tid,
                                                                                         Span span) {
     if (const auto maybe_did = try_nominal_def_for_type(tid)) {
         return {contract_set_for_struct_did(maybe_did.as_id()), scope_for_def(maybe_did.as_id())};

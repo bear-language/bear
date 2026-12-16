@@ -144,6 +144,8 @@ enum class diag_code : uint16_t {
     redundant_mut_reference_to_mut_value,
     struct_already_has_contract,
     type_already_has_contract,
+    first_satisfied_here,
+    defined_in_this_contract_impl,
     contracts_cannot_be_implemented_for_reference_types,
     destruct_can_only_be_implemented_for_structs_and_variants,
     should_be_declared_compt,

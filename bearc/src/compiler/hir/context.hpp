@@ -23,6 +23,7 @@
 #include "compiler/hir/id_hash_map.hpp"
 #include "compiler/hir/id_set.hpp"
 #include "compiler/hir/indexing.hpp"
+#include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/inline_id_set.hpp"
 #include "compiler/hir/layout.hpp"
 #include "compiler/hir/node_vector.hpp"
@@ -990,10 +991,12 @@ class Context {
 
     [[nodiscard]] TypeId drop_normal_type(TypeId tid);
 
-    [[nodiscard]] InlineIdSet<DefId>& contract_set_for_struct_did(DefId struct_did);
+    /// contract -> where it was first satisfied: the contract impl, or the struct for `has` clauses
+    using ContractSet = InlineIdMap<DefId, DefId>;
+    [[nodiscard]] ContractSet& contract_set_for_struct_did(DefId struct_did);
     /// gets the contract set and method scope that a type's contract impls register into,
     /// making them for non-struct types on first use
-    [[nodiscard]] std::pair<InlineIdSet<DefId>&, ScopeId>
+    [[nodiscard]] std::pair<ContractSet&, ScopeId>
     contract_set_and_method_scope_for_type(TypeId tid, Span span);
     void record_contract_impl(DefId did) { contract_impl_dids.push_back(did); }
     [[nodiscard]] const std::vector<DefId>& contract_impls() const { return contract_impl_dids; }
@@ -1252,7 +1255,6 @@ class Context {
     // for accessing static def slices corresponding to a given DefId (namely structs)
     IdHashMap<DefId, OrderedDefSliceId> def_to_static_def_slice_id;
 
-    using ContractSet = InlineIdSet<DefId>;
     DataArena contract_set_arena;
     using ContractSetId = Id<ContractSet>;
     DataArena struct_did_to_contract_set_id_arena;

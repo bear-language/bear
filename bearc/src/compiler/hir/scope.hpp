@@ -42,7 +42,8 @@ struct MoveResult : NodeWithVariantValue<MoveResult> {
 };
 
 class MoveMap {
-    InlineIdMap<DefId, ExecId> defs_to_execs;
+    /// tomb = reinitialized
+    InlineIdMap<DefId, OptTombId<ExecId>> defs_to_execs;
     InlineIdMap<DefId, ExecIdSliceId> defs_to_exec_slices;
     OptId<MoveMapId> parent;
     static MoveResult as_result(OptTombId<ExecId> eid) {
@@ -62,7 +63,10 @@ class MoveMap {
         defs_to_execs.remove(did);
         defs_to_exec_slices.insert(did, esid);
     }
-    void reinit(DefId did) { insert(did, ExecId{HIR_ID_TOMB}); }
+    void reinit(DefId did) {
+        defs_to_exec_slices.remove(did);
+        defs_to_execs.insert(did, OptTombId<ExecId>::tomb);
+    }
     void insert(DefId did, MoveResult res) {
         if (res.is_reinit()) {
             reinit(did);
@@ -86,7 +90,7 @@ class MoveMap {
     }
     template <class F> void for_each_local_move(F&& f) const {
         defs_to_execs.for_each([&f](const auto entry) {
-            f(entry.key(), as_result(OptId{entry.val()}));
+            f(entry.key(), as_result(entry.val()));
         });
         defs_to_exec_slices.for_each(
             [&f](const auto entry) { f(entry.key(), MoveResult{entry.val()}); });

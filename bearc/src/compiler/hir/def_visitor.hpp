@@ -43,6 +43,7 @@ class DefVisitor {
     resolve_generic_param(FileId fid, ScopeId scope, const ast_generic_parameter_t* gen_param);
     [[nodiscard]] IdSlice<DefId>
     resolve_contracts_for_generic_param(FileId fid, ScopeId scope, ast_slice_of_exprs_t contracts);
+    DiagnosticId note_first_satisfied_here(DefId source, DefId contract_did);
     [[nodiscard]] OptId<DefId> resolve_contract_ref(FileId fid, ScopeId scope,
                                                     const ast_expr_t* contract,
                                                     DiagLinker& dlinker);

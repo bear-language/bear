@@ -15,6 +15,7 @@
 #include "utils/data_arena.hpp"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include <cassert>
 #include <cstddef>
 #include <type_traits>
 #include <memory>
@@ -88,6 +89,14 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class InlineIdMap {
 
     /// overwrites on duplicate
     void insert(K key, V value) {
+        if constexpr (is_opt_tomb_id_v<V>) {
+            if (value.empty()) {
+                remove(key);
+                return;
+            }
+        } else {
+            assert(value.raw() != HIR_ID_TOMB && "use `OptTombId` values to store tombs");
+        }
         if (!hash_map_is_active()) {
             for (uint32_t i = 0; i < count; i++) {
                 if (storage.pairs[i].first == key) {
@@ -120,7 +129,7 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class InlineIdMap {
         return false;
     }
 
-    [[nodiscard]] OptId<V> at(K key) const {
+    [[nodiscard]] IdMapLookup<V> at(K key) const {
         if (hash_map_is_active()) {
             return storage.map.at(key);
         }
@@ -198,6 +207,14 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
 
     /// overwrites on duplicate
     void insert(K key, V value) {
+        if constexpr (is_opt_tomb_id_v<V>) {
+            if (value.empty()) {
+                remove(key);
+                return;
+            }
+        } else {
+            assert(value.raw() != HIR_ID_TOMB && "use `OptTombId` values to store tombs");
+        }
         if (!hash_map_is_active()) {
             for (auto& [k, v] : pairs) {
                 if (k == key) {
@@ -228,7 +245,7 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
         return true;
     }
 
-    [[nodiscard]] OptId<V> at(K key) const {
+    [[nodiscard]] IdMapLookup<V> at(K key) const {
         if (hash_map_is_active()) {
             return maybe_map->at(key);
         }
@@ -262,6 +279,8 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
 
 static_assert(IdMap<InlineIdMap<DefId, DefId>>);
 static_assert(IdMap<BackedInlineIdMap<DefId, DefId>>);
+static_assert(IdMap<InlineIdMap<DefId, OptTombId<DefId>>>);
+static_assert(IdMap<BackedInlineIdMap<DefId, OptTombId<DefId>>>);
 
 } // namespace hir
 

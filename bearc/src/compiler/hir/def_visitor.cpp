@@ -1158,6 +1158,23 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         auto matched_fn_did
             = visit_and_resolve_if_needed(maybe_matching_named_func_in_struct.as_id());
 
+        // all of a type's contract impls share a method scope, so the fn can come from another one
+        const DefId found_did
+            = maybe_different_orig.get_or(maybe_matching_named_func_in_struct.as_id());
+        const auto note_if_from_other_impl = [&] {
+            const OptId<DefId> origin = context.def(found_did).parent;
+            if (origin.empty() || origin.as_id() == owner_did) {
+                return;
+            }
+            const ast_stmt_t* origin_node = context.def_ast_node(origin.as_id());
+            if (origin_node && origin_node->type == AST_STMT_CONTRACT_IMPL) {
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    context.name_span_for_def(origin.as_id()),
+                    diag_code::defined_in_this_contract_impl, diag_type::note,
+                    DiagnosticSymbolBeforeMessage{.sid = ct_func_def.name}));
+            }
+        };
+
         if (const auto maybe_instance
             = try_instance_for_contract_fn(matched_fn_did, ct_func_did, contract_request_span)) {
             matched_fn_did = maybe_instance.as_id();
@@ -1179,6 +1196,7 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                     .is_struct = owner_is_struct},
                 DiagnosticSubCode{.sub_code = code});
             dlinker.link(d);
+            note_if_from_other_impl();
             cooked = true;
             continue;
         }
@@ -1187,6 +1205,7 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 matching_def.span, diag_code::should_be_declared_compt, diag_type::error,
                 DiagnosticSymbolBeforeMessage{.sid = matching_def.name}));
+            note_if_from_other_impl();
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 ct_func_def.span, diag_code::declared_in_contract_here, diag_type::note,
                 DiagnosticSymbolBeforeMessage{.sid = ct_func_def.name}));
@@ -1213,6 +1232,7 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
 
             dlinker.link(context.report_function_disagreement_with_contract(
                 ct_func_did, matched_fn_did, self_tid));
+            note_if_from_other_impl();
 
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 ct_func_def.span, diag_code::declared_in_contract_here, diag_type::note,
@@ -1374,6 +1394,13 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
     return context.freeze_id_vec(contract_vec);
 }
 
+/// `source` is a contract impl or a struct w/ a `has` clause, both named by what they satisfy
+DiagnosticId DefVisitor::note_first_satisfied_here(DefId source, DefId contract_did) {
+    return context.emplace_diagnostic_with_message_value(
+        context.name_span_for_def(source), diag_code::first_satisfied_here, diag_type::note,
+        DiagnosticSymbolBeforeMessage{.sid = context.def(contract_did).name});
+}
+
 static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* contract) {
     return contract->type == AST_EXPR_ID ? Span{context, fid, contract->expr.id.slice}
                                          : Span{context, fid, contract->expr.generic_id.slice};
@@ -1434,16 +1461,16 @@ DefVisitor::supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId 
         const DefId contract_did = maybe_contract_did.as_id();
         // try to insert contract into struct's scope
         auto& contract_set = context.contract_set_for_struct_did(did);
-        bool already_defined = contract_set.contains(contract_did);
-        if (already_defined) {
+        if (const auto first_source = contract_set.at(contract_did)) {
             // do diagnostics for the redefinition
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 contract_ref_span(context, fid, contracts.start[i]),
                 diag_code::struct_already_has_contract, diag_type::error,
                 DiagnosticSymbolAfterMessage{context.def(contract_did).name}));
+            dlinker.link(note_first_satisfied_here(first_source.as_id(), contract_did));
             continue;
         }
-        contract_set.insert(contract_did);
+        contract_set.insert(contract_did, did);
         contract_dids.push_back(contract_did);
     }
 
@@ -1497,14 +1524,16 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
 
     auto [contract_set, method_scope]
         = context.contract_set_and_method_scope_for_type(for_tid, for_span);
-    if (contract_set.insert(contract_did)) {
+    if (const auto first_source = contract_set.at(contract_did)) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_ref_span(context, fid, impl.contract),
             for_struct ? diag_code::struct_already_has_contract
                        : diag_code::type_already_has_contract,
             diag_type::error, DiagnosticSymbolAfterMessage{context.def(contract_did).name}));
+        dlinker.link(note_first_satisfied_here(first_source.as_id(), contract_did));
         return;
     }
+    contract_set.insert(contract_did, did);
     context.def(did).set_value(
         DefContractImpl{.scope = impl_scope, .contract = contract_did, .for_type = for_tid});
     for (const auto didx : context.static_defs_for(did)) {
