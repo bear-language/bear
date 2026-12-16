@@ -8,53 +8,127 @@
 
 // std/multiarrlist.br
 
-import "std/arrlist.br";
+import "std/cstd.br";
+import "std/math.br";
+import "std/memory.br";
 
 mod std {
 
+// one allocation; each field of `T` gets its own column, ordered by descending alignment
 struct MultiArrList<T> has Default + Destruct {
-    hid struct_apply_generic(ArrList, T) cols;
+    hid *mut u8 bytes;
+    hid usize len;
+    hid usize cap;
 
     compt u32 N = @members_of(T).len as u32;
 
     compt var _ = @err(!N, "`T` aka " + @type_to_str(decay T) + " is not a struct or is a struct with no members");
 
-    compt var destruct = default_destruct::Self;
+    fn default() -> Self => Self{ .bytes = null, .len = 0, .cap = 0 }
 
-    fn default() -> Self {
-        struct_apply_generic(ArrList, T) cols;
-        return Self{ .cols = cols };
+    hid fn offset<u32 F>(usize cap) -> usize {
+        compt usize F_ALIGN = @alignof(decay typeof(&(null as *T)->(F)));
+        mut usize per_elem = 0;
+        for compt var g in 0...N {
+            compt usize G_ALIGN = @alignof(decay typeof(&(null as *T)->(g)));
+            per_elem += @sizeof(decay typeof(&(null as *T)->(g)))
+                if compt G_ALIGN > F_ALIGN || (G_ALIGN == F_ALIGN && g < F) else 0;
+        }
+        return per_elem * cap;
+    }
+
+    hid fn bytes_for(usize cap) -> usize {
+        mut usize total = 0;
+        for compt var g in 0...N {
+            total += @sizeof(decay typeof(&(null as *T)->(g))) * cap;
+        }
+        return total;
+    }
+
+    hid fn col<u32 F>(*mut u8 bytes, usize cap) -> typeof(^(null as *mut T)->(F))
+        => (bytes + offset::<F>(cap)) as typeof(^(null as *mut T)->(F))
+
+    hid mt check_idx(usize idx) {
+        if idx >= self.len {
+            @panic("std..MultiArrList: index out-of-bounds");
+        }
+    }
+
+    mt mut reserve(usize new_cap) {
+        if new_cap <= self.cap {
+            return;
+        }
+        *mut u8 new_bytes = alloc_n(bytes_for(new_cap));
+        if self.len != 0 {
+            for compt var f in 0...N {
+                memcpy(col::<f>(new_bytes, new_cap) as *mut void,
+                       col::<f>(self.bytes, self.cap) as *void,
+                       @sizeof(decay typeof(&(null as *T)->(f))) * self.len);
+            }
+        }
+        dealloc(self.bytes);
+        self.bytes = new_bytes;
+        self.cap = new_cap;
     }
 
     mt mut push(T elem) {
-        for compt var i in 0...N {
-            self.cols.(i).push(elem.(i));
+        if self.len == self.cap {
+            self.reserve(max(8, self.cap * 2));
         }
+        for compt var f in 0...N {
+            @ptr_write(col::<f>(self.bytes, self.cap) + self.len, elem.(f));
+        }
+        self.len++;
     }
 
+    // TODO: drop the `T: Default` requirement
     mt mut pop() -> T {
-        // TODO: drop the `T: Default` requirement
+        if self.len == 0 {
+            @panic("std..MultiArrList: tried to `pop` an empty MultiArrList");
+        }
+        --self.len;
         mut T out;
-        for compt var i in 0...N {
-            out.(i) = self.cols.(i).pop();
+        for compt var f in 0...N {
+            out.(f) = @ptr_read(col::<f>(self.bytes, self.cap) + self.len);
         }
         return out;
     }
 
-    mt mut at(usize idx) -> T {
+    mt at(usize idx) -> T {
+        self.check_idx(idx);
         mut T out;
-        for compt var i in 0...N {
-            out.(i) = self.cols.(i).at(idx);
+        for compt var f in 0...N {
+            out.(f) = col::<f>(self.bytes, self.cap)[idx];
         }
         return out;
     }
 
-    mt size() -> usize => 0 if compt N == 0 else self.cols.0.size()
+    mt mut set(usize idx, T elem) {
+        self.check_idx(idx);
+        for compt var f in 0...N {
+            var c = col::<f>(self.bytes, self.cap);
+            c[idx] = elem.(f);
+        }
+    }
 
-    mt is_empty() -> bool => self.cols.(0).size() == 0
+    // column `F` as a slice
+    mt mut items<u32 F>(u32 F) -> typeof(col::<F>(null, 0)[0...0])
+        => col::<F>(self.bytes, self.cap)[0...self.len]
 
-    mt capacity() -> usize => self.cols.(0).capacity()
+    mt size() -> usize => self.len
 
+    mt is_empty() -> bool => self.len == 0
+
+    mt capacity() -> usize => self.cap
+
+    mt mut destruct() {
+        for (mut usize i = 0; i < self.len; i++) {
+            for compt var f in 0...N {
+                drop(@ptr_read(col::<f>(self.bytes, self.cap) + i));
+            }
+        }
+        dealloc(self.bytes);
+    }
 }
 
 deftype _ = MultiArrList<struct(i32, i32, u64)>;

@@ -1,9 +1,11 @@
 // tests/std/multiarrlist_cg.br
 
+import "std/arrlist.br";
 import "std/multiarrlist.br";
 import "std/limits.br";
 
 deftype Ty = struct(i32, i16, i8);
+deftype Mixed = struct(u8, i64, i16, bool, i32);
 
 fn main() {
     use std..MultiArrList;
@@ -12,10 +14,10 @@ fn main() {
     mut MultiArrList<Ty> mar; 
     mut ArrList<Ty> ar; 
 
-    compt var elems = [
-        (1,2 as i16, 3 as i8),
-        (3,2 as i16, 1 as i8),
-        (500, 12345 as i16, 120 as i8),
+    compt [4]Ty elems = [
+        (1, 2, 3),
+        (3, 2, 1),
+        (500, 12345, 120),
         (std..I32_MAX, std..I16_MAX, std..I8_MAX),
     ];
 
@@ -41,14 +43,61 @@ fn main() {
             }
         }
     }
+    if !ar.is_empty() || mar.size() != 0 {
+        @panic("pop didn't empty");
+    }
+
+    // growth past several reallocations
+    mut ArrList<Ty> lots = make_a_lot_of_elems::<elems>();
+    for (mut usize i = 0; i < lots.size(); i++) {
+        mar.push(lots.at(i));
+    }
+    if mar.size() != lots.size() || mar.capacity() < mar.size() {
+        @panic("bad size after growth");
+    }
+    for (mut usize i = 0; i < lots.size(); i++) {
+        for compt var j in 0...@members_of(Ty).len {
+            if mar.at(i).(j) != lots.at(i).(j) {
+                @panic("shucks after growth!");
+            }
+        }
+    }
+
+    // mixed alignments, column access, set
+    mut MultiArrList<Mixed> mixed;
+    for (mut i32 i = 0; i < 100; i++) {
+        mixed.push((i as u8, (i * 1000) as i64, (i * 2) as i16, i % 2 == 0, i * 3));
+    }
+    mut i64 sum = 0;
+    for var x in mixed.items(1) {
+        sum += x;
+    }
+    if sum != 4950000 {
+        @panic("bad column sum");
+    }
+    mixed.items(4)[7] = -1;
+    mixed.set(5, (9, 9, 9, true, 9));
+    Mixed seven = mixed.at(7);
+    Mixed five = mixed.at(5);
+    if seven.4 != -1 || seven.1 != 7000 || five.0 != 9 || five.1 != 9 || !five.3 || five.4 != 9 {
+        @panic("bad set");
+    }
+
+    // reserve
+    mut MultiArrList<Ty> reserved;
+    reserved.reserve(50);
+    if reserved.capacity() != 50 || !reserved.is_empty() {
+        @panic("bad reserve");
+    }
 }
 
 fn make_a_lot_of_elems::<[&]Ty E>() -> std..ArrList<Ty> {
-    std..ArrList<Ty> out; 
+    mut std..ArrList<Ty> out;
 
-    for var i in 0...64 {
+    for var _ in 0...64 {
         for compt var e in E {
             out.push(e);
         }
     }
+    return out;
 }

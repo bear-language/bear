@@ -46,6 +46,7 @@ RUN_TESTS = [
     (["std/rc_cg.br", "-g"], 42),
     (["std/sync_cg.br"], 42),
     (["std/sync_cg.br", "-g"], 42),
+    (["std/multiarrlist_cg.br"], 0),
     (["std/multiarrlist_cg.br", "-g"], 0),
 ]
 

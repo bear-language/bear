@@ -1,0 +1,13 @@
+// tests/hir/c18.br
+
+deftype T = struct(u8, i64, struct(i16, bool));
+fn take(T t) -> T => t
+fn ret() -> T => (1, 5000000000, (3, true))
+compt T a = (1, 2, (3, false));
+compt [2]T arr = [(1, 2, (3, true)), (4, 5, (6, false))];
+fn pain(i32 i) -> T {
+    T _b = take((i as u8, 2, (3, true)));
+    T _c = (300, 2, (3, true)); // oops, 300 doesn't fit in u8
+    T _d = (i, 2, (3, true));   // oops, runtime values aren't converted
+    return (1, 2);              // oops, arity mismatch
+}

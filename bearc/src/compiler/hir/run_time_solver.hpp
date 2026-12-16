@@ -312,7 +312,8 @@ class RuntimeSolver {
         return solve_expr(fid, lctx, expr->expr.grouping.expr, maybe_into_tid);
     }
     [[nodiscard]] OptId<ExecId> handle_tuple_init(FileId fid, LexicalCtx lctx,
-                                                  const ast_expr_t* expr);
+                                                  const ast_expr_t* expr,
+                                                  OptId<TypeId> maybe_into_tid = {});
     [[nodiscard]] OptId<ExecId> handle_fn_call(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                                OptId<TypeId> maybe_into_tid = {});
     [[nodiscard]] OptId<ExecId> handle_match(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,

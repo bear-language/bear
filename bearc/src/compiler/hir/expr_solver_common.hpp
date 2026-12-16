@@ -1014,9 +1014,9 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
 }
 
 template <class Solver>
-[[nodiscard]] OptId<ExecId> solve_tuple_init_impl(Solver& solver, FileId fid, ScopeId scope,
-                                                  OptId<MoveMapId> maybe_move_map,
-                                                  const ast_expr_t* expr) {
+[[nodiscard]] OptId<ExecId>
+solve_tuple_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
+                      const ast_expr_t* expr, OptId<TypeId> maybe_into_tid = {}) {
     assert(expr->type == AST_EXPR_TUPLE_INIT);
 
     const auto exprs = expr->expr.tuple.exprs;
@@ -1025,11 +1025,27 @@ template <class Solver>
 
     Context& context = solver.get_context();
 
+    // a tuple into type of the same arity hints each element with its member type
+    IdSlice<DefId> into_members{};
+    if (const auto maybe_tid = usable_into_tid(context, maybe_into_tid)) {
+        const Type& into_ty = context.type(context.try_decay(maybe_tid.as_id()));
+        if (into_ty.holds<TypeStruct>() && into_ty.as<TypeStruct>().anonymous) {
+            const auto members
+                = context.def(into_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members;
+            if (members.len() == exprs.len) {
+                into_members = members;
+            }
+        }
+    }
+
     bool all_compt = true;
 
     for (auto i = 0uz; i < exprs.len; ++i) {
+        const OptId<TypeId> elem_into_tid
+            = into_members.is_empty() ? OptId<TypeId>{}
+                                      : context.def(into_members.get(i)).as<DefVariable>().type_id;
         const auto maybe_eid
-            = solve_expr_helper(solver, fid, scope, maybe_move_map, exprs.start[i]);
+            = solve_expr_helper(solver, fid, scope, maybe_move_map, exprs.start[i], elem_into_tid);
         if (maybe_eid.empty()) {
             return {};
         }

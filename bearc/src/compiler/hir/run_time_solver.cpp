@@ -238,7 +238,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         maybe_eid = handle_grouping(fid, lctx, expr, {});
         break;
     case AST_EXPR_TUPLE_INIT:
-        maybe_eid = handle_tuple_init(fid, lctx, expr);
+        maybe_eid = handle_tuple_init(fid, lctx, expr, into_tid);
         break;
     case AST_EXPR_BORROW:
         maybe_eid = handle_borrow(fid, lctx, expr);
@@ -1845,9 +1845,9 @@ OptId<ExecId> RuntimeSolver::handle_list_literal(FileId fid, LexicalCtx lctx,
     return solve_list_literal_impl(*this, fid, lctx.scope, lctx.map, expr, maybe_into_tid);
 }
 
-OptId<ExecId> RuntimeSolver::handle_tuple_init(FileId fid, LexicalCtx lctx,
-                                               const ast_expr_t* expr) {
-    return solve_tuple_init_impl(*this, fid, lctx.scope, lctx.map, expr);
+OptId<ExecId> RuntimeSolver::handle_tuple_init(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
+                                               OptId<TypeId> maybe_into_tid) {
+    return solve_tuple_init_impl(*this, fid, lctx.scope, lctx.map, expr, maybe_into_tid);
 }
 
 OptId<ExecId> RuntimeSolver::handle_fn_call(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,

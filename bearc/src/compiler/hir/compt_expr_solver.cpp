@@ -1005,7 +1005,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = solve_closure(fid, scope, expr);
         break;
     case AST_EXPR_TUPLE_INIT:
-        maybe_eid = solve_tuple_init(fid, scope, expr);
+        maybe_eid = solve_tuple_init(fid, scope, expr, into_tid);
         break;
     case AST_EXPR_SAME_TYPE:
         maybe_eid = handle_same_type(fid, scope, expr);
@@ -3225,8 +3225,9 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_tuple_init(FileId fid, ScopeId scope,
-                                                              const ast_expr_t* expr) {
-    return solve_tuple_init_impl(*this, fid, scope, {}, expr);
+                                                              const ast_expr_t* expr,
+                                                              OptId<TypeId> maybe_into_tid) {
+    return solve_tuple_init_impl(*this, fid, scope, {}, expr, maybe_into_tid);
 }
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_type_id(FileId fid, ScopeId scope,
                                                            const ast_expr_t* expr) {
