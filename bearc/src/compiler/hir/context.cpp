@@ -129,8 +129,8 @@ Context::Context(const bearc_args_t& args, instances instances,
       file_asts{DEFAULT_FILE_AST_VEC_CAP}, intrinsic_files_set_arena(SMALL_ARENA_CAP),
       intrinsic_files{intrinsic_files_set_arena, 0x20}, importer_to_importees{DEFAULT_FILE_VEC_CAP},
       importee_to_importers{DEFAULT_FILE_VEC_CAP}, file_to_diagnostics{EXPECTED_HIGH_NUM_IMPORTS},
-      file_to_generic_inst_cnts{EXPECTED_HIGH_NUM_IMPORTS},
-      scope_arena{DEFAULT_SCOPE_ARENA_CAP}, scopes{DEFAULT_SCOPE_VEC_CAP},
+      file_to_generic_inst_cnts{EXPECTED_HIGH_NUM_IMPORTS}, scope_arena{DEFAULT_SCOPE_ARENA_CAP},
+      scopes{DEFAULT_SCOPE_VEC_CAP},
       temp_scope_arena{std::make_unique<DataArena>(DEFAULT_TEMP_SCOPE_ARENA_CAP)},
       move_maps_arena{DEFAULT_ARENA_CAP}, move_maps(DEFAULT_SCOPE_VEC_CAP),
       symbol_storage_arena{DEFAULT_SYMBOL_ARENA_CAP}, symbol_map_arena{DEFAULT_SYMBOL_ARENA_CAP},
@@ -144,8 +144,7 @@ Context::Context(const bearc_args_t& args, instances instances,
       def_to_scope_for_funcs{id_map_arena, DEFAULT_DEF_CAP}, ordered_def_slices{DEFAULT_DEF_CAP},
       def_to_ordered_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_static_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
-      contract_set_arena{DEFAULT_ARENA_CAP},
-      struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
+      contract_set_arena{DEFAULT_ARENA_CAP}, struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id(struct_did_to_contract_set_id_arena, DEFAULT_DEF_CAP),
       contract_sets{DEFAULT_DEF_CAP},
       canon_tid_to_contract_set_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
@@ -1458,7 +1457,9 @@ void Context::prefetch_import_graph(FileId root_id) {
     size_t idle = 1;
     llvm::SmallVector<llvm::thread> threads{};
     // this thread works too
-    const size_t max_threads = std::max(1u, std::thread::hardware_concurrency()) - 1;
+    const size_t max_threads = args.flags[CLI_FLAG_SINGLE_THREAD]
+                                   ? 0
+                                   : std::max(1u, std::thread::hardware_concurrency()) - 1;
     std::function<void()> worker;
 
     // all under `mutex`
