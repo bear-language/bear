@@ -52,6 +52,9 @@ class DefVisitor {
     /// resolve all recorded `use` stmts, retrying until no more progress is made so that chained,
     /// so they're non-order dependent
     void resolve_pending_uses();
+    /// index contract impls by their contract's origin (by name only, w/o instantiating anything)
+    /// and begin contract impl resolution w/ it
+    void begin_contract_impl_resolution();
     /// whether a pending `use` stmt's path can currently be found, and (for wildcards) whether its
     /// source scope has no pending uses into it
     [[nodiscard]] bool use_is_ready(DefId use_did, const std::vector<DefId>& pending);

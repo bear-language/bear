@@ -976,9 +976,11 @@ class Context {
     /// checks if a struct has a contract
     /// - defaults to returning false if struct_did does not correspond to a struct and same with
     /// contract_did
-    [[nodiscard]] bool struct_has_contract(DefId struct_did, DefId contract_did);
+    /// - during contract impl resolution, misses first resolve the pending impls of the contract
+    [[nodiscard]] bool struct_has_contract(DefVisitor& def_visitor, DefId struct_did,
+                                           DefId contract_did);
 
-    [[nodiscard]] bool type_has_contract(TypeId tid, DefId contract_did);
+    [[nodiscard]] bool type_has_contract(DefVisitor& def_visitor, TypeId tid, DefId contract_did);
 
     [[nodiscard]] bool type_is_copyable(TypeId tid);
 
@@ -998,6 +1000,12 @@ class Context {
     /// top-level `use` stmts, resolved before anything else so they're order independent
     void record_use(DefId did) { use_dids.push_back(did); }
     [[nodiscard]] const std::vector<DefId>& uses() const { return use_dids; }
+
+    void begin_contract_impl_resolution(std::vector<std::pair<DefId, DefId>> origin_and_impl,
+                                        std::vector<DefId> unkeyed_impls);
+    void end_contract_impl_resolution();
+    /// the generic contract an instantiated contract came from, or itself
+    [[nodiscard]] DefId contract_origin(DefId contract_did) const;
 
     [[nodiscard]] OptId<TypeId> self_type_for_fn(ScopeId scope, const ast_stmt_fn_decl_t* fn_decl);
 
@@ -1246,6 +1254,14 @@ class Context {
     IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;
     std::vector<DefId> contract_impl_dids;
     std::vector<DefId> use_dids;
+    bool resolving_contract_impls = false;
+    [[nodiscard]] bool struct_has_registered_contract(DefId struct_did, DefId contract_did);
+    [[nodiscard]] bool type_has_registered_contract(TypeId tid, DefId contract_did);
+    /// resolves the pending impls that could give a type `contract_did`, returns if any were
+    [[nodiscard]] bool resolve_pending_impls_of(DefVisitor& def_visitor, DefId contract_did);
+    /// sorted by origin
+    std::vector<std::pair<DefId, DefId>> pending_impls_by_contract_origin;
+    std::vector<DefId> unkeyed_pending_impls;
     DataArena def_to_non_copyable_cause_arena;
     IdHashMap<DefId, DefId> def_to_non_copyable_cause;
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

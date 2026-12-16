@@ -34,9 +34,11 @@ void DefVisitor::resolve_top_level_definitions() {
     // uses first, since everything after can rely on them for lookups
     resolve_pending_uses();
     // index loops since impls can be recorded mid-resolution (invalidating iterators)
+    begin_contract_impl_resolution();
     for (size_t i = 0; i < context.contract_impls().size(); i++) {
         visit_as_independent(context.contract_impls()[i]);
     }
+    context.end_contract_impl_resolution();
     for (size_t i = 0; i < context.contract_impls().size(); i++) {
         satisfy_contract_impl(context.contract_impls()[i]);
     }
@@ -350,6 +352,10 @@ DefId DefVisitor::resolve_def(DefId did) {
             Span{context, context.def(did).span.file_id, strct.name});
         // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+        // register contracts before members so they can rely on them
+        const IdSlice<DefId> contracts
+            = supply_and_get_contracts_for_struct(structs_scope, did, strct.contracts);
+
         IdSlice<DefId> ordered_defs = context.ordered_defs_for(did);
         // visit each orderer member (variable), since the struct is actually dependent on those
         // defs
@@ -367,19 +373,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             context.record_static_struct_member_def(context.def_id(didx));
         }
 
-        // set all values besides contracts, so it can be available during contract satisfaction
-        context.def(did).set_value(DefStruct{
-            .scope = structs_scope,
-            .ordered_members = ordered_defs,
-            .contracts = {},
-            .orginal = {},
-            .maybe_generic_args = maybe_generic_args,
-        });
-
-        const IdSlice<DefId> contracts
-            = supply_and_get_contracts_for_struct(structs_scope, did, strct.contracts);
-
-        // now set contracts
+        // set before contract satisfaction so it's available during it
         context.def(did).set_value(DefStruct{
             .scope = structs_scope,
             .ordered_members = ordered_defs,
@@ -1494,6 +1488,27 @@ void DefVisitor::satisfy_contract_impl(DefId did) {
         return;
     }
     try_satisfy_contract(did, maybe_method_scope.as_id(), impl.for_type, impl.contract);
+}
+
+void DefVisitor::begin_contract_impl_resolution() {
+    std::vector<std::pair<DefId, DefId>> origin_and_impl;
+    std::vector<DefId> unkeyed;
+    for (const DefId impl_did : context.contract_impls()) {
+        const ast_expr_t* contract = context.def_ast_node(impl_did)->stmt.contract_impl.contract;
+        OptId<DefId> maybe_origin{};
+        if (contract->type == AST_EXPR_ID || contract->type == AST_EXPR_GENERIC_ID) {
+            const auto id_slice = contract->type == AST_EXPR_ID ? contract->expr.id.slice
+                                                                : contract->expr.generic_id.slice;
+            maybe_origin = context.look_up_scoped_type_bypassing_visibility(
+                context.containing_scope(impl_did), context.symbol_slice(id_slice));
+        }
+        if (maybe_origin.has_value()) {
+            origin_and_impl.emplace_back(maybe_origin.as_id(), impl_did);
+        } else {
+            unkeyed.push_back(impl_did);
+        }
+    }
+    context.begin_contract_impl_resolution(std::move(origin_and_impl), std::move(unkeyed));
 }
 
 void DefVisitor::resolve_pending_uses() {

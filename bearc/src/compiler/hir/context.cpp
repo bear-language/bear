@@ -37,6 +37,7 @@
 #include "utils/stack.hpp"
 #include "llvm/ADT/SmallVector.h"
 #include <algorithm>
+#include <ranges>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -3784,7 +3785,7 @@ OptId<TypeId> Context::self_type_for_fn(ScopeId scope, const ast_stmt_fn_decl_t*
     return maybe_self_type;
 }
 
-bool Context::struct_has_contract(DefId struct_did, DefId contract_did) {
+bool Context::struct_has_registered_contract(DefId struct_did, DefId contract_did) {
     const Def& contract_def = def(contract_did);
     if (!contract_def.holds<DefContract>()) {
         return false;
@@ -3796,14 +3797,71 @@ bool Context::struct_has_contract(DefId struct_did, DefId contract_did) {
     return false;
 }
 
-bool Context::type_has_contract(TypeId tid, DefId contract_did) {
+bool Context::type_has_registered_contract(TypeId tid, DefId contract_did) {
     TypeId canon_tid = try_decay(tid);
     if (const auto maybe_did = try_nominal_def_for_type(canon_tid)) {
-        return struct_has_contract(maybe_did.as_id(), contract_did);
+        return struct_has_registered_contract(maybe_did.as_id(), contract_did);
     }
     const auto maybe_set_id = canon_tid_to_contract_set_id.at(type(canon_tid).canonical);
     return maybe_set_id.has_value()
            && contract_sets.at(maybe_set_id.as_id()).contains(contract_did);
+}
+
+bool Context::struct_has_contract(DefVisitor& def_visitor, DefId struct_did, DefId contract_did) {
+    return struct_has_registered_contract(struct_did, contract_did)
+           || (resolve_pending_impls_of(def_visitor, contract_did)
+               && struct_has_registered_contract(struct_did, contract_did));
+}
+
+bool Context::type_has_contract(DefVisitor& def_visitor, TypeId tid, DefId contract_did) {
+    return type_has_registered_contract(tid, contract_did)
+           || (resolve_pending_impls_of(def_visitor, contract_did)
+               && type_has_registered_contract(tid, contract_did));
+}
+
+void Context::begin_contract_impl_resolution(std::vector<std::pair<DefId, DefId>> origin_and_impl,
+                                             std::vector<DefId> unkeyed_impls) {
+    std::ranges::sort(origin_and_impl, {}, [](const auto& p) { return p.first.raw(); });
+    pending_impls_by_contract_origin = std::move(origin_and_impl);
+    unkeyed_pending_impls = std::move(unkeyed_impls);
+    resolving_contract_impls = true;
+}
+
+void Context::end_contract_impl_resolution() {
+    resolving_contract_impls = false;
+    pending_impls_by_contract_origin.clear();
+    unkeyed_pending_impls.clear();
+}
+
+DefId Context::contract_origin(DefId contract_did) const {
+    return instance_to_generic_def.at(contract_did).get_or(contract_did);
+}
+
+bool Context::resolve_pending_impls_of(DefVisitor& def_visitor, DefId contract_did) {
+    if (!resolving_contract_impls) {
+        return false;
+    }
+    bool resolved_any = false;
+    const auto try_resolve = [&](DefId impl_did) {
+        const auto st = resol_state_of(impl_did);
+        // in progress means it's what's asking (or a cycle), so leave it be
+        if (st == Def::resol_state::resolved || st == Def::resol_state::in_progress
+            || st == Def::resol_state::attempting_insantiation) {
+            return;
+        }
+        def_visitor.visit_as_dependent(impl_did);
+        resolved_any = true;
+    };
+    const auto origin = contract_origin(contract_did).raw();
+    const auto [lo, hi] = std::ranges::equal_range(pending_impls_by_contract_origin, origin, {},
+                                                   [](const auto& p) { return p.first.raw(); });
+    for (const auto& [_, impl_did] : std::ranges::subrange(lo, hi)) {
+        try_resolve(impl_did);
+    }
+    for (const DefId impl_did : unkeyed_pending_impls) {
+        try_resolve(impl_did);
+    }
+    return resolved_any;
 }
 
 bool Context::type_is_copyable(TypeId tid) {
@@ -3852,7 +3910,7 @@ OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
     OptId<DefId> cause{};
     const auto maybe_destruct_did = destruct_contract_did();
     if (maybe_destruct_did.has_value()
-        && struct_has_contract(resolved_did, maybe_destruct_did.as_id())) {
+        && struct_has_contract(def_visitor, resolved_did, maybe_destruct_did.as_id())) {
         cause = resolved_did;
     } else if (const auto maybe_struct = def(resolved_did).try_as<DefStruct>()) {
         cause = first_non_copyable_member(maybe_struct.value().ordered_members);
@@ -4027,7 +4085,7 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
 
     const DefId default_did = maybe_default_did.as_id();
 
-    const bool has_default_contract = type_has_contract(tid, default_did);
+    const bool has_default_contract = type_has_contract(def_visitor, tid, default_did);
 
     const auto report_problem = [this, &span, tid, has_default_contract] {
         if (!has_default_contract) {
@@ -5055,7 +5113,8 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                     bool cooked = false;
                     for (auto didx = contracts.begin(); didx != contracts.end(); ++didx) {
                         DefId contract_did = def_id(didx);
-                        if (!type_has_contract(tid, def_visitor.visit_as_dependent(contract_did))) {
+                        if (!type_has_contract(def_visitor, tid,
+                                               def_visitor.visit_as_dependent(contract_did))) {
                             dl.link(emplace_diagnostic_with_message_value(
                                 type(tid).span, diag_code::does_not_have_contract, diag_type::error,
                                 DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter{

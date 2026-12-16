@@ -2544,7 +2544,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return {};
     }
 
-    return context.emplace_exec(ExecConst{context.type_has_contract(tid, did)}, span, true);
+    return context.emplace_exec(ExecConst{context.type_has_contract(def_visitor, tid, did)}, span, true);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_is(FileId fid, ScopeId scope, ExecId eid,

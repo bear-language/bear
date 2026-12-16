@@ -4612,7 +4612,7 @@ OptId<ExecId> RuntimeSolver::solve_iterator_for_in(FileId fid, LexicalCtx lctx,
             context.freeze_id_vec({context.emplace_generic_arg(item_tid)})));
     if (maybe_iterator_did.empty()
         || !context.struct_has_contract(
-            struct_did, def_visitor.visit_as_dependent(maybe_iterator_did.as_id()))) {
+            def_visitor, struct_did, def_visitor.visit_as_dependent(maybe_iterator_did.as_id()))) {
         return fail();
     }
 
