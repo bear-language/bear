@@ -30,6 +30,81 @@ contract Allocator {
     mt mut realloc_bytes(*mut u8 ptr) -> *mut u8;
 }
 
+variant AllocatorCheck {
+    CheckAllocCount,
+    DoNotCheckAllocCount,
+}
+
+struct HeapAllocator<T = u8, AllocatorCheck CHECK = DoNotCheckAllocCount> has TypedAllocator<T> + Allocator + Default + Destruct {
+    usize active_allocs = 0;
+
+    compt var default = struct_default::Self;
+
+    fn new() -> Self => default()
+
+    mt mut destruct() {
+        if compt CHECK is DoNotCheckAllocCount {
+            if (self.active_allocs != 0) {
+                @panic(@type_to_str(decay Self) + ": destructed with live allocations, so it probably leaked");
+            }
+        }
+    }
+
+    mt mut alloc() -> *mut T {
+        self.active_allocs++;
+        return std..alloc();
+    }
+    mt mut dealloc(*mut T ptr) {
+        if compt CHECK is DoNotCheckAllocCount {
+            if (self.active_allocs == 0) {
+                @panic(@type_to_str(decay Self) + ": called dealloc more times than alloc, so this was probably a double-free");
+            }
+        }
+        self.active_allocs--;
+
+        std..dealloc(ptr);
+    }
+    mt mut alloc_n(usize n) -> *mut T {
+        self.active_allocs++;
+        return std..alloc_n(n);
+    }
+    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T {
+        &var _ = &self;
+        var _ = old_n;
+        return std..realloc_n(ptr, n);
+    }
+    mt mut realloc(*mut T ptr) -> *mut T {
+        &var _ = &self;
+        return std..realloc::<T>(ptr);
+    }
+    mt mut alloc_bytes() -> *mut u8 {
+        self.active_allocs++;
+        return std..alloc();
+    }
+    mt mut dealloc_bytes(*mut u8 ptr) {
+        if compt CHECK is DoNotCheckAllocCount {
+            if (self.active_allocs == 0) {
+                @panic(@type_to_str(decay Self) + ": called dealloc_bytes more times than alloc, so this was probably a double-free");
+            }
+        }
+        self.active_allocs--;
+        std..dealloc(ptr);
+    }
+    mt mut alloc_n_bytes(usize n) -> *mut u8 {
+        self.active_allocs++;
+        return std..alloc_n(n);
+    }
+    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
+        &var _ = &self;
+        var _ = old_n;
+        return std..realloc_n(ptr, n);
+    }
+    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8 {
+        &var _ = &self;
+        return std..realloc::<u8>(ptr);
+    }
+}
+
 fn alloc<T>() -> *mut T {
     *mut T ptr = malloc(@sizeof(T)) as *mut T;
     if ptr == null {

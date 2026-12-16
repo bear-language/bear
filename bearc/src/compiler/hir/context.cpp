@@ -5436,6 +5436,10 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
         GenericArg arg = gen_arg(targs.curr_arg());
         const Def& d = def(orig_did);
         Span span = arg.holds<ExecId>() ? exec(arg.as<ExecId>()).span : type(arg.as<TypeId>()).span;
+        // earlier defs took every arg, so this one takes all defaults
+        if (const auto maybe_inst = try_all_defaults_instance(def_visitor, orig_did, span)) {
+            return maybe_inst.value();
+        }
         auto d0 = emplace_diagnostic_with_message_value(
             span, diag_code::no_generic_args_provided_for, diag_type::error,
             DiagnosticSymbolAfterMessage{.sid = d.name});

@@ -2,75 +2,48 @@
 
 import "std/memory.br";
 
+// counts its destructs in `drops`
 struct Ticket has Destruct {
     i32 id;
     *mut i32 drops;
 
-    mt mut destruct() {
-        self.drops.* += 1;
-    }
+    mt mut destruct() { self.drops.* += 1; }
 }
 
+// destructs as 10, then its ticket as 1
 struct Node has Destruct {
-    i32 value;
     *mut i32 drops;
     std..Box<Ticket> ticket;
 
-    mt mut destruct() {
-        self.drops.* += 10;
+    mt mut destruct() { self.drops.* += 10; }
+}
+
+fn bump(&mut std..Box<i64> b) { b.get_mut() += 1; }
+
+// used only through the contract
+fn squares<A has std..TypedAllocator<i64>>(&mut A a, usize n) -> *mut i64 {
+    *mut i64 out = a.alloc_n(n);
+    for usize i in 0...n {
+        out[i] = (i * i) as i64;
     }
+    return out;
 }
 
-fn bump(&mut std..Box<i64> b) {
-    b.get_mut() += 1;
-}
+var _0 = @static_assert @has_contract(std..HeapAllocator<i64>, std..TypedAllocator<i64>);
+var _1 = @static_assert @has_contract(std..HeapAllocator<i64>, std..Allocator);
+var _2 = @static_assert @same_type(std..HeapAllocator, std..HeapAllocator<u8>); // bare is bytes
 
-fn main() -> i32 {
-    use std..Box;
-    mut i32 drops = 0;
-
-    mut var n = Box..new::<i64>(40);
-    bump(&mut n);
-    n.as_mut_ptr().* += 1;
-    if n.get() != 42 || n.as_ptr().* != 42 {
+fn test_free_alloc_funcs() -> i32 {
+    // one element
+    *mut [3]i64 arr = std..alloc();
+    @ptr_write(arr, [1, 2, 3]);
+    i64 sum = arr.*[0] + arr.*[1] + arr.*[2];
+    std..dealloc(arr);
+    if sum != 6 {
         return 1;
     }
 
-    {
-        var t = Box..new(Ticket{.id = 7, .drops = ^mut drops});
-        if t.get().id != 7 || drops != 0 {
-            return 2;
-        }
-    }
-    if drops != 1 {
-        return 3;
-    }
-
-    Ticket inner = Box..into_inner(Box..new(Ticket{.id = 9, .drops = ^mut drops}));
-    if inner.id != 9 || drops != 1 {
-        return 4;
-    }
-
-    {
-        var node = Box..new(Node{.value = 5,
-                                 .drops = ^mut drops,
-                                 .ticket = Box..new(Ticket{.id = 1, .drops = ^mut drops})});
-        if node.get().ticket.get().id != 1 {
-            return 5;
-        }
-    }
-    if drops != 12 {
-        return 6;
-    }
-
-    *mut [3]i64 raw = std..alloc();
-    @ptr_write(raw, [1, 2, 3]);
-    i64 sum = raw.*[0] + raw.*[1] + raw.*[2];
-    std..dealloc(raw);
-    if sum != 6 {
-        return 20;
-    }
-
+    // growing keeps the old elements
     mut *mut i32 many = std..alloc_n(4);
     for var i in 0...4 {
         many[i as usize] = i;
@@ -80,34 +53,112 @@ fn main() -> i32 {
     i32 total = many[0] + many[1] + many[2] + many[3] + many[63];
     std..dealloc(many);
     if total != 66 {
-        return 21;
+        return 2;
     }
 
-    [&]mut i64 sl = std..alloc_slice(5);
-    for var i in 0...sl.len {
-        sl[i] = 8;
-    }
-    i64 last = sl[4];
-    usize n = sl.len;
-    std..dealloc_slice(sl);
-    if last != 8 || n != 5 {
-        return 22;
-    }
-
+    // realloc to a wider type keeps the prefix
     *mut i32 small = std..alloc();
     small.* = 7;
     *mut [4]i32 wide = std..realloc::<[4]i32>(small);
     i32 kept = wide.*[0];
     std..dealloc(wide);
     if kept != 7 {
-        return 24;
+        return 3;
     }
 
+    // slices, including empty ones
+    [&]mut i64 sl = std..alloc_slice(5);
+    sl[4] = 8;
+    mut bool ok = sl.len == 5 && sl[4] == 8;
+    std..dealloc_slice(sl);
     [&]mut i64 none = std..alloc_slice(0);
-    if none.len != 0 {
+    ok = ok && none.len == 0;
+    std..dealloc_slice(none);
+    if !ok {
+        return 4;
+    }
+
+    return 0;
+}
+
+fn test_box() -> i32 {
+    use std..Box;
+    mut i32 drops = 0;
+
+    // reading and writing through the box
+    mut var n = Box..new::<i64>(40);
+    bump(&mut n);
+    n.as_mut_ptr().* += 1;
+    if n.get() != 42 || n.as_ptr().* != 42 {
+        return 11;
+    }
+
+    // destructs its value at scope end
+    {
+        var t = Box..new(Ticket{.id = 7, .drops = ^mut drops});
+        if t.get().id != 7 || drops != 0 {
+            return 12;
+        }
+    }
+    if drops != 1 {
+        return 13;
+    }
+
+    // into_inner moves the value out without destructing it
+    Ticket inner = Box..into_inner(Box..new(Ticket{.id = 9, .drops = ^mut drops}));
+    if inner.id != 9 || drops != 1 {
+        return 14;
+    }
+
+    // nested boxes destruct too
+    {
+        var ticket = Box..new(Ticket{.id = 1, .drops = ^mut drops});
+        var node = Box..new(Node{.drops = ^mut drops, .ticket = ticket});
+        if node.get().ticket.get().id != 1 {
+            return 15;
+        }
+    }
+    if drops != 12 {
+        return 16;
+    }
+
+    return 0;
+}
+
+// leaks here panic when `heap` destructs
+fn test_heap_allocator() -> i32 {
+    mut var heap = std..HeapAllocator..new::<i64>();
+
+    // typed allocations are counted until freed
+    *mut i64 one = heap.alloc();
+    one.* = 5;
+    *mut i64 sq = squares(&mut heap, 4);
+    if heap.active_allocs != 2 || one.* != 5 || sq[3] != 9 {
+        return 21;
+    }
+
+    // growing keeps the elements and the count
+    *mut i64 grown = heap.realloc_n(sq, 4, 8);
+    grown[7] = 49;
+    if heap.active_allocs != 2 || grown[3] + grown[7] != 58 {
+        return 22;
+    }
+
+    // bytes share the count
+    mut *mut u8 bytes = heap.alloc_n_bytes(3);
+    bytes[2] = 7;
+    bytes = heap.realloc_n_bytes(bytes, 3, 16);
+    if heap.active_allocs != 3 || bytes[2] != 7 {
         return 23;
     }
-    std..dealloc_slice(none);
 
-    return 42;
+    heap.dealloc(one);
+    heap.dealloc(grown);
+    heap.dealloc_bytes(bytes);
+    return 0;
+}
+
+fn main() -> i32 {
+    i32 failed = test_free_alloc_funcs() + test_box() + test_heap_allocator();
+    return 42 if failed == 0 else failed;
 }

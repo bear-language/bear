@@ -53,10 +53,11 @@ class TickableGenArgSlice {
     explicit TickableGenArgSlice(IdSlice<GenericArgId> slice) : slice{slice} {}
     [[nodiscard]] std::optional<IdSlice<GenericArgId>> tick(HirSize amount) {
         if (curr_idx < slice.len()) {
-            const HirSize orig_idx = curr_idx;
-            curr_idx += amount;
-            const auto max_amount = slice.len() - orig_idx;
-            return IdSlice<GenericArgId>{slice.get(orig_idx), std::min(max_amount, amount)};
+            // short ticks take what's left, so defaults fill the rest
+            const HirSize taken = std::min(slice.len() - curr_idx, amount);
+            const IdSlice<GenericArgId> out{slice.get(curr_idx), taken};
+            curr_idx += taken;
+            return out;
         }
         return {};
     }

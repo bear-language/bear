@@ -6,8 +6,6 @@
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
-- [x] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
-
 - [ ] contract improvements
     - [ ] `try_satisfy_contract` needs to take a bool flag to diag or not, `has` diags but `@has_contract` doesn't.
     - [ ] always allow types to automatically "gain" contracts if asked (i.e. `T has Foo` or `@has_contract(T, Foo)`) they can satisfy satisfy it (regardless of explicit satisfaction)
@@ -119,7 +117,6 @@ struct Closure<T, R, var F> {
 - [ ] `@str(ptr, len)`, ctor for `str`
 
 - [ ] generics
-    - [ ] easish: default generic args
     - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
     - [ ] maybe: generic functions inside contracts?
 

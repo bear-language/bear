@@ -8,6 +8,8 @@ struct D<T = i32> { T t; }
 variant V<T, U has Tag = i32> { A(T a), B(U b) }
 variant W<T has Tag = u8> { C(T c) }
 fn pick<T, U = u8>(T x) -> U => x as U
+struct Out<T, U = u8> { struct In { T t; U u; } fn f() -> i32 => 7 }
+struct Last<T> { struct In<U = u16> { T t; U u; } }
 
 var _0 = @static_assert @same_type(Buf<u8>, Buf<u8, 4, I>);
 var _1 = @static_assert @sizeof(Buf<u8, 8>) == 8 + @sizeof(I);
@@ -15,6 +17,12 @@ var _2 = @static_assert @same_type(D, D<i32>);                     // bare uses 
 var _3 = @static_assert @same_type(typeof(D{.t = 1 as u8}), D<u8>); // deduction wins
 var _4 = @static_assert @same_type(typeof(pick(1)), u8);
 var _5 = @static_assert @same_type(typeof(pick::<i32, i8>(1)), i8);
+
+// scoped ids share one arg list, taken left to right
+var _11 = @static_assert @sizeof(Out..In<u8>) == 2;      // Out takes u8, U defaults
+var _12 = @static_assert @sizeof(Out..In<u8, i32>) == 8; // Out takes both
+var _13 = @static_assert @sizeof(Last..In<u8>) == 4;     // Last takes u8, In defaults
+var _14 = @static_assert Out..f::<u8>() == 7;
 
 struct A<T = i32, U> { T t; U u; } // oops, defaults must be last
 struct B<T, U = T> { T t; U u; }   // oops, defaults can't see earlier params
