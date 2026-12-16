@@ -12,6 +12,23 @@ import "std/cstd.br";
 
 mod std {
 
+contract Allocator<T> {
+    mt mut alloc() -> *mut T;
+    mt mut dealloc(*mut T ptr);
+    mt mut alloc_n(usize n) -> *mut T;
+    mt mut realloc_n(*mut T ptr, usize n) -> *mut T;
+    mt mut realloc(*mut T ptr) -> *mut T;
+}
+
+contract ByteAllocator {
+    // TODO; replace this with `requires Self has Allocator<u8>` when possible
+    mt mut alloc() -> *mut u8;
+    mt mut dealloc(*mut u8 ptr);
+    mt mut alloc_n(usize n) -> *mut u8;
+    mt mut realloc_n(*mut u8 ptr, usize n) -> *mut u8;
+    mt mut realloc(*mut u8 ptr) -> *mut u8;
+}
+
 fn alloc<T>() -> *mut T {
     *mut T ptr = malloc(@sizeof(T)) as *mut T;
     if ptr == null {
