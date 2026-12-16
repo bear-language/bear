@@ -340,6 +340,7 @@ ast_type_t* parse_type_of(parser_t* p) {
         return parser_sync_type(p);
     }
     outer->tag = AST_TYPE_TYPEOF;
+    outer->canonical_base = outer; // not deducible through
     token_t* lparen = parser_match_token(p, TOK_LPAREN);
     ast_expr_t* inner = parse_expr(p);
     if (lparen) {

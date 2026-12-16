@@ -353,6 +353,10 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
         && context.type(into_tid.as_id()).template holds<TypeBuiltin>()) {
         into_builtin = context.type(into_tid.as_id()).template as<TypeBuiltin>().type;
     }
+    // nested solves, like `if compt` branches, only read into_tid
+    if (into_builtin.has_value() && into_tid.empty()) {
+        into_tid = context.type_for_builtin(into_builtin.value());
+    }
 
     auto cannot_conv = [this, fid, expr, into_builtin]() {
         context.emplace_diagnostic_with_message_value(

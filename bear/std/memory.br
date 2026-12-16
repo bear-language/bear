@@ -30,42 +30,58 @@ contract Allocator {
     mt mut realloc_bytes(*mut u8 ptr) -> *mut u8;
 }
 
-variant AllocatorCheck {
-    CheckAllocCount,
-    DoNotCheckAllocCount,
-}
+variant AllocCheck { On, Off }
 
-struct HeapAllocator<T = u8, AllocatorCheck CHECK = DoNotCheckAllocCount> has TypedAllocator<T> + Allocator + Default + Destruct {
-    usize active_allocs = 0;
+// stands in for the count when unchecked
+struct NoAllocCount {}
+
+struct HeapAllocator<T = u8, AllocCheck CHECK = AllocCheck..Off> has TypedAllocator<T> + Allocator + Default + Destruct {
+    compt bool CHECKED = CHECK is AllocCheck..On;
+
+    // live allocations; only counted when checked
+    typeof(0 as usize if compt CHECKED else NoAllocCount{}) active_allocs
+        = 0 as usize if compt CHECKED else NoAllocCount{};
 
     compt var default = struct_default::Self;
 
     fn new() -> Self => default()
+    fn checked() -> HeapAllocator<T, (AllocCheck..On)> => HeapAllocator..new::<T, (AllocCheck..On)>()
 
     mt mut destruct() {
-        if compt CHECK is DoNotCheckAllocCount {
+        &var _ = &self; // unused when unchecked
+        if compt CHECKED {
             if (self.active_allocs != 0) {
                 @panic(@type_to_str(decay Self) + ": destructed with live allocations, so it probably leaked");
             }
         }
     }
 
-    mt mut alloc() -> *mut T {
-        self.active_allocs++;
-        return std..alloc();
+    hid mt mut on_alloc() {
+        &var _ = &self; // unused when unchecked
+        if compt CHECKED {
+            self.active_allocs++;
+        }
     }
-    mt mut dealloc(*mut T ptr) {
-        if compt CHECK is DoNotCheckAllocCount {
+    hid mt mut on_dealloc() {
+        &var _ = &self; // unused when unchecked
+        if compt CHECKED {
             if (self.active_allocs == 0) {
                 @panic(@type_to_str(decay Self) + ": called dealloc more times than alloc, so this was probably a double-free");
             }
+            self.active_allocs--;
         }
-        self.active_allocs--;
+    }
 
+    mt mut alloc() -> *mut T {
+        self.on_alloc();
+        return std..alloc();
+    }
+    mt mut dealloc(*mut T ptr) {
+        self.on_dealloc();
         std..dealloc(ptr);
     }
     mt mut alloc_n(usize n) -> *mut T {
-        self.active_allocs++;
+        self.on_alloc();
         return std..alloc_n(n);
     }
     mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T {
@@ -78,20 +94,15 @@ struct HeapAllocator<T = u8, AllocatorCheck CHECK = DoNotCheckAllocCount> has Ty
         return std..realloc::<T>(ptr);
     }
     mt mut alloc_bytes() -> *mut u8 {
-        self.active_allocs++;
+        self.on_alloc();
         return std..alloc();
     }
     mt mut dealloc_bytes(*mut u8 ptr) {
-        if compt CHECK is DoNotCheckAllocCount {
-            if (self.active_allocs == 0) {
-                @panic(@type_to_str(decay Self) + ": called dealloc_bytes more times than alloc, so this was probably a double-free");
-            }
-        }
-        self.active_allocs--;
+        self.on_dealloc();
         std..dealloc(ptr);
     }
     mt mut alloc_n_bytes(usize n) -> *mut u8 {
-        self.active_allocs++;
+        self.on_alloc();
         return std..alloc_n(n);
     }
     mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
@@ -104,6 +115,8 @@ struct HeapAllocator<T = u8, AllocatorCheck CHECK = DoNotCheckAllocCount> has Ty
         return std..realloc::<u8>(ptr);
     }
 }
+
+deftype CheckedHeapAllocator = HeapAllocator<u8, (AllocCheck..On)>;
 
 fn alloc<T>() -> *mut T {
     *mut T ptr = malloc(@sizeof(T)) as *mut T;

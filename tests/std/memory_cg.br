@@ -32,6 +32,8 @@ fn squares<A has std..TypedAllocator<i64>>(&mut A a, usize n) -> *mut i64 {
 var _0 = @static_assert @has_contract(std..HeapAllocator<i64>, std..TypedAllocator<i64>);
 var _1 = @static_assert @has_contract(std..HeapAllocator<i64>, std..Allocator);
 var _2 = @static_assert @same_type(std..HeapAllocator, std..HeapAllocator<u8>); // bare is bytes
+var _3 = @static_assert @same_type(std..CheckedHeapAllocator, std..HeapAllocator<u8, (std..AllocCheck..On)>);
+var _4 = @static_assert @sizeof(std..HeapAllocator) < @sizeof(std..CheckedHeapAllocator); // unchecked doesn't count
 
 fn test_free_alloc_funcs() -> i32 {
     // one element
@@ -127,7 +129,7 @@ fn test_box() -> i32 {
 
 // leaks here panic when `heap` destructs
 fn test_heap_allocator() -> i32 {
-    mut var heap = std..HeapAllocator..new::<i64>();
+    mut var heap = std..HeapAllocator..checked::<i64>();
 
     // typed allocations are counted until freed
     *mut i64 one = heap.alloc();
