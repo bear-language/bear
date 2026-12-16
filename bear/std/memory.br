@@ -12,21 +12,22 @@ import "std/cstd.br";
 
 mod std {
 
-contract Allocator<T> {
+contract TypedAllocator<T> {
     mt mut alloc() -> *mut T;
     mt mut dealloc(*mut T ptr);
     mt mut alloc_n(usize n) -> *mut T;
-    mt mut realloc_n(*mut T ptr, usize n) -> *mut T;
+    // keeps the first min(old_n, n) elements
+    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T;
     mt mut realloc(*mut T ptr) -> *mut T;
 }
 
-contract ByteAllocator {
-    // TODO; replace this with `requires Self has Allocator<u8>` when possible
-    mt mut alloc() -> *mut u8;
-    mt mut dealloc(*mut u8 ptr);
-    mt mut alloc_n(usize n) -> *mut u8;
-    mt mut realloc_n(*mut u8 ptr, usize n) -> *mut u8;
-    mt mut realloc(*mut u8 ptr) -> *mut u8;
+contract Allocator {
+    mt mut alloc_bytes() -> *mut u8;
+    mt mut dealloc_bytes(*mut u8 ptr);
+    mt mut alloc_n_bytes(usize n) -> *mut u8;
+    // keeps the first min(old_n, n) bytes
+    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8;
+    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8;
 }
 
 fn alloc<T>() -> *mut T {
@@ -81,7 +82,7 @@ fn alloc_slice<T>(usize n) -> [&]mut T => alloc_n::<T>(n)[0...n]
 
 fn dealloc_slice<T>([&]mut T sl) {
     if sl.len != 0 {
-        dealloc(^sl[0]);
+        dealloc(^mut sl[0]);
     }
 }
 
@@ -174,7 +175,7 @@ struct Rc<T> has Destruct {
         if self.inner->strong != 1 || self.inner->weak != 1 {
             return null;
         }
-        return ^self.inner->value;
+        return ^mut self.inner->value;
     }
 
     /// gets how many `Rc`s share this value

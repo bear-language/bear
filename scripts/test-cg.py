@@ -138,6 +138,8 @@ TESTS = [
     (["cg/54.br"], 0, "Hello, World!\n"),
     (["cg/55.br"], 0, "in_compt == false\n"),
     (["cg/55.br", "-g"], 0),
+    (["cg/56.br"], 42),
+    (["cg/56.br", "-g"], 42),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],

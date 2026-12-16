@@ -354,11 +354,20 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
 
         const Exec& exec = context.exec(maybe_eid.as_id());
 
+        // recommend ^mut over ^
+        if (exec.holds<ExecAddrOf>() && !exec.as<ExecAddrOf>().mut && !exec.span.is_generated()
+            && into_ty.holds<TypePtr>() && context.type(into_ty.as<TypePtr>().inner).mut) {
+            std::string replacement_str{"^mut "};
+            replacement_str += context.exec(exec.as<ExecAddrOf>().addressed).span.as_sv(context);
+            context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
+                exec.span, diag_code::replace_with, diag_type::help,
+                DiagnosticSymbolAfterMessage{.sid = context.symbol_id(replacement_str)}));
+        }
         // recommend an address of
-        if (into_ty.holds<TypePtr>() && into_ty.try_inner().has_value()
-            && context.is_lvalue(maybe_eid.as_id())
-            && context.assignable_and_inferable_from_type_to(maybe_tid.as_id(),
-                                                             into_ty.try_inner().as_id())) {
+        else if (into_ty.holds<TypePtr>() && into_ty.try_inner().has_value()
+                 && context.is_lvalue(maybe_eid.as_id())
+                 && context.assignable_and_inferable_from_type_to(maybe_tid.as_id(),
+                                                                  into_ty.try_inner().as_id())) {
 
             context.prev_diagnostic()->value = DiagnosticInfoValue{
                 DiagnosticSubCode{.sub_code = diag_code::did_you_mean_to_take_the_address}};
@@ -373,7 +382,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
                 }));
         }
         // recommend a cast
-        else if (from_ty.castable_to(into_ty) && !exec.compt) {
+        else if (context.type_castable_to(maybe_tid.as_id(), into_tid) && !exec.compt) {
             context.prev_diagnostic()->value = DiagnosticInfoValue{
                 DiagnosticSubCode{.sub_code = diag_code::did_you_mean_to_cast}};
             if (!exec.span.is_generated()) {
@@ -2354,6 +2363,23 @@ OptId<ExecId> RuntimeSolver::handle_addr_of(FileId fid, LexicalCtx lctx, const a
         return {};
     }
 
+    // same inner mut rule as &mut
+    const Type& inner_ty = context.type(maybe_inner_tid.as_id());
+    if (mut_addr_of && !(inner_ty.holds<TypeRef>() ? context.ref_is_mut(inner_ty) : inner_ty.mut)) {
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic_with_message_value(
+            context.exec(maybe_inner_eid.as_id()).span,
+            diag_code::cannot_take_a_mutable_address_of_immutable_value_of_type, diag_type::error,
+            DiagnosticTypeAfterMessage{.tid = maybe_inner_tid.as_id()}));
+        if (const auto maybe_did = context.try_def_for_exec(maybe_inner_eid.as_id())) {
+            const Def& def = context.def(maybe_did.as_id());
+            dl.link(context.emplace_diagnostic_with_message_value(
+                def.span, diag_code::declared_here, diag_type::note,
+                DiagnosticSymbolBeforeMessage{.sid = def.name}));
+        }
+        return {};
+    }
+
     return context.emplace_exec(
         ExecAddrOf{.addressed = context.mark_as_mutated(maybe_inner_eid.as_id()),
                    .mut = mut_addr_of},
@@ -3818,6 +3844,40 @@ OptId<ExecId> RuntimeSolver::solve_binary_exec(ExecId lhs_eid, binary_op op, Exe
             span, diag_code::incompatible_types_for_binary_operator_colon, diag_type::error,
             DiagnosticTypeAndTypeForBinaryOp{.lhs_tid = lhs_tid, .rhs_tid = rhs_tid, .op = op});
     };
+
+    // element distance, as isize
+    if (op == binary_op::minus && lhs_ty.holds<TypePtr>() && rhs_ty.holds<TypePtr>()) {
+        const TypeId pointee_tid = lhs_ty.as<TypePtr>().inner;
+        if (is_builtin(context.type(pointee_tid), builtin_type::voidd)
+            || !context.equivalent_type(context.with_mut(pointee_tid, false),
+                                        context.with_mut(rhs_ty.as<TypePtr>().inner, false))) {
+            diag_op_not_viable();
+            return {};
+        }
+        const LayoutSize width = context.layout_for_type(pointee_tid).width;
+        if (width == 0) {
+            diag_op_not_viable();
+            return {};
+        }
+        const TypeId isize_tid = context.isize_type();
+        const ExecId byte_diff = context.emplace_exec(
+            ExecBinary{.lhs = context.emplace_exec(
+                           ExecCast{.exec = lhs_eid, .target_tid = isize_tid}, span),
+                       .rhs = context.emplace_exec(
+                           ExecCast{.exec = rhs_eid, .target_tid = isize_tid}, span),
+                       .op = binary_op::minus},
+            span);
+        if (width == 1) {
+            return byte_diff;
+        }
+        const ExecId width_eid = context.emplace_compt_exec(
+            ExecConst{context.pointer_size_bytes() == 8
+                          ? ConstantValue{static_cast<int64_t>(width)}
+                          : ConstantValue{static_cast<int32_t>(width)}},
+            span);
+        return context.emplace_exec(
+            ExecBinary{.lhs = byte_diff, .rhs = width_eid, .op = binary_op::divide}, span);
+    }
 
     if ((op == binary_op::plus || op == binary_op::minus) && lhs_ty.holds<TypePtr>()) {
         const Type& pointee = context.type(lhs_ty.as<TypePtr>().inner);

@@ -1,0 +1,17 @@
+// tests/hir/c19.br
+
+struct P { i64 x; }
+fn main() {
+    mut P m = P{.x = 0};
+    P c = P{.x = 0};
+    *mut P pm = ^mut m;
+    *P pc = ^m;
+    isize _d = pm - pc;     // mut on the pointee doesn't matter
+    usize _a = pm as usize;
+    i64 _i = pc as i64;
+    *mut P _0 = ^m;         // oops, ^ never adds mut to the pointee
+    var _1 = ^mut c;        // oops, c isn't mut
+    var _2 = pm - ^mut m.x; // oops, different pointees
+    var _3 = pm as u32;     // oops, narrower than a pointer
+    var _4 = pm + pc;       // oops
+}

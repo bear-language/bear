@@ -64,7 +64,7 @@ fn main() -> i32 {
     GLOBAL[3] = 1;
     if sum(GLOBAL) != 61 || counter() != 2 || counter() != 3 || BYTES[2] != 3 { errs += 32; }
 
-    *i32 mut p = ^a[0];
+    *i32 mut p = ^mut a[0];
     if p[2] != 4 { errs += 64; }
 
     var picked = pick(false, [1, 2], [3, 4]);

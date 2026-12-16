@@ -3140,6 +3140,11 @@ bool Context::type_castable_to(TypeId from, TypeId to) const {
         || (is_char_slice_type(from, true) && is_str_type(to))) {
         return true;
     }
+    // pointers cast to the ints as wide as them
+    if (type(from).holds<TypePtr>() && type(to).holds<TypeBuiltin>()) {
+        const builtin_type bt = type(to).as<TypeBuiltin>().type;
+        return bt == builtin_usize_type() || bt == builtin_isize_type();
+    }
     return type(from).castable_to(type(to));
 }
 
@@ -5680,7 +5685,9 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             if (maybe_inner.empty()) {
                 return {};
             }
-            return emplace_type(TypePtr{.inner = maybe_inner.as_id()}, Span::generated(), d.mut);
+            // like & and &mut, only ^mut makes the pointee mut
+            return emplace_type(TypePtr{.inner = with_mut(maybe_inner.as_id(), d.mut)},
+                                Span::generated(), false);
         },
         [this](const ExecDeref& d) -> OptId<TypeId> {
             const auto maybe_tid = infer_type_from_exec(d.dereferenced);
@@ -5894,6 +5901,13 @@ builtin_type Context::builtin_usize_type() const {
 }
 
 TypeId Context::usize_type() const { return type_for_builtin(builtin_usize_type()); }
+
+builtin_type Context::builtin_isize_type() const {
+    assert(pointer_size_bytes() == 8 || pointer_size_bytes() == 4);
+    return pointer_size_bytes() == 8 ? builtin_type::i64 : builtin_type::i32;
+}
+
+TypeId Context::isize_type() const { return type_for_builtin(builtin_isize_type()); }
 
 TypeId Context::type_for_builtin(builtin_type type) const {
     const auto idx = static_cast<size_t>(type);

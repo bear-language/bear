@@ -46,8 +46,8 @@ struct MultiArrList<T> has Default + Destruct {
         return total;
     }
 
-    hid fn col<u32 F>(*mut u8 bytes, usize cap) -> typeof(^(null as *mut T)->(F))
-        => (bytes + offset::<F>(cap)) as typeof(^(null as *mut T)->(F))
+    hid fn col<u32 F>(*mut u8 bytes, usize cap) -> typeof(^mut (null as *mut T)->(F))
+        => (bytes + offset::<F>(cap)) as typeof(^mut (null as *mut T)->(F))
 
     hid mt check_idx(usize idx) {
         if idx >= self.len {

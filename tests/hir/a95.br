@@ -26,11 +26,11 @@ fn oops() {
     &***i32 _g = f; // oops
     *i32 _h = a; // oops
 
-    *i32 mut _i = ^mut a; // fine due to value semantics
+    *i32 mut _i = ^mut a; // oops, `a` isn't mut
 
     mut i32 aa;
     
-    *i32 mut _j = ^aa;
+    *i32 mut _j = ^mut aa;
     var mut _k = ^aa;
 
     *i32 _l = 5; // oops, but not an lvalue so addr of is not recommended

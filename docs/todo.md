@@ -6,7 +6,7 @@
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
-- [ ] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
+- [x] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
 
 - [ ] contract improvements
     - [ ] `try_satisfy_contract` needs to take a bool flag to diag or not, `has` diags but `@has_contract` doesn't.

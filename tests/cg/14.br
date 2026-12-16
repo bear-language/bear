@@ -33,10 +33,10 @@ fn main() -> i32 {
     bump(&mut n);
     if n != 12 || read(&n) != 12 { errs += 8; }
 
-    set_through(^n, 40);
+    set_through(^mut n, 40);
     if n != 40 { errs += 16; }
 
-    *i32 mut p = ^n;
+    *i32 mut p = ^mut n;
     p.* += 2;
     if p.* != 42 || n != 42 { errs += 32; }
 

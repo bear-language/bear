@@ -1,0 +1,20 @@
+// tests/cg/56.br
+
+// pointer subtraction, pointer to int casts, and ^mut
+
+struct P { i64 x; i32 y; }
+
+fn main() -> i32 {
+    mut [8]P mut a;
+    *mut P p = ^mut a[1];
+    *P q = ^a[6];
+    p->x = 10;
+    *mut u8 b = p as *mut u8;
+    if q - p != 5 || p - q != -5 || (b + 3) - b != 3 {
+        return 1;
+    }
+    if (p + 1) as usize - p as usize != @sizeof(P) || p as isize != p as usize as isize {
+        return 2;
+    }
+    return a[1].x as i32 + 32;
+}

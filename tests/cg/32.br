@@ -20,7 +20,7 @@ fn main() -> i32 {
         return 1;
     }
     optind = 5;
-    var p = ^optind;
+    var p = ^mut optind;
     p.* += 2;
     return optind;
 }

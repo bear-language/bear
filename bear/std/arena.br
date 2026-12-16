@@ -12,7 +12,7 @@ import "memory.br";
 
 mod std {
 
-struct Arena<T> has Allocator<T> {
+struct Arena<T> has TypedAllocator<T> + Allocator + Destruct {
     *mut ArenaChunk head;
     usize chunk_size;
 
@@ -25,9 +25,15 @@ struct Arena<T> has Allocator<T> {
     } 
 
     compt usize SCALE_FACTOR = 2;
-    
+    compt usize MAX_USIZE = (0 as usize) - 1;
+    // like malloc, so byte allocations can hold anything
+    compt usize BYTE_ALIGN = 16;
+
     // ctor for an arena chunk, private helper
     hid fn arena_chunk_new(usize chunk_cap_bytes) -> *mut ArenaChunk {
+        if (chunk_cap_bytes > MAX_USIZE - @sizeof(ArenaChunk)) {
+            @panic("std..Arena: allocation size overflows usize");
+        }
         // meta data head + data
         *mut ArenaChunk chunk = std..alloc_n::<u8>(@sizeof(ArenaChunk) + chunk_cap_bytes) as *mut ArenaChunk;
         chunk->used = 0; // set filled size to zero
@@ -39,7 +45,7 @@ struct Arena<T> has Allocator<T> {
     }
 
     // destroys a chain of chunks, private helper
-    fn arena_destroy_chunk_chain(*mut ArenaChunk first_chunk) {
+    hid fn arena_destroy_chunk_chain(*mut ArenaChunk first_chunk) {
         mut *mut ArenaChunk curr = first_chunk;
         mut *mut ArenaChunk next = null;
         while (curr != null) {
@@ -49,25 +55,45 @@ struct Arena<T> has Allocator<T> {
         }
     }
 
+    // bytes needed to bring an address up to align
+    hid fn pad_for(*mut u8 at, usize align) -> usize {
+        usize addr = at as usize;
+        return ((addr + (align - 1)) & ~(align - 1)) - addr;
+    }
+
+    hid fn bytes_for_n(usize n) -> usize {
+        if (@sizeof(T) != 0 && n > MAX_USIZE / @sizeof(T)) {
+            @panic("std..Arena: allocation size overflows usize");
+        }
+        return @sizeof(T) * n;
+    }
+
     fn new(usize chunk_cap_bytes) -> Self => Self{.chunk_size = chunk_cap_bytes, .head = arena_chunk_new(chunk_cap_bytes)} 
 
     mt mut destruct() { arena_destroy_chunk_chain(self.head); }
 
+    // align must be a power of two
+    hid mt mut bump(usize size, usize align) -> *mut u8 {
+        if (align == 0 || (align & (align - 1)) != 0) {
+            @panic("std..Arena: alignment must be a power of two");
+        }
+        mut *mut ArenaChunk curr = self.head;
+        mut usize pad = pad_for(curr->data + curr->used, align);
+        usize left = curr->cap - curr->used;
 
-    hid mt mut alloc_bytes(usize req_size_bytes) -> *mut u8 {
-        *mut ArenaChunk curr = self.head;
-
-        compt usize ARENA_ALLOC_ALIGN = (8 - 1);
-
-        mut usize aligned = (curr->used + ARENA_ALLOC_ALIGN) & ~ARENA_ALLOC_ALIGN;
-
-        // detect overflow or alignment past capacity
-        bool invalid_chunk_state = aligned < curr->used || aligned > curr->cap;
-
-        if (invalid_chunk_state || req_size_bytes > curr->cap - aligned) {
+        if (size > left || pad > left - size) {
+            if (size > MAX_USIZE - align) {
+                @panic("std..Arena: allocation size overflows usize");
+            }
+            // room for the worst-case padding too
+            usize needed = size + align - 1;
             mut usize alloc_size = self.chunk_size;
-            if (req_size_bytes > alloc_size) {
-                alloc_size = req_size_bytes;
+            if (needed > alloc_size) {
+                alloc_size = needed;
+            }
+
+            if (alloc_size > MAX_USIZE / SCALE_FACTOR) {
+                @panic("std..Arena: allocation size overflows usize");
             }
 
             // scale x2 every alloc ~~~
@@ -78,30 +104,35 @@ struct Arena<T> has Allocator<T> {
             *mut ArenaChunk new_chunk = arena_chunk_new(alloc_size);
             new_chunk->next = curr;
             self.head = curr = new_chunk;
-
-            // freshly created chunk, used = 0 -> align again
-            aligned = (curr->used + 7) as u64 & ~7 as u64;
+            pad = pad_for(curr->data, align);
         }
 
-        // allocation always begins at the aligned offset
-        *mut u8 allocation = curr->data + aligned;
-
-        // bump the used
-        usize new_used = aligned + req_size_bytes;
-        if (new_used < aligned || new_used > curr->cap) {
-            // failure/invalidate state
-            return null;
-        }
-        curr->used = new_used;
-
+        *mut u8 allocation = curr->data + curr->used + pad;
+        curr->used += pad + size;
         return allocation;
     }
 
-    mt mut alloc() -> *mut T => self.alloc_bytes(@sizeof(T))
+    // the latest allocation resizes in place, others move
+    hid mt mut rebump(*mut u8 ptr, usize old_size, usize new_size, usize align) -> *mut u8 {
+        *mut ArenaChunk curr = self.head;
+        if (ptr != null && ptr + old_size == curr->data + curr->used
+            && new_size <= curr->cap - (curr->used - old_size)) {
+            curr->used = curr->used - old_size + new_size;
+            return ptr;
+        }
+        *mut u8 moved = self.bump(new_size, align);
+        if (ptr != null) {
+            var _ = memcpy(moved as *mut void, ptr as *void, old_size if old_size < new_size else new_size);
+        }
+        return moved;
+    }
 
+    mt mut alloc() -> *mut T => self.bump(@sizeof(T), @alignof(T)) as *mut T
+
+    // same size, so it stays put
     mt mut realloc(*mut T ptr) -> *mut T {
-        var _ = ptr;
-        return self.alloc(); 
+        &var _ = &self;
+        return ptr;
     }
 
     mt mut dealloc(*mut T ptr) {
@@ -109,18 +140,34 @@ struct Arena<T> has Allocator<T> {
         var _ = ptr;
     }
 
-    mt mut alloc_n(usize n) -> *mut T => self.alloc_bytes(@sizeof(T) * n) 
+    mt mut alloc_n(usize n) -> *mut T => self.bump(bytes_for_n(n), @alignof(T)) as *mut T
 
-    mt mut realloc_n(*mut T ptr, usize n) -> *mut T {
-        var _ = ptr;
-        return self.alloc_n(n);
-    }
+    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T
+        => self.rebump(ptr as *mut u8, bytes_for_n(old_n), bytes_for_n(n), @alignof(T)) as *mut T
 
     mt mut alloc_slice(usize n) -> [&]mut T => self.alloc_n(n)[0...n]
 
-    fn dealloc_slice([&]mut T sl) {
+    mt mut dealloc_slice([&]mut T sl) {
+        &var _ = &self;
         var _ = sl;
     }
+
+    mt mut alloc_bytes() -> *mut u8 => self.bump(1, BYTE_ALIGN)
+
+    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8 {
+        &var _ = &self;
+        return ptr;
+    }
+
+    mt mut dealloc_bytes(*mut u8 ptr) {
+        &var _ = &self;
+        var _ = ptr;
+    }
+
+    mt mut alloc_n_bytes(usize n) -> *mut u8 => self.bump(n, BYTE_ALIGN)
+
+    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8
+        => self.rebump(ptr, old_n, n, BYTE_ALIGN)
 
 }
 

@@ -123,6 +123,8 @@ class Context {
     [[nodiscard]] builtin_type builtin_usize_type() const;
 
     [[nodiscard]] TypeId usize_type() const;
+    [[nodiscard]] builtin_type builtin_isize_type() const;
+    [[nodiscard]] TypeId isize_type() const;
 
     [[nodiscard]] TypeId type_for_builtin(builtin_type type) const;
 

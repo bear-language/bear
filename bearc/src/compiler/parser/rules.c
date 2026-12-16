@@ -11,12 +11,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define MAX_ASSOCIATIVITY 18
+#define MAX_ASSOCIATIVITY 19
 
 static bool right_assoc_map[MAX_ASSOCIATIVITY + 1] = {
     [3] = true,
     [16] = true,
     [18] = true,
+    [19] = true,
 };
 bool is_right_assoc_from_prec(uint8_t precedence) { return right_assoc_map[precedence]; }
 

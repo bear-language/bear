@@ -673,6 +673,9 @@ llvm::Value* lower_cast(CodeGen& cg, ExecId eid, const ExecCast& cast) {
 
     const auto from = exec_builtin(cg, cast.exec);
     const auto to = builtin_of(cg, cast.target_tid);
+    if (!from.has_value() && to.has_value() && value->getType()->isPointerTy()) {
+        return b.CreatePtrToInt(value, lower_builtin_type(cg, to.value()));
+    }
     if (!from.has_value() || !to.has_value()) {
         if (lower_type(cg, cast.target_tid) == value->getType()) {
             return value;
@@ -1329,8 +1332,8 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
     llvm::CallInst* result = b.CreateCall(fn_ty, callee, args);
     if (sret_ty) {
         // indirect calls see no callee attrs, and some ABIs pass sret elsewhere (aarch64: x8)
-        result->addParamAttr(
-            0, llvm::Attribute::getWithStructRetType(cg.get_llvm_context(), sret_ty));
+        result->addParamAttr(0,
+                             llvm::Attribute::getWithStructRetType(cg.get_llvm_context(), sret_ty));
         return args.front();
     }
     return fn_ty->getReturnType()->isVoidTy() ? nullptr : result;

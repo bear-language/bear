@@ -56,7 +56,7 @@ fn main() -> i32 {
     if inner..hits != 7 { errs += 8; }
     if OP(21) != 42 { errs += 16; }
     if GREETING.len != 3 { errs += 32; }
-    *i32 mut p = ^total;
+    *i32 mut p = ^mut total;
     p.* = 99;
     if total != 99 { errs += 64; }
     var _ = bump();
