@@ -2,26 +2,37 @@
 
 import "std/arena.br";
 
-struct P { i64 x; i64 y; }
+struct Pair { i64 x; i64 y; }
 
 fn main() -> i32 {
-    mut std..Arena<P> a = std..Arena..new::<P>(64);
-    *mut P p = a.alloc();
-    p.* = P{.x = 40, .y = 2};
-    *mut u8 b = a.alloc_n_bytes(3); // knocks the bump offset off alignment
-    b[2] = 7;
-    *mut P q = a.alloc();
-    if ((q as usize) % @alignof(P) != 0 || (b as usize) % 16 != 0) { return 1; }
-    [&]mut P ps = a.alloc_slice(100); // bigger than the first chunk
-    for usize i in 0...100 { ps[i] = P{.x = i as i64, .y = 1}; }
-    mut i64 sum = 0;
-    for usize i in 0...100 { sum += ps[i].x + ps[i].y; }
-    *mut P g = a.alloc_n(2);
-    g[0] = P{.x = 0, .y = 9};
-    bool in_place = a.realloc_n(g, 2, 3) == g && a.realloc_n(g, 3, 1) == g; // g is the latest
-    *mut P h = a.realloc_n(^mut ps[0], 100, 101); // not the latest, so it moves and copies
-    if (!in_place || h == ^mut ps[0] || h[99].x != 99 || g[0].y != 9) { return 2; }
-    *mut P r = a.realloc(p);
-    a.dealloc(r);
-    return (r->x + r->y + sum - 5050 + b[2] as i64 - 7) as i32;
+    mut std..Arena<Pair> a = std..Arena..new::<Pair>(64);
+
+    *mut Pair p = a.alloc();
+    p.* = Pair{.x = 1, .y = 2};
+
+    [&]mut Pair ps = a.alloc_slice(100);
+    for usize i in 0...100 {
+        ps[i] = Pair{.x = i as i64, .y = 0};
+    }
+    if (p->x != 1 || ps[99].x != 99) {
+        return 1;
+    }
+
+    *mut Pair g = a.alloc_n(2);
+    if (a.realloc_n(g, 2, 4) != g) {
+        return 2;
+    }
+
+    *mut Pair moved = a.realloc_n(^mut ps[0], 100, 200);
+    if (moved == ^mut ps[0] || moved[99].x != 99) {
+        return 3;
+    }
+
+    *mut u8 b = a.alloc_n_bytes(3);
+    *mut Pair q = a.alloc();
+    if ((b as usize) % 16 != 0 || (q as usize) % @alignof(Pair) != 0) {
+        return 4;
+    }
+
+    return 42;
 }

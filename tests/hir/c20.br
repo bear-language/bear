@@ -1,0 +1,25 @@
+// tests/hir/c20.br
+
+contract Tag {}
+struct I has Tag {}
+
+struct Buf<T, u32 N = 4, U has Tag = I> { [N]T data; U u; }
+struct D<T = i32> { T t; }
+variant V<T, U has Tag = i32> { A(T a), B(U b) }
+variant W<T has Tag = u8> { C(T c) }
+fn pick<T, U = u8>(T x) -> U => x as U
+
+var _0 = @static_assert @same_type(Buf<u8>, Buf<u8, 4, I>);
+var _1 = @static_assert @sizeof(Buf<u8, 8>) == 8 + @sizeof(I);
+var _2 = @static_assert @same_type(D, D<i32>);                     // bare uses all defaults
+var _3 = @static_assert @same_type(typeof(D{.t = 1 as u8}), D<u8>); // deduction wins
+var _4 = @static_assert @same_type(typeof(pick(1)), u8);
+var _5 = @static_assert @same_type(typeof(pick::<i32, i8>(1)), i8);
+
+struct A<T = i32, U> { T t; U u; } // oops, defaults must be last
+struct B<T, U = T> { T t; U u; }   // oops, defaults can't see earlier params
+deftype _6 = Buf<u8, 1, i32>;      // oops, i32 lacks Tag
+deftype _7 = Buf;                  // oops, T has no default
+deftype _8 = V<u8>;                // oops, the defaulted i32 lacks Tag
+deftype _9 = W;                    // oops, the defaulted u8 lacks Tag
+deftype _10 = V<u8, i32, i32>;     // oops, too many args
