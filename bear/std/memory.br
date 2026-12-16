@@ -32,15 +32,12 @@ contract Allocator {
 
 variant AllocCheck { On, Off }
 
-// stands in for the count when unchecked
-struct NoAllocCount {}
-
 struct HeapAllocator<T = u8, AllocCheck CHECK = AllocCheck..Off> has TypedAllocator<T> + Allocator + Default + Destruct {
     compt bool CHECKED = CHECK is AllocCheck..On;
 
     // live allocations; only counted when checked
-    typeof(0 as usize if compt CHECKED else NoAllocCount{}) active_allocs
-        = 0 as usize if compt CHECKED else NoAllocCount{};
+    typeof(0 as usize if compt CHECKED else (,)) active_allocs
+        = 0 as usize if compt CHECKED else (,);
 
     compt var default = struct_default::Self;
 
