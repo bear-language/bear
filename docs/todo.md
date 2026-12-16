@@ -116,8 +116,6 @@ struct Closure<T, R, var F> {
     - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
     - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
-- [ ] add `@in_compt` builtin which is true during compt-eval, else false
-
 - [ ] `@str(ptr, len)`, ctor for `str`
 
 - [ ] generics

@@ -795,6 +795,10 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_title("pack element");
         print_closing_green_brace();
         break;
+    case AST_EXPR_IN_COMPT:
+        print_title("@in_compt");
+        print_closing_green_brace();
+        break;
     }
     puts(",");
     printer_deindent();

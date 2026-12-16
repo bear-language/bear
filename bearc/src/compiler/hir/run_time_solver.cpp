@@ -216,6 +216,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_TYPE_TO_STR:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr, into_tid);
         // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    case AST_EXPR_IN_COMPT:
+        maybe_eid = context.emplace_compt_exec(ExecComptConstant{false}, Span{context, fid, expr});
+        break;
     case AST_EXPR_LITERAL:
         maybe_eid = handle_literal(fid, expr, into_tid); // tries conversion if possible internally
         break;
@@ -1523,6 +1526,13 @@ std::optional<bool> RuntimeSolver::solve_compt_condition(FileId fid, LexicalCtx 
     return try_compt_bool(maybe_cond_eid.as_id());
 }
 
+static const ast_expr_t* get_canon_expr(const ast_expr_t* expr) {
+    while (expr->type == AST_EXPR_GROUPING) {
+        expr = expr->expr.grouping.expr;
+    }
+    return expr;
+}
+
 OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                        const ast_stmt_t* stmt) {
     assert(stmt->type == AST_STMT_IF);
@@ -1605,26 +1615,29 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
                 const bool cond_is_true = maybe_compt_bool_cond.value();
                 const bool cond_already_warned
                     = after_solving_cond_diag_cnt > before_solving_cond_diag_cnt;
-                if (!cond_already_warned) {
-                    context.emplace_diagnostic_with_message_value(
-                        context.exec(maybe_cond_eid.as_id()).span,
-                        diag_code::if_condition_always_evaluates_to, diag_type::warning,
-                        DiagnosticSymbolAfterMessage{.sid = cond_is_true
-                                                                ? context.symbol_id<"true">()
-                                                                : context.symbol_id<"false">()});
-                }
-                context.force_link_diagnostic(context.emplace_diagnostic(
-                    Span{context, fid, if_stmt.body_stmt},
-                    cond_is_true ? diag_code::if_body_will_always_execute
-                                 : diag_code::if_body_will_never_execute,
-                    cond_already_warned ? diag_type::note : diag_type::warning));
-                if (!cond_already_warned) {
+                if (get_canon_expr(cond_expr)->type != AST_EXPR_IN_COMPT) {
+                    if (!cond_already_warned) {
+                        context.emplace_diagnostic_with_message_value(
+                            context.exec(maybe_cond_eid.as_id()).span,
+                            diag_code::if_condition_always_evaluates_to, diag_type::warning,
+                            DiagnosticSymbolAfterMessage{
+                                .sid = cond_is_true ? context.symbol_id<"true">()
+                                                    : context.symbol_id<"false">()});
+                    }
                     context.force_link_diagnostic(context.emplace_diagnostic(
-                        Span{context, fid, stmt->first},
-                        diag_code::for_conditional_compilation_use_if_compt, diag_type::help));
-                    context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
-                        Span{context, fid, stmt->first}, diag_code::replace_with, diag_type::help,
-                        DiagnosticSymbolAfterMessage{.sid = context.symbol_id<"if compt">()}));
+                        Span{context, fid, if_stmt.body_stmt},
+                        cond_is_true ? diag_code::if_body_will_always_execute
+                                     : diag_code::if_body_will_never_execute,
+                        cond_already_warned ? diag_type::note : diag_type::warning));
+                    if (!cond_already_warned) {
+                        context.force_link_diagnostic(context.emplace_diagnostic(
+                            Span{context, fid, stmt->first},
+                            diag_code::for_conditional_compilation_use_if_compt, diag_type::help));
+                        context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
+                            Span{context, fid, stmt->first}, diag_code::replace_with,
+                            diag_type::help,
+                            DiagnosticSymbolAfterMessage{.sid = context.symbol_id<"if compt">()}));
+                    }
                 }
             }
         }
@@ -1694,6 +1707,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     case AST_EXPR_TYPE_TO_STR:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr);
         // ^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
+    case AST_EXPR_IN_COMPT:
+        return context.emplace_compt_exec(ExecComptConstant{false}, Span{context, fid, expr});
     case AST_EXPR_LITERAL:
         return handle_literal(fid, expr);
     case AST_EXPR_ID:
@@ -2106,24 +2121,27 @@ OptId<ExecId> RuntimeSolver::handle_ternary_if(FileId fid, LexicalCtx lctx, cons
             const bool cond_is_true = maybe_compt_bool_cond.value();
             const bool cond_already_warned
                 = after_solving_cond_diag_cnt > before_solving_cond_diag_cnt;
-            const auto d0 = context.emplace_diagnostic(
-                context.exec(maybe_cond_eid.as_id()).span,
-                diag_code::if_condition_always_evaluates_to,
-                cond_already_warned ? diag_type::note : diag_type::warning,
-                DiagnosticMessageValue{DiagnosticSymbolAfterMessage{
-                    .sid
-                    = cond_is_true ? context.symbol_id<"true">() : context.symbol_id<"false">()}},
-                cond_already_warned ? DiagnosticInfoValue{DiagnosticInfoNoPreview{}}
-                                    : DiagnosticNoOtherInfo{});
-            if (cond_already_warned) {
-                context.force_link_diagnostic(d0);
-            } else {
-                context.force_link_diagnostic(context.emplace_diagnostic(
-                    Span{context, fid, tif.if_tok},
-                    diag_code::for_conditional_compilation_use_if_compt, diag_type::help));
-                context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
-                    Span{context, fid, tif.if_tok}, diag_code::replace_with, diag_type::help,
-                    DiagnosticSymbolAfterMessage{.sid = context.symbol_id<"if compt">()}));
+
+            if (get_canon_expr(tif.condition)->type != AST_EXPR_IN_COMPT) {
+                const auto d0 = context.emplace_diagnostic(
+                    context.exec(maybe_cond_eid.as_id()).span,
+                    diag_code::if_condition_always_evaluates_to,
+                    cond_already_warned ? diag_type::note : diag_type::warning,
+                    DiagnosticMessageValue{DiagnosticSymbolAfterMessage{
+                        .sid = cond_is_true ? context.symbol_id<"true">()
+                                            : context.symbol_id<"false">()}},
+                    cond_already_warned ? DiagnosticInfoValue{DiagnosticInfoNoPreview{}}
+                                        : DiagnosticNoOtherInfo{});
+                if (cond_already_warned) {
+                    context.force_link_diagnostic(d0);
+                } else {
+                    context.force_link_diagnostic(context.emplace_diagnostic(
+                        Span{context, fid, tif.if_tok},
+                        diag_code::for_conditional_compilation_use_if_compt, diag_type::help));
+                    context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
+                        Span{context, fid, tif.if_tok}, diag_code::replace_with, diag_type::help,
+                        DiagnosticSymbolAfterMessage{.sid = context.symbol_id<"if compt">()}));
+                }
             }
         }
     }

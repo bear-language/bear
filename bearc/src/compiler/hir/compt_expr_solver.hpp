@@ -314,7 +314,7 @@ class ComptExprSolver {
 
     [[nodiscard]] OptId<ExecId> solve_type_id(FileId fid, ScopeId scope, const ast_expr_t* expr);
 
-    [[nodiscard]] OptId<ExecId> solve_todo(FileId fid, ScopeId scope, const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> solve_todo_or_panic(FileId fid, ScopeId scope, const ast_expr_t* expr);
 };
 
 } // namespace hir

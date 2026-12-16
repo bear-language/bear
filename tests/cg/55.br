@@ -1,0 +1,14 @@
+// tests/cg/55.br
+
+import "std/print.br";
+
+fn main() -> i32 => (@in_compt || foo()) as i32
+
+fn foo() -> bool {
+    if @in_compt {
+        std..println("in_compt == true");
+        return true;
+    }
+    std..println("in_compt == false");
+    return false;
+}

@@ -1,0 +1,9 @@
+// tests/hir/c15.br
+
+fn main() {
+    var _ = foo();
+    var _ = @static_assert foo();
+    var _ = @static_assert !foo(); // oops
+}
+
+fn foo() -> bool => @in_compt

@@ -10,6 +10,7 @@
 #include "compiler/ast/expr.h"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/diagnostic.hpp"
+#include "compiler/hir/exec.hpp"
 #include "compiler/hir/expr_solver_common.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "compiler/hir/matching.hpp"
@@ -308,8 +309,9 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
         return solve_type_id(fid, scope, expr);
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
-        return solve_todo(fid, scope, expr);
-        break;
+        return solve_todo_or_panic(fid, scope, expr);
+    case AST_EXPR_IN_COMPT:
+        return context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
@@ -627,16 +629,19 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
         break;
     }
     case AST_EXPR_ALIGNOF:
-        return solve_alignof(fid, scope, expr);
+        return guard_type_mismatch(solve_alignof(fid, scope, expr));
     case AST_EXPR_SIZEOF:
-        return solve_sizeof(fid, scope, expr);
+        return guard_type_mismatch(solve_sizeof(fid, scope, expr));
     case AST_EXPR_CLOSURE:
-        return solve_closure(fid, scope, expr);
+        return guard_type_mismatch(solve_closure(fid, scope, expr));
     case AST_EXPR_TYPE_ID:
-        return solve_type_id(fid, scope, expr);
+        return guard_type_mismatch(solve_type_id(fid, scope, expr));
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
-        return solve_todo(fid, scope, expr);
+        return solve_todo_or_panic(fid, scope, expr);
+    case AST_EXPR_IN_COMPT:
+        return guard_type_mismatch(
+            context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -1046,7 +1051,10 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         break;
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
-        return solve_todo(fid, scope, expr);
+        return solve_todo_or_panic(fid, scope, expr);
+    case AST_EXPR_IN_COMPT:
+        maybe_eid = context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
+        break;
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
     case AST_EXPR_TYPE:
@@ -1823,7 +1831,10 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
         return guard_exec_type(solve_closure(fid, scope, expr));
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
-        return solve_todo(fid, scope, expr);
+        return solve_todo_or_panic(fid, scope, expr);
+    case AST_EXPR_IN_COMPT:
+        return guard_exec_type(
+            context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -2544,7 +2555,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return {};
     }
 
-    return context.emplace_exec(ExecConst{context.type_has_contract(def_visitor, tid, did)}, span, true);
+    return context.emplace_exec(ExecConst{context.type_has_contract(def_visitor, tid, did)}, span,
+                                true);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_is(FileId fid, ScopeId scope, ExecId eid,
@@ -3230,8 +3242,8 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
                                       Span{context, fid, expr});
 }
 
-[[nodiscard]] OptId<ExecId> ComptExprSolver::solve_todo(FileId fid, ScopeId scope,
-                                                        const ast_expr_t* expr) {
+[[nodiscard]] OptId<ExecId> ComptExprSolver::solve_todo_or_panic(FileId fid, ScopeId scope,
+                                                                 const ast_expr_t* expr) {
     const OptId<ExecId> maybe_string_eid
         = expr->expr.todo.inner
               ? solve_builtin_compt_expr(fid, scope, expr->expr.todo.inner, builtin_type::str)
