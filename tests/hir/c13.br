@@ -1,0 +1,49 @@
+// tests/hir/c13.br
+
+// testing that `@sizeof` on circular types reports the cycle instead of recursing forever
+
+struct A {
+    A a; // oops
+}
+
+struct Cir {
+    Le le;
+}
+struct Le {
+    Cir cir; // oops
+}
+
+struct Hold<T> {
+    T t;
+}
+struct Bad {
+    Hold::<Bad> h; // oops
+}
+
+variant V {
+    One(V v), // oops
+    Two,
+}
+
+union U {
+    U u; // oops
+    i32 x;
+}
+
+// only holds a poisoned type, so `@sizeof` shouldn't produce a bogus value
+variant W {
+    One(A a),
+    Two,
+}
+
+var _0 = @static_assert @sizeof(A) > 0;
+var _1 = @static_assert @sizeof(Le) > 0;
+var _2 = @static_assert @sizeof(Cir) > 0;
+var _3 = @static_assert @sizeof(Bad) > 0;
+var _4 = @static_assert @sizeof(Hold::Bad) > 0;
+var _5 = @static_assert @sizeof(V) > 0;
+var _6 = @static_assert @sizeof(U) > 0;
+var _7 = @static_assert @sizeof(W) == 999;
+var _8 = @static_assert @alignof(A) == 999;
+
+fn main() -> i32 => 0;

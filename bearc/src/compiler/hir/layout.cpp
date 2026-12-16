@@ -70,6 +70,9 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             std::unreachable();
         },
         [&context, &ty](const TypeStruct& t) -> Layout {
+            if (context.is_poisoned_aggregate(t.def_id)) {
+                return Layout::same_align_width(1); // already reported, avoids infinite recursion
+            }
             const auto mems = context.ordered_defs_for(t.def_id);
 
             HirSize offset = 0;
@@ -118,6 +121,9 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             return Layout{.width = width, .alignment = struct_align};
         },
         [&context](const TypeVariant& t) -> Layout {
+            if (context.is_poisoned_aggregate(t.def_id)) {
+                return Layout::same_align_width(1); // already reported, avoids infinite recursion
+            }
             const auto fields = context.ordered_defs_for(t.def_id);
 
             llvm::SmallVector<Layout> field_lays;
@@ -193,6 +199,9 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             return lay;
         },
         [&context](const TypeUnion& t) -> Layout {
+            if (context.is_poisoned_aggregate(t.def_id)) {
+                return Layout::same_align_width(1); // already reported, avoids infinite recursion
+            }
             llvm::SmallVector<LayoutId> layout_vec{};
 
             IdSlice<DefId> mems = context.ordered_defs_for(t.def_id);

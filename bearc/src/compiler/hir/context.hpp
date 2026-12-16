@@ -1023,6 +1023,14 @@ class Context {
     [[nodiscard]] LayoutId layout_id_for_type(TypeId tid);
 
     [[nodiscard]] Layout layout_for_type(TypeId tid);
+    /// a struct, union, or variant that's part of a circular definition, has a member that failed
+    /// to resolve, or holds a poisoned aggregate by value, so its layout can't be calculated
+    void poison_aggregate(DefId did) { poisoned_aggregates.insert(did); }
+    [[nodiscard]] bool is_poisoned_aggregate(DefId did) const {
+        return poisoned_aggregates.contains(did);
+    }
+    /// whether a type is (thru arrays and deftypes) a poisoned aggregate
+    [[nodiscard]] bool type_is_poisoned_aggregate(TypeId tid) const;
 
     void put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_id);
 
@@ -1254,6 +1262,7 @@ class Context {
     IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;
     std::vector<DefId> contract_impl_dids;
     std::vector<DefId> use_dids;
+    BackedInlineIdSet<DefId> poisoned_aggregates;
     bool resolving_contract_impls = false;
     [[nodiscard]] bool struct_has_registered_contract(DefId struct_did, DefId contract_did);
     [[nodiscard]] bool type_has_registered_contract(TypeId tid, DefId contract_did);

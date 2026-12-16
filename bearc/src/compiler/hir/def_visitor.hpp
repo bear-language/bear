@@ -30,6 +30,8 @@ class DefVisitor {
     Context& context;
     // for tracking the stack of defs to report circular defs
     llvm::SmallVector<DefId, DEF_STACK_SIZE> def_stack;
+    /// parallel to `def_stack`, whether that def is part of a reported cycle
+    llvm::SmallVector<bool, DEF_STACK_SIZE> def_stack_cycled;
     bool began_resolution;
 
     DefId resolve_def(DefId did);

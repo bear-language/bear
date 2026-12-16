@@ -3130,7 +3130,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     OptId<TypeId> maybe_tid
         = resolve_type(fid, scope, expr->expr.size_of.type, true); // need layout info
 
-    if (maybe_tid.empty()) {
+    if (maybe_tid.empty() || context.type_is_poisoned_aggregate(maybe_tid.as_id())) {
         return {}; // poisoned
     }
 
@@ -3148,7 +3148,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     OptId<TypeId> maybe_tid
         = resolve_type(fid, scope, expr->expr.align_of.type, true); // need layout info
 
-    if (maybe_tid.empty()) {
+    if (maybe_tid.empty() || context.type_is_poisoned_aggregate(maybe_tid.as_id())) {
         return {}; // poisoned
     }
 
