@@ -919,7 +919,7 @@ class Context {
 
     [[nodiscard]] CanonicalGenericArgsIdMapId make_generic_args_map_and_get_id();
 
-    [[nodiscard]] IdHashMap<CanonicalGenericArgsId, DefId>&
+    [[nodiscard]] InlineIdMap<CanonicalGenericArgsId, DefId>&
     generic_args_map(CanonicalGenericArgsIdMapId id);
 
     [[nodiscard]] CanonicalGenericArgsId canonical_gen_args(GenericArgIdSliceId slice_id);
@@ -957,7 +957,7 @@ class Context {
 
     void register_gen_args_for_def(DefId did, GenericArgIdSliceId gen_args_id);
 
-    [[nodiscard]] IdHashMap<CanonicalGenericArgsId, ExecId>&
+    [[nodiscard]] InlineIdMap<CanonicalGenericArgsId, ExecId>&
     compt_args_map(CanonicalComptArgsIdMapId map_id);
 
     [[nodiscard]] CanonicalComptArgsIdMapId make_compt_args_map();
@@ -1295,12 +1295,12 @@ class Context {
 
     // for getting the concrete defs from generic args (routed thru an unspecialized generic
     // defs that has a map to it's child concrete defs)
-    StableIdVecMap<CanonicalGenericArgsIdMapId, IdHashMap<CanonicalGenericArgsId, DefId>>
+    StableIdVecMap<CanonicalGenericArgsIdMapId, InlineIdMap<CanonicalGenericArgsId, DefId>>
         canonical_generic_args_id_to_def_id_map;
 
     DataArena compt_args_arena;
 
-    StableIdVecMap<CanonicalGenericArgsIdMapId, IdHashMap<CanonicalGenericArgsId, ExecId>>
+    StableIdVecMap<CanonicalGenericArgsIdMapId, InlineIdMap<CanonicalGenericArgsId, ExecId>>
         canonical_compt_args_id_to_exec_id_map;
 
     // for structurally reverse engineering canonical args

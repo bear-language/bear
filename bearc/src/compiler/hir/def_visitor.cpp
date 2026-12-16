@@ -1242,7 +1242,7 @@ bool DefVisitor::try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId s
 DefVisitor::resolve_generic_params(FileId fid, ScopeId scope,
                                    ast_slice_of_generic_params_t gen_params) {
     llvm::SmallVector<GenericParamId> param_vec;
-    InlineIdMap<SymbolId, GenericParamId> param_map{};
+    BackedInlineIdMap<SymbolId, GenericParamId> param_map{};
     bool cooked = false;
     for (size_t i = 0; i < gen_params.len; ++i) {
         const OptId<GenericParamId> maybe_param_id

@@ -48,7 +48,7 @@ class RuntimeSolver {
         bool conditional{};
     };
     llvm::SmallVector<Owned> owned;
-    InlineIdMap<DefId, CountId> owned_idx;
+    BackedInlineIdMap<DefId, CountId> owned_idx;
     llvm::SmallVector<DefId> live_defs;
     llvm::SmallVector<DefId> stmt_temps;
     struct PendingPackMove {

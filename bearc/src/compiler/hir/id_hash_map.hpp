@@ -9,6 +9,7 @@
 #ifndef COMPILER_HIR_ID_MAP_HPP
 #define COMPILER_HIR_ID_MAP_HPP
 
+#include "compiler/hir/id_map.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "utils/data_arena.hpp"
 #include "utils/mapu32u32.h"
@@ -27,6 +28,10 @@ class IdHashMap {
     mapu32u32_t map;
 
   public:
+    using key_type = K;
+    using mapped_type = V;
+    using Entry = IdMapEntry<K, V>;
+
     IdHashMap(const IdHashMap&) = delete;
     IdHashMap(IdHashMap&&) = default;
     IdHashMap& operator=(const IdHashMap&) = delete;
@@ -49,16 +54,6 @@ class IdHashMap {
     }
     [[nodiscard]] HirSize size() const noexcept { return map.size; }
     bool contains(K key) const { return mapu32u32_cat(&map, key.raw()) != 0; }
-
-    class Entry {
-        K key_;
-        V val_;
-
-      public:
-        K key() const noexcept { return key_; }
-        V val() const noexcept { return val_; }
-        Entry(K key, V val) : key_(key), val_(val) {}
-    };
 
     struct Iter {
         using iterator_category = std::forward_iterator_tag;
@@ -98,7 +93,18 @@ class IdHashMap {
     Iter iter() { return Iter{&map}; }
     Iter begin() const noexcept { return Iter{&map}; }
     Iter end() const noexcept { return Iter::end(); }
+
+    /// calls `f(Entry)` for each entry, stopping early if `f` returns false
+    template <class F> void for_each(F&& f) const {
+        for (const Entry e : *this) {
+            if (!call_for_entry(f, e)) {
+                return;
+            }
+        }
+    }
 };
+
+static_assert(IdMap<IdHashMap<DefId, DefId>>);
 
 } // namespace hir
 

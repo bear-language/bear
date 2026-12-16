@@ -9,7 +9,7 @@
 #ifndef COMPILER_HIR_SCOPE_HPP
 #define COMPILER_HIR_SCOPE_HPP
 
-#include "compiler/hir/id_hash_map.hpp"
+#include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "compiler/hir/span.hpp"
 #include "compiler/hir/variant_helpers.hpp"
@@ -42,11 +42,9 @@ struct MoveResult : NodeWithVariantValue<MoveResult> {
 };
 
 class MoveMap {
-    IdHashMap<DefId, ExecId> defs_to_execs;
-    IdHashMap<DefId, ExecIdSliceId> defs_to_exec_slices;
+    InlineIdMap<DefId, ExecId> defs_to_execs;
+    InlineIdMap<DefId, ExecIdSliceId> defs_to_exec_slices;
     OptId<MoveMapId> parent;
-
-    static constexpr size_t DEFAULT_CAP = 0x4;
     static MoveResult as_result(OptTombId<ExecId> eid) {
         return eid.is_tomb() ? MoveResult{Reinit{}} : MoveResult{eid.as_id()};
     }
@@ -54,8 +52,7 @@ class MoveMap {
   public:
     using id_type = MoveMapId;
     [[nodiscard]] MoveMap(DataArena& arena, OptId<MoveMapId> parent)
-        : defs_to_execs{arena, DEFAULT_CAP}, defs_to_exec_slices{arena, DEFAULT_CAP},
-          parent{parent} {}
+        : defs_to_execs{arena}, defs_to_exec_slices{arena}, parent{parent} {}
     /// inserts a move for a given def to be moved at a given exec
     void insert(DefId did, ExecId eid) {
         defs_to_exec_slices.remove(did);
@@ -88,12 +85,11 @@ class MoveMap {
         return {};
     }
     template <class F> void for_each_local_move(F&& f) const {
-        for (const auto entry : defs_to_execs) {
+        defs_to_execs.for_each([&f](const auto entry) {
             f(entry.key(), as_result(OptId{entry.val()}));
-        }
-        for (const auto entry : defs_to_exec_slices) {
-            f(entry.key(), MoveResult{entry.val()});
-        }
+        });
+        defs_to_exec_slices.for_each(
+            [&f](const auto entry) { f(entry.key(), MoveResult{entry.val()}); });
     }
     [[nodiscard]] OptId<MoveMapId> parent_map() const { return parent; }
     /// check for a move in the current parents' lexical scope for the given def
@@ -109,7 +105,8 @@ struct LexicalCtx {
 
 class Context;
 
-using ScopeIdMap = IdHashMap<SymbolId, DefId>;
+/// most scopes define at most a couple of each kind of symbol, so keep the inline buffer small
+using ScopeIdMap = InlineIdMap<SymbolId, DefId, 2>;
 
 enum class scope_kind : uint8_t {
     namespacee,
@@ -199,36 +196,30 @@ class Scope {
     /// note: F must be callable with F(Scope::Entry)
     template <Callable F, std::predicate Done = NeverDone>
     void for_each_local_namespace(F f, Done done = {}) const {
-        for (Entry e : this->namespaces) {
+        this->namespaces.for_each([&f, &done](Entry e) {
             f(e);
-            if (done()) {
-                break;
-            }
-        }
+            return !done();
+        });
     }
 
     /// call some functor F for each locally type defined in the scope
     /// note: F must be callable with F(Scope::Entry)
     template <Callable F, std::predicate Done = NeverDone>
     void for_each_local_type(F f, Done done = {}) const {
-        for (Entry e : this->types) {
+        this->types.for_each([&f, &done](Entry e) {
             f(e);
-            if (done()) {
-                break;
-            }
-        }
+            return !done();
+        });
     }
 
     /// call some functor F for each locally type defined in the scope
     /// note: F must be callable with F(Scope::Entry)
     template <Callable F, std::predicate Done = NeverDone>
     void for_each_local_variable(F f, Done done = {}) const {
-        for (Entry e : this->variables) {
+        this->variables.for_each([&f, &done](Entry e) {
             f(e);
-            if (done()) {
-                break;
-            }
-        }
+            return !done();
+        });
     }
 };
 

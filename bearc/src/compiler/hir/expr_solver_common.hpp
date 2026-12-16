@@ -776,7 +776,7 @@ template <IsExprSolver Solver>
     }
 
     DiagLinker dl{context};
-    InlineIdMap<DefId, ExecId> mem_defs_to_execs{};
+    BackedInlineIdMap<DefId, ExecId> mem_defs_to_execs{};
     // by member_idx; members whose value failed to solve (already diagnosed, so don't cascade)
     llvm::SmallBitVector poisoned_members(member_dids.len());
     bool cooked = false;

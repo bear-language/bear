@@ -43,8 +43,8 @@ namespace hir {
 Scope::Scope(ScopeId parent, DataArena& arena) : Scope(OptId<ScopeId>{parent}, arena) {}
 
 Scope::Scope(OptId<ScopeId> parent, DataArena& arena)
-    : arena(arena), namespaces(arena, DEFAULT_CAP), variables(arena, DEFAULT_CAP),
-      types(arena, DEFAULT_CAP), parent_(parent), top_level(false) {}
+    : arena(arena), namespaces(arena), variables(arena), types(arena), parent_(parent),
+      top_level(false) {}
 
 Scope::Scope(DataArena& arena) : Scope{std::nullopt, arena} {}
 

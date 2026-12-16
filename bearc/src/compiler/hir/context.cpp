@@ -37,7 +37,6 @@
 #include "utils/stack.hpp"
 #include "llvm/ADT/SmallVector.h"
 #include <algorithm>
-#include <ranges>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -47,6 +46,7 @@
 #include <mutex>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <shared_mutex>
 #include <span>
 #include <stddef.h>
@@ -4231,13 +4231,11 @@ OptId<GenericArgIdSliceId> Context::generic_args_for_def(DefId did) const {
 }
 
 CanonicalGenericArgsIdMapId Context::make_generic_args_map_and_get_id() {
-    static constexpr auto DEFAULT_CAP = 8uz;
-    // this is emplacing a new IdHashMap
     return this->canonical_generic_args_id_to_def_id_map.emplace_and_get_id(
-        canonical_generic_args_table_arena, DEFAULT_CAP);
+        canonical_generic_args_table_arena);
 }
 
-IdHashMap<CanonicalGenericArgsId, DefId>&
+InlineIdMap<CanonicalGenericArgsId, DefId>&
 Context::generic_args_map(CanonicalGenericArgsIdMapId id) {
     return this->canonical_generic_args_id_to_def_id_map.at(id);
 }
@@ -4781,7 +4779,7 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
     } else {
         return {};
     }
-    IdHashMap<CanonicalGenericArgsId, DefId>& map = this->generic_args_map(map_id);
+    InlineIdMap<CanonicalGenericArgsId, DefId>& map = this->generic_args_map(map_id);
 
     const auto canonical_args = canonical_gen_args(generic_args_id);
 
@@ -4906,14 +4904,13 @@ Context::try_generic_params_for_def(DefId did) const {
     return 0;
 }
 
-[[nodiscard]] IdHashMap<CanonicalGenericArgsId, ExecId>&
+[[nodiscard]] InlineIdMap<CanonicalGenericArgsId, ExecId>&
 Context::compt_args_map(CanonicalComptArgsIdMapId map_id) {
     return canonical_compt_args_id_to_exec_id_map.at(map_id);
 }
 
 [[nodiscard]] CanonicalComptArgsIdMapId Context::make_compt_args_map() {
-    return canonical_compt_args_id_to_exec_id_map.emplace_and_get_id(compt_args_arena,
-                                                                     64); // decently sized
+    return canonical_compt_args_id_to_exec_id_map.emplace_and_get_id(compt_args_arena);
 }
 
 std::optional<Span> Context::request_span_from_gen_args(DefId generic_did,
