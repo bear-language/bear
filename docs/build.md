@@ -25,8 +25,10 @@ cmake -B build -S .
 cmake --build build
 
 # convient scripts for developers:
-./scripts/clean-all.sh [Release|Debug] # builds bearc and libbearc
-./scripts/clean.sh     [Release|Debug] # builds bearc
+./scripts/clean-all.sh [Debug|DebugWithOpt|RelWithDebInfo|Release] # builds bearc and libbearc
+./scripts/clean.sh     [Debug|DebugWithOpt|RelWithDebInfo|Release] # builds bearc
+# build types: Debug (-O0, asserts, UBSan), DebugWithOpt (Debug at -O2, used by tests/fuzzing),
+#              RelWithDebInfo (Release w/ debug info, for profiling), Release
 ./scripts/build-tests.sh               # build and run tests
                                                          # if you want BearLang on your path:
 cd bearc

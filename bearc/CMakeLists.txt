@@ -22,7 +22,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 
-if(ipo_supported AND (CMAKE_BUILD_TYPE STREQUAL "Release"))
+if(DEFINED CACHE{CMAKE_BUILD_TYPE})
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug DebugWithOpt RelWithDebInfo Release)
+endif()
+
+if(ipo_supported AND (CMAKE_BUILD_TYPE STREQUAL "Release"
+                      OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"))
     message(STATUS "[INFO] IPO / LTO enabled")
     set(BEARC_ENABLE_IPO TRUE)
 elseif(NOT ipo_supported)
@@ -127,22 +132,23 @@ else()
     message(STATUS "[WARNING] UBSan runtime (libubsan) not found; building debug without -fsanitize=undefined")
 endif()
 
-string(REPLACE "-O0" "-O2" BEARC_RELWITHDEBINFO_FLAGS "${BEARC_DEBUG_FLAGS}")
+string(REPLACE "-O0" "-O2" BEARC_DEBUGWITHOPT_FLAGS "${BEARC_DEBUG_FLAGS}")
+
+set(BEARC_RELEASE_C_FLAGS "-O3 -DNDEBUG -DBEARC_VERSION=\\\"${BEARC_VERSION}\\\"")
+set(BEARC_RELEASE_CXX_FLAGS "${BEARC_RELEASE_C_FLAGS} -fno-exceptions")
+set(BEARC_PROFILING_FLAGS "-g -gdwarf-4 -fno-omit-frame-pointer")
 
 set(CMAKE_C_FLAGS_DEBUG "${BEARC_DEBUG_FLAGS}" CACHE STRING "" FORCE)
-set(CMAKE_C_FLAGS_RELWITHDEBINFO "${BEARC_RELWITHDEBINFO_FLAGS}" CACHE STRING "" FORCE)
-set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${BEARC_RELWITHDEBINFO_FLAGS}" CACHE STRING "" FORCE)
-set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG -DBEARC_VERSION=\\\"${BEARC_VERSION}\\\"" CACHE
+set(CMAKE_C_FLAGS_DEBUGWITHOPT "${BEARC_DEBUGWITHOPT_FLAGS}" CACHE STRING "" FORCE)
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "${BEARC_RELEASE_C_FLAGS} ${BEARC_PROFILING_FLAGS}" CACHE
     STRING "" FORCE)
+set(CMAKE_C_FLAGS_RELEASE "${BEARC_RELEASE_C_FLAGS}" CACHE STRING "" FORCE)
 
 set(CMAKE_CXX_FLAGS_DEBUG "${BEARC_DEBUG_FLAGS}" CACHE STRING "" FORCE)
-set(CMAKE_CXX_FLAGS_RELEASE
-    "-O3 -DNDEBUG -fno-exceptions -DBEARC_VERSION=\\\"${BEARC_VERSION}\\\"" CACHE
+set(CMAKE_CXX_FLAGS_DEBUGWITHOPT "${BEARC_DEBUGWITHOPT_FLAGS}" CACHE STRING "" FORCE)
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${BEARC_RELEASE_CXX_FLAGS} ${BEARC_PROFILING_FLAGS}" CACHE
     STRING "" FORCE)
-
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    add_compile_definitions(DEBUG_BUILD)
-endif()
+set(CMAKE_CXX_FLAGS_RELEASE "${BEARC_RELEASE_CXX_FLAGS}" CACHE STRING "" FORCE)
 
 option(BUILD_LIB "Build a static archive: libbearc" OFF)
 if(BUILD_LIB)
@@ -177,6 +183,16 @@ if(BEARC_ENABLE_IPO)
     endif()
     if(BUILD_LIB)
         set_property(TARGET ${BEARC_LIB} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
+
+    # macOS linker deletes the LTO object after linking, so do this jank to beat the jank
+    if(APPLE AND CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+        target_link_options(${EXECUTABLE} PRIVATE
+            "LINKER:-object_path_lto,${CMAKE_CURRENT_BINARY_DIR}/${EXECUTABLE}-lto.o")
+        if(TEST)
+            target_link_options(${TEST_EXECUTABLE} PRIVATE
+                "LINKER:-object_path_lto,${CMAKE_CURRENT_BINARY_DIR}/${TEST_EXECUTABLE}-lto.o")
+        endif()
     endif()
 endif()
 

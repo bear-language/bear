@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# usage: ./run-tests.sh [Debug|Release|RelWithDebInfo]
-config="${1:-RelWithDebInfo}"
+# usage: ./run-tests.sh [Debug|DebugWithOpt|RelWithDebInfo|Release]
+config="${1:-DebugWithOpt}"
 
 case "$config" in
-    Debug|Release|RelWithDebInfo) ;;
+    Debug|DebugWithOpt|RelWithDebInfo|Release) ;;
     *)
-        echo "Invalid config: $config (expected Debug or Release or RelWithDebInfo)" >&2
+        echo "Invalid config: $config (expected Debug, DebugWithOpt, RelWithDebInfo, or Release)" >&2
         exit 1
         ;;
 esac

@@ -17,7 +17,7 @@ CC = os.environ.get("CC", "cc")
 
 TIMEOUT_S = 10
 WORKERS = os.cpu_count() or 1
-BUILD_TYPE = "RelWithDebInfo"
+BUILD_TYPE = "DebugWithOpt"
 
 # every test also runs at each of these, on top of its own args (which default to -O0)
 OPT_LEVELS = ([], ["-O1"], ["-O2"], ["-O3"])

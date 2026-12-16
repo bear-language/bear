@@ -11,7 +11,7 @@
 
 #include <iostream>
 
-#ifdef DEBUG_BUILD
+#ifndef NDEBUG
 #define ERR(x) std::cerr << ansi_bold_red() << "debug error" << ": " << x << ansi_reset() << '\n'
 #else
 #define ERR(x)

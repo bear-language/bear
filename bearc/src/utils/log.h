@@ -9,7 +9,7 @@
 #ifndef LOG_H
 #define LOG_H
 
-#ifdef DEBUG_BUILD
+#ifndef NDEBUG
 #include <stdio.h>
 #define LOG_STR(x) printf("%s\n", x);
 #define LOG_STR_NNL(x)                                                                             \

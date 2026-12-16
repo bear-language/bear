@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# usage: [Debug|Release|RelWithDebInfo]
+# usage: [Debug|DebugWithOpt|RelWithDebInfo|Release]
 config="${1:-Debug}"
 
 case "$config" in
-    Debug|Release|RelWithDebInfo) ;;
-    *) echo "Invalid config: $config (expected Debug or Release or RelWithDebInfo)" >&2; exit 1;;
+    Debug|DebugWithOpt|RelWithDebInfo|Release) ;;
+    *) echo "Invalid config: $config (expected Debug, DebugWithOpt, RelWithDebInfo, or Release)" >&2; exit 1;;
 esac
 
 rm -rf build

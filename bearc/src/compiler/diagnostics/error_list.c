@@ -161,7 +161,7 @@ void compiler_error_print_err(const compiler_error_list_t* list, size_t i, bool 
 
     const src_buffer_t* src_buffer = &list->src_buffer;
 
-#ifdef DEBUG_BUILD
+#ifndef NDEBUG
     if (error->start_tkn == NULL) {
         puts("bad diagnostic!");
         puts(error_message_for_code(error->error_code));
