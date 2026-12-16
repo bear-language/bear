@@ -14,7 +14,8 @@ import "std/memory.br";
 
 mod std {
 
-// one allocation; each field of `T` gets its own column, ordered by descending alignment
+/// stores each field of `T` in its own contiguously laid-out column 
+/// - best for small `T` with trivially copyable fields of varying alignment
 struct MultiArrList<T> has Default + Destruct {
     hid *mut u8 bytes;
     hid usize len;
