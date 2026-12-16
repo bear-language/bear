@@ -625,6 +625,24 @@ class Context {
     [[nodiscard]] GenericParamId emplace_generic_param(Span span, GenericParamValue value,
                                                        SymbolId name);
 
+    void set_gen_param_default(GenericParamId pid, GenericArgId aid) {
+        gen_param_defaults.insert(pid, aid);
+    }
+    [[nodiscard]] OptId<GenericArgId> gen_param_default(GenericParamId pid) const {
+        return gen_param_defaults.at(pid);
+    }
+
+    /// args plus defaults for the params left off, none if one has no default
+    [[nodiscard]] OptId<GenericArgIdSliceId> try_with_default_gen_args(DefVisitor& def_visitor,
+                                                                       DefId did,
+                                                                       IdSlice<GenericArgId> args,
+                                                                       Span span);
+    /// nullopt if a param has no default, empty if instantiating failed
+    [[nodiscard]] std::optional<OptId<DefId>> try_all_defaults_instance(DefVisitor& def_visitor,
+                                                                        DefId did, Span span);
+    /// leading params without defaults
+    [[nodiscard]] HirSize num_required_gen_params(IdSlice<GenericParamId> params) const;
+
     // ----- info viewing ------
 
     /// get the c-string corresponding to a SymbolId
@@ -1331,6 +1349,8 @@ class Context {
 
     IdVector<GenericParamId> generic_param_ids;
     NodeVector<GenericParam> generic_params;
+    // generic param defaults
+    BackedInlineIdMap<GenericParamId, GenericArgId> gen_param_defaults;
 
     DataArena def_to_gen_args_arena;
     IdHashMap<DefId, GenericArgIdSliceId> def_to_gen_args;

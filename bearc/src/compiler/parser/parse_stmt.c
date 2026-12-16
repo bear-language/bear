@@ -963,13 +963,21 @@ ast_generic_parameter_t* parse_generic_param(parser_t* p) {
     token_t* first = parser_peek(p);
     token_type_e t0 = first->type;
     token_type_e t1 = parser_peek_n(p, 1)->type;
-    if (t0 == TOK_IDENTIFIER && (t1 == TOK_COMMA || t1 == TOK_GT || t1 == TOK_HAS)) {
+    gen_param->default_arg.type = NULL;
+    if (t0 == TOK_IDENTIFIER
+        && (t1 == TOK_COMMA || t1 == TOK_GT || t1 == TOK_HAS || t1 == TOK_ASSIGN_EQ)) {
         gen_param->tag = AST_GENERIC_PARAM_TYPE;
         gen_param->param.generic_type = parse_id_with_contracts(p);
+        if (parser_match_token(p, TOK_ASSIGN_EQ)) {
+            gen_param->default_arg.type = parse_type(p);
+        }
     } else if (token_is_non_id_type_idicator(t0) || parser_peek_starts_id_slice(p)
                || parser_peek_is_tuple_type(p, 0)) {
         gen_param->tag = AST_GENERIC_PARAM_VAR;
         gen_param->param.generic_var = parse_param(p);
+        if (parser_match_token(p, TOK_ASSIGN_EQ)) {
+            gen_param->default_arg.value = parse_expr(p);
+        }
     } else {
         gen_param->tag = AST_GENERIC_PARAM_INVALID;
         compiler_error_list_emplace(p->error_list, first, ERR_INVALID_GENERIC_PARAMETER);
@@ -999,10 +1007,20 @@ ast_slice_of_generic_params_t parse_generic_params(parser_t* p) {
     parser_mode_e saved = parser_mode(p);
     parser_mode_set(p, PARSER_MODE_BAN_ANGLE_BRACKETS_IN_EXPRS);
 
+    bool seen_default = false;
     while (
         !(parser_peek_generic_closing_delims(p) || parser_eof(p)) // while !eof (edge-case handling)
     ) {
-        spill_arr_ptr_push(&sarr, parse_generic_param(p));
+        ast_generic_parameter_t* gen_param = parse_generic_param(p);
+        const bool has_default = gen_param->tag == AST_GENERIC_PARAM_TYPE
+                                     ? gen_param->default_arg.type != NULL
+                                     : gen_param->default_arg.value != NULL;
+        if (seen_default && !has_default && gen_param->tag != AST_GENERIC_PARAM_INVALID) {
+            compiler_error_list_emplace(p->error_list, gen_param->first,
+                                        ERR_DEFAULTED_GENERIC_PARAMETERS_MUST_BE_LAST);
+        }
+        seen_default |= has_default;
+        spill_arr_ptr_push(&sarr, gen_param);
         if (!parser_peek_generic_closing_delims(p)) {
             parser_expect_token(p, TOK_COMMA);
         }

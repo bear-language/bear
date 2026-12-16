@@ -2549,8 +2549,16 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return std::nullopt;
     }
 
-    const auto did = maybe_did.as_id();
-    if (!context.def(def_visitor.visit_as_dependent(did)).holds<DefContract>()) {
+    DefId did = def_visitor.visit_as_dependent(maybe_did.as_id());
+    // bare means all defaults
+    if (const auto maybe_inst
+        = context.try_all_defaults_instance(def_visitor, did, contract_id_span)) {
+        if (maybe_inst->empty()) {
+            return {};
+        }
+        did = maybe_inst->as_id();
+    }
+    if (!context.def(did).holds<DefContract>()) {
         context.report_invalid_contract(did, sid_slice, contract_id_span);
         return {};
     }

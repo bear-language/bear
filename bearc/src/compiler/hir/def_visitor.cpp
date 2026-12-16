@@ -1309,8 +1309,19 @@ DefVisitor::resolve_generic_param(FileId fid, ScopeId scope,
         const SymbolId name = context.symbol_id(id);
         IdSlice<DefId> contracts = resolve_contracts_for_generic_param(
             fid, scope, gen_param->param.generic_type->contract_ids);
-        return context.emplace_generic_param(Span{context, fid, gen_param->first, gen_param->last},
-                                             GenericParamType{contracts}, name);
+        const GenericParamId pid
+            = context.emplace_generic_param(Span{context, fid, gen_param->first, gen_param->last},
+                                            GenericParamType{contracts}, name);
+        if (gen_param->default_arg.type) {
+            const auto maybe_default_tid = TypeResolver{context, *this}.resolve_type(
+                fid, scope, gen_param->default_arg.type);
+            if (maybe_default_tid.empty()) {
+                return {};
+            }
+            context.set_gen_param_default(pid,
+                                          context.emplace_generic_arg(maybe_default_tid.as_id()));
+        }
+        return pid;
     }
     case AST_GENERIC_PARAM_VAR: {
         const auto gen_var = *gen_param->param.generic_var;
@@ -1335,8 +1346,19 @@ DefVisitor::resolve_generic_param(FileId fid, ScopeId scope,
                 diag_code::generic_parameter_variable_must_be_immutable, diag_type::note));
             return {};
         }
-        return context.emplace_generic_param(Span{context, fid, gen_param->first, gen_param->last},
-                                             GenericParamVariable{.type = maybe_tid.as_id()}, name);
+        const GenericParamId pid
+            = context.emplace_generic_param(Span{context, fid, gen_param->first, gen_param->last},
+                                            GenericParamVariable{.type = maybe_tid.as_id()}, name);
+        if (gen_param->default_arg.value) {
+            const auto maybe_default_eid = ComptExprSolver{context, *this}.solve_expr(
+                fid, scope, gen_param->default_arg.value, maybe_tid.as_id());
+            if (maybe_default_eid.empty()) {
+                return {};
+            }
+            context.set_gen_param_default(pid,
+                                          context.emplace_generic_arg(maybe_default_eid.as_id()));
+        }
+        return pid;
     }
     case AST_GENERIC_PARAM_INVALID:
         return {};
@@ -1384,6 +1406,14 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
             context.report_use_of_undeclared(scope, scope_kind::type, sid_slice, id_span,
                                              {.sub_code = diag_code::not_a_contract});
             return {};
+        }
+        // bare means all defaults
+        if (const auto maybe_inst = context.try_all_defaults_instance(
+                *this, visit_and_resolve_if_needed(maybe_did.as_id()), span)) {
+            if (maybe_inst->empty()) {
+                return {};
+            }
+            maybe_did = maybe_inst.value();
         }
         if (!context.def(visit_and_resolve_if_needed(maybe_did.as_id())).holds<DefContract>()) {
             context.report_invalid_contract(maybe_did.as_id(), sid_slice, span);
@@ -1448,7 +1478,14 @@ static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* co
                                                       {.sub_code = diag_code::not_a_contract}));
         return {};
     }
-    const DefId contract_did = visit_as_dependent(maybe_contract_did.as_id());
+    DefId contract_did = visit_as_dependent(maybe_contract_did.as_id());
+    // bare means all defaults
+    if (const auto maybe_inst = context.try_all_defaults_instance(*this, contract_did, ctr_span)) {
+        if (maybe_inst->empty()) {
+            return {};
+        }
+        contract_did = maybe_inst->as_id();
+    }
     if (!context.def(contract_did).holds<DefContract>()) {
         dlinker.link(context.report_invalid_contract(contract_did, sid_slice, ctr_span));
         return {};

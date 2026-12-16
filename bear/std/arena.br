@@ -12,7 +12,7 @@ import "memory.br";
 
 mod std {
 
-struct Arena<T> has TypedAllocator<T> + Allocator + Destruct {
+struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
     *mut ArenaChunk head;
     usize chunk_size;
 
@@ -122,7 +122,7 @@ struct Arena<T> has TypedAllocator<T> + Allocator + Destruct {
         }
         *mut u8 moved = self.bump(new_size, align);
         if (ptr != null) {
-            var _ = memcpy(moved as *mut void, ptr as *void, old_size if old_size < new_size else new_size);
+            memcpy(moved as *mut void, ptr as *void, old_size if old_size < new_size else new_size);
         }
         return moved;
     }

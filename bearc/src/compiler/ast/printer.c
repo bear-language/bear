@@ -367,9 +367,19 @@ static void print_generic_params(ast_slice_of_generic_params_t params) {
         switch (params.start[i]->tag) {
         case AST_GENERIC_PARAM_TYPE:
             print_id_with_contracts(params.start[i]->param.generic_type);
+            if (params.start[i]->default_arg.type) {
+                print_indent(), print_title("default");
+                print_type(params.start[i]->default_arg.type);
+                print_closing_green_brace_newline();
+            }
             break;
         case AST_GENERIC_PARAM_VAR:
             print_param(params.start[i]->param.generic_var);
+            if (params.start[i]->default_arg.value) {
+                print_indent(), print_title("default");
+                pretty_print_expr(params.start[i]->default_arg.value);
+                print_closing_green_brace_newline();
+            }
             break;
         case AST_GENERIC_PARAM_INVALID:
             print_indent(), printf("%sinvalid generic param%s,\n", ansi_bold_red(), ansi_reset());

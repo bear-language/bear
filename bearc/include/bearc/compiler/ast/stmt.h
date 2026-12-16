@@ -105,8 +105,14 @@ typedef struct ast_generic_parameter_u {
     ast_type_with_contracts_t* generic_type;
 } ast_generic_parameter_u;
 
+typedef union ast_generic_parameter_default_u {
+    ast_type_t* type;
+    ast_expr_t* value;
+} ast_generic_parameter_default_u;
+
 typedef struct ast_generic_parameter {
     ast_generic_parameter_u param;
+    ast_generic_parameter_default_u default_arg; // NULL if none
     ast_generic_parameter_e tag;
     token_t* first;
     token_t* last;

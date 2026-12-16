@@ -1668,6 +1668,63 @@ GenericParamId Context::emplace_generic_param(Span span, GenericParamValue value
     return generic_params.emplace_and_get_id(value, name, span);
 }
 
+[[nodiscard]] OptId<GenericArgIdSliceId>
+Context::try_with_default_gen_args(DefVisitor& def_visitor, DefId did, IdSlice<GenericArgId> args,
+                                   Span span) {
+    if (!def(did).generic) {
+        return {};
+    }
+    def_visitor.visit_as_dependent(did);
+    const auto maybe_params = try_generic_params_for_def(did);
+    if (!maybe_params.has_value() || args.len() >= maybe_params->len()) {
+        return {};
+    }
+    const IdSlice<GenericParamId> params = maybe_params.value();
+    llvm::SmallVector<GenericArgId> all{};
+    for (auto idx = args.begin(); idx != args.end(); ++idx) {
+        all.push_back(gen_arg_id(idx));
+    }
+    for (HirSize i = args.len(); i < params.len(); ++i) {
+        const auto maybe_default = gen_param_default(gen_param_id(params.get(i)));
+        if (maybe_default.empty()) {
+            return {};
+        }
+        // respanned to the use
+        Ovld vs{
+            [this, span](TypeId tid) {
+                const Type& ty = type(tid);
+                return emplace_generic_arg(emplace_type(ty.value, span, ty.mut));
+            },
+            [this, span](ExecId eid) {
+                return emplace_generic_arg(emplace_compt_exec(exec(eid).value, span));
+            },
+        };
+        all.push_back(gen_arg(maybe_default.as_id()).visit(vs));
+    }
+    return emplace_generic_arg_id_slice(freeze_id_vec(all));
+}
+
+[[nodiscard]] std::optional<OptId<DefId>>
+Context::try_all_defaults_instance(DefVisitor& def_visitor, DefId did, Span span) {
+    const auto maybe_args = try_with_default_gen_args(def_visitor, did, {}, span);
+    if (maybe_args.empty()) {
+        return std::nullopt;
+    }
+    const auto maybe_inst = try_generic_instantiation(def_visitor, did, maybe_args.as_id(), span);
+    if (maybe_inst.empty()) {
+        return OptId<DefId>{};
+    }
+    return OptId<DefId>{def_visitor.visit_as_dependent(maybe_inst.as_id())};
+}
+
+[[nodiscard]] HirSize Context::num_required_gen_params(IdSlice<GenericParamId> params) const {
+    HirSize n = 0;
+    while (n < params.len() && gen_param_default(gen_param_id(params.get(n))).empty()) {
+        ++n;
+    }
+    return n;
+}
+
 FileAst& Context::ast(FileId file_id) { return file_asts.at(files.at(file_id).ast_id); }
 
 const FileAst& Context::ast(FileId file_id) const { return file_asts.at(files.at(file_id).ast_id); }
@@ -4871,6 +4928,12 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
                                                               DefId orig_def_id,
                                                               GenericArgIdSliceId generic_args_id,
                                                               std::optional<Span> request_span) {
+    // left off args take defaults
+    if (const auto maybe_filled
+        = try_with_default_gen_args(def_visitor, orig_def_id, gen_arg_id_slice(generic_args_id),
+                                    span_for_gen_args(generic_args_id))) {
+        generic_args_id = maybe_filled.as_id();
+    }
     if (!validate_gen_args_for_def(def_visitor, orig_def_id, generic_args_id)) {
         return {};
     }

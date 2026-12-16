@@ -90,7 +90,7 @@
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
     - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]?  `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
         - PackParameter: Type `...` Identifier
-    - | GenericParams: `<` Identifier HasClause? `,` ... `>` 
+    - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
     - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? HasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
     - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` `;` | `{` BodyStatement(s) `}`

@@ -495,22 +495,33 @@ handle_struct_or_union_init_impl(Solver& solver, FileId fid, ScopeId scope,
                     return solve_deduced_struct_init(solver, fid, scope, maybe_move_map, did, expr,
                                                      into_tid);
                 }
+                // bare means all defaults
+                if (const auto maybe_inst = context.try_all_defaults_instance(
+                        solver.get_def_visitor(), did, Span{context, fid, id_slice})) {
+                    if (maybe_inst->empty()) {
+                        return {};
+                    }
+                    maybe_struct_did = context.ensure_struct_def(maybe_inst->as_id());
+                } else {
+                    auto d0 = context.emplace_diagnostic_with_message_value(
+                        Span{context, fid, id_slice}, diag_code::raw_use_of_generic_type,
+                        diag_type::error,
+                        DiagnosticIdentifierBeforeMessage{.sid_slice = sid_slice});
+                    auto d1 = context.emplace_diagnostic(context.name_span_for_def(did),
+                                                         diag_code::declared_here_as_generic,
+                                                         diag_type::note);
+                    context.link_diagnostic(d0, d1);
+                    return {};
+                }
+            } else {
                 auto d0 = context.emplace_diagnostic_with_message_value(
-                    Span{context, fid, id_slice}, diag_code::raw_use_of_generic_type,
-                    diag_type::error, DiagnosticIdentifierBeforeMessage{.sid_slice = sid_slice});
-                auto d1 = context.emplace_diagnostic(context.name_span_for_def(did),
-                                                     diag_code::declared_here_as_generic,
+                    Span{context, fid, id_slice}, diag_code::is_not_a_struct, diag_type::error,
+                    DiagnosticIdentifierBeforeMessage{.sid_slice = sid_slice});
+                auto d1 = context.emplace_diagnostic(def.span, diag_code::declared_here,
                                                      diag_type::note);
                 context.link_diagnostic(d0, d1);
                 return {};
             }
-            auto d0 = context.emplace_diagnostic_with_message_value(
-                Span{context, fid, id_slice}, diag_code::is_not_a_struct, diag_type::error,
-                DiagnosticIdentifierBeforeMessage{.sid_slice = sid_slice});
-            auto d1
-                = context.emplace_diagnostic(def.span, diag_code::declared_here, diag_type::note);
-            context.link_diagnostic(d0, d1);
-            return {};
         }
     }
 
@@ -724,6 +735,10 @@ template <IsExprSolver Solver>
 
         maybe_gen_args = try_generic_args_from_deduction_guide(context, solver.get_def_visitor(),
                                                                maybe_guide.as_id(), tids_by_field);
+    }
+    if (maybe_instance.empty() && maybe_gen_args.empty()) {
+        maybe_gen_args = context.try_with_default_gen_args(solver.get_def_visitor(), generic_did,
+                                                           {}, Span{context, fid, expr});
     }
     if (maybe_instance.empty() && maybe_gen_args.empty()) {
         const auto d0 = context.emplace_diagnostic_with_message_value(
@@ -1598,6 +1613,10 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
         }
     }
     if (maybe_gen_args.empty()) {
+        maybe_gen_args = context.try_with_default_gen_args(def_visitor, struct_did, {},
+                                                           Span{context, fid, fn_call_expr});
+    }
+    if (maybe_gen_args.empty()) {
         const SymbolId struct_name = context.def(struct_did).name;
         DiagLinker dl{context};
         dl.link(context.emplace_diagnostic_with_message_value(
@@ -2186,17 +2205,29 @@ template <IsExprSolver Solver>
             = maybe_partial_gen_args.has_value()
                   ? context.gen_arg_id_slice(maybe_partial_gen_args.as_id())
                   : IdSlice<GenericArgId>{};
+        IdSlice<GenericParamId> all_params{};
         IdSlice<GenericParamId> deduced_params{};
         if (context.def(func_did).holds<DefGenericFunction>()) {
-            const auto all_params = context.def(func_did).as<DefGenericFunction>().generic_params;
+            all_params = context.def(func_did).as<DefGenericFunction>().generic_params;
             deduced_params = IdSlice<GenericParamId>{all_params.get(explicit_args.len()),
                                                      all_params.len() - explicit_args.len()};
         }
-        const auto maybe_deduction_guide
+        auto maybe_deduction_guide
             = explicit_args.is_empty() ? context.deduction_guide_for_def(func_did)
               : is_fn_decl ? context.try_deduction_guide_for_function(gen_fn_node->stmt.fn_decl,
                                                                       deduced_params)
                            : OptId<DeductionGuideId>{};
+        // only deduce up to the defaults when all can't be
+        if (const HirSize required = context.num_required_gen_params(all_params);
+            maybe_deduction_guide.empty() && is_fn_decl && required < all_params.len()) {
+            deduced_params = IdSlice<GenericParamId>{
+                deduced_params.begin(),
+                required > explicit_args.len() ? required - explicit_args.len() : 0};
+            if (!deduced_params.is_empty()) {
+                maybe_deduction_guide = context.try_deduction_guide_for_function(
+                    gen_fn_node->stmt.fn_decl, deduced_params);
+            }
+        }
         const HirSize implicit_self_offset
             = (is_fn_decl && gen_fn_node->stmt.fn_decl->kw->type == TOK_MT) ? 1 : 0;
 
@@ -2204,7 +2235,7 @@ template <IsExprSolver Solver>
         OptId<GenericArgIdSliceId> maybe_gen_args{};
 
         if (const auto maybe_usable_into_tid = usable_into_tid(context, maybe_into_tid);
-            maybe_usable_into_tid.has_value() && is_fn_decl
+            maybe_usable_into_tid.has_value() && is_fn_decl && !deduced_params.is_empty()
             && context.def(func_did).holds<DefGenericFunction>()) {
             if (const auto maybe_ret_guide = context.try_deduction_guide_for_type(
                     gen_fn_node->stmt.fn_decl->return_type, deduced_params)) {
@@ -2285,6 +2316,12 @@ template <IsExprSolver Solver>
                 all_args.push_back(context.gen_arg_id(idx));
             }
             maybe_gen_args = context.emplace_generic_arg_id_slice(context.freeze_id_vec(all_args));
+        }
+
+        // nothing left to deduce, so defaults fill the rest
+        if (maybe_gen_args.empty() && deduced_params.is_empty()) {
+            maybe_gen_args = context.try_with_default_gen_args(
+                solver.get_def_visitor(), func_did, explicit_args, Span{context, fid, expr});
         }
 
         if (maybe_gen_args.empty()) {

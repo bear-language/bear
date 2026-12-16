@@ -95,6 +95,15 @@ class TypeResolver {
             }
 
             if (context.def_or_recursive_parent_of_def_is_unspecialized_generic(did)) {
+                // bare means all defaults
+                if (const auto maybe_inst
+                    = context.try_all_defaults_instance(def_visitor, did, span)) {
+                    if (maybe_inst->empty()) {
+                        return {};
+                    }
+                    return generic_instance_type(maybe_inst->as_id(), {}, span, mut,
+                                                 need_layout_info);
+                }
                 const Def& def = context.def(did);
                 const auto d0 = context.emplace_diagnostic_with_message_value(
                     span, diag_code::raw_use_of_generic_type, diag_type::error,
@@ -461,23 +470,30 @@ class TypeResolver {
                                      type_node->type.generic.mut, need_layout_info);
     }
 
-    OptId<TypeId> generic_instance_type(DefId instance_did, GenericArgIdSliceId gen_args, Span span,
+    OptId<TypeId> generic_instance_type(DefId instance_did,
+                                        OptId<GenericArgIdSliceId> maybe_gen_args, Span span,
                                         bool mut, bool need_layout_info) {
         need_layout_info ? def_visitor.visit_as_dependent(instance_did)
                          : def_visitor.visit_as_transparent(instance_did);
+
+        // the instance's own args include defaults
+        if (const auto maybe_own = context.generic_args_for_def(instance_did)) {
+            maybe_gen_args = maybe_own;
+        }
 
         if (context.is_struct(instance_did)) {
             return context.emplace_type(
                 TypeStruct{
                     .def_id = instance_did,
-                    .gen_args_slice = gen_args,
+                    .gen_args_slice = maybe_gen_args,
                 },
                 span, mut);
         }
         if (context.is_variant(instance_did)) {
-            return context.emplace_type(
-                TypeVariant{.def_id = instance_did, .gen_args_slice = gen_args, .generic = true},
-                span, mut);
+            return context.emplace_type(TypeVariant{.def_id = instance_did,
+                                                    .gen_args_slice = maybe_gen_args,
+                                                    .generic = true},
+                                        span, mut);
         }
         return {}; // oops
     }
