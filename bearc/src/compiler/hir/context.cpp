@@ -36,13 +36,17 @@
 #include "utils/log.hpp"
 #include "utils/stack.hpp"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringSet.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -236,6 +240,8 @@ Context::Context(const bearc_args_t& args, instances instances,
     // nested generics fail (see a15.br with that one long type even
     // longer)
 
+    // parse all imports in parallel up front
+    prefetch_import_graph(root_id);
     // search imports to build all asts
     this->explore_imports(root_id);
     // tally parser errors
@@ -674,18 +680,15 @@ SymbolId Context::symbol_id(Span span) { return symbol_id(span.as_sv(*this)); }
 
 static auto to_num(const char c) -> char { return static_cast<char>(c - 48); };
 static auto is_oct_char(const char c) { return c >= '0' && c <= '7'; };
-static auto parse_oct(Context& ctx, FileId fid, std::string_view oct_str, const char* start,
-                      const token_t* tkn) -> char {
+template <class OnBad>
+static auto parse_oct(std::string_view oct_str, const char* start, OnBad& on_bad) -> char {
     int accum = 0;
     for (auto ch : oct_str) {
         accum = (accum * 8) + to_num(ch);
     }
     if (accum > 255) {
-        token_t temp = *tkn;
-        temp.start = start;
-        temp.len = oct_str.size() + 2; // because of the leading "\0"
-        ctx.emplace_diagnostic(Span{ctx, fid, &temp}, diag_code::oversized_escape_sequence,
-                               diag_type::error);
+        // + 2 because of the leading "\0"
+        on_bad(start, oct_str.size() + 2, diag_code::oversized_escape_sequence);
         return '0'; // don't prematurely null terminate cuz that's more bad
     }
 
@@ -754,18 +757,15 @@ static auto is_hex_char(const char c) {
     }
 };
 
-static auto parse_hex(Context& ctx, FileId fid, std::string_view hex_str, const char* start,
-                      const token_t* tkn) -> char {
+template <class OnBad>
+static auto parse_hex(std::string_view hex_str, const char* start, OnBad& on_bad) -> char {
     int accum = 0;
     for (auto ch : hex_str) {
         accum = (accum * 16) + to_num_hex(ch);
     }
     if (accum > 255) {
-        token_t temp = *tkn;
-        temp.start = start;
-        temp.len = hex_str.size() + 2; // because of the leading "\x"
-        ctx.emplace_diagnostic(Span{ctx, fid, &temp}, diag_code::oversized_escape_sequence,
-                               diag_type::error);
+        // + 2 because of the leading "\x"
+        on_bad(start, hex_str.size() + 2, diag_code::oversized_escape_sequence);
         return '0'; // don't prematurely null terminate cuz that's more bad
     }
 
@@ -791,7 +791,8 @@ static auto parse_hex(Context& ctx, FileId fid, std::string_view hex_str, const 
     return str;
 }
 
-SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
+/// decodes escapes, calling `on_bad` for each bad one
+template <class OnBad> static std::string decode_str_lit(const token_t* tkn, OnBad&& on_bad) {
     assert(tkn->type == TOK_STR_LIT);
     const char* start = tkn->start + 1; // cuz we don't want opening quote
     const auto len = tkn->len - 2;      // cuz minus both quotes
@@ -800,11 +801,7 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
     for (auto i = 0uz; i < len; ++i) {
         char c = start[i];
         if (c == '\\' && i + 1 >= len) {
-            token_t temp = *tkn;
-            temp.start = start;
-            temp.len = 1;
-            emplace_diagnostic(Span{*this, fid, &temp}, diag_code::invalid_escape_sequence,
-                               diag_type::error);
+            on_bad(start, 1, diag_code::invalid_escape_sequence);
         } else if (c == '\\') {
             switch (start[i + 1]) {
             case '0':
@@ -818,7 +815,7 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
                         ++i;
                     }
                     --i;
-                    c = parse_oct(*this, fid, oct_str, oct_lit_start, tkn);
+                    c = parse_oct(oct_str, oct_lit_start, on_bad);
                 } else {
                     c = '\0';
                     ++i;
@@ -875,23 +872,15 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
                         ++i;
                     }
                     --i;
-                    c = parse_hex(*this, fid, hex_str, hex_lit_start, tkn);
+                    c = parse_hex(hex_str, hex_lit_start, on_bad);
                 } else {
-                    token_t temp = *tkn;
-                    temp.start = start + i;
-                    temp.len = 2;
-                    emplace_diagnostic(Span{*this, fid, &temp}, diag_code::invalid_escape_sequence,
-                                       diag_type::error);
+                    on_bad(start + i, 2, diag_code::invalid_escape_sequence);
                     ++i; // eats the x
                 }
                 break;
             }
             default: {
-                token_t temp = *tkn;
-                temp.start = start + i;
-                temp.len = 2;
-                emplace_diagnostic(Span{*this, fid, &temp}, diag_code::invalid_escape_sequence,
-                                   diag_type::error);
+                on_bad(start + i, 2, diag_code::invalid_escape_sequence);
                 break;
             }
             }
@@ -900,7 +889,16 @@ SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
             temp += c;
         }
     }
-    return symbol_id(temp);
+    return temp;
+}
+
+SymbolId Context::symbol_id_for_str_lit_tkn(const token_t* tkn, FileId fid) {
+    return symbol_id(decode_str_lit(tkn, [&](const char* start, size_t len, diag_code code) {
+        token_t bad = *tkn;
+        bad.start = start;
+        bad.len = len;
+        emplace_diagnostic(Span{*this, fid, &bad}, code, diag_type::error);
+    }));
 }
 
 FileId Context::provide_root_file(const char* file_name) {
@@ -916,11 +914,11 @@ FileId Context::file(SymbolId path_symbol, bool no_warn) {
         return maybe_file_id.as_id();
     }
     FileAstId ast_id{};
-    if (const auto it = prefetched_asts.find(path_symbol.raw());
-        !no_warn && it != prefetched_asts.end()) {
-        // already parsed
-        ast_id = this->file_asts.emplace_and_get_id(std::move(it->second));
-        prefetched_asts.erase(it);
+    if (const auto it = prefetched_asts.find(symbol(path_symbol));
+        !no_warn && it != prefetched_asts.end() && it->second.has_value()) {
+        // already parsed ahead
+        ast_id = this->file_asts.emplace_and_get_id(std::move(*it->second));
+        it->second.reset();
     } else {
         // ****************** all lexing and parsing done in these two lines
         const char* maybe_overlay_src = try_overlay_src_for(path_symbol);
@@ -1115,9 +1113,12 @@ FileId Context::file(std::filesystem::path& path, bool no_warn) {
     return file(symbol, no_warn);
 }
 const char* Context::try_overlay_src_for(SymbolId path) const {
-    const std::string_view path_sv = symbol(path);
+    return try_overlay_src_for(symbol(path));
+}
+
+const char* Context::try_overlay_src_for(std::string_view path) const {
     for (const SourceOverlay& overlay : source_overlays) {
-        if (overlay.path == path_sv) {
+        if (overlay.path == path) {
             return overlay.src;
         }
     }
@@ -1183,24 +1184,16 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
     // for tracking importees
     llvm::SmallVector<FileId> importees;
 
-    // resolve every import's path first so the new files can be parsed in parallel, then register
-    // them depth first in order as usual
-    llvm::SmallVector<const ast_stmt*> import_stmts;
-    llvm::SmallVector<OptId<SymbolId>> import_paths;
     for (size_t i = 0; i < root->stmt.file.stmts.len; i++) {
         const ast_stmt* curr = root->stmt.file.stmts.start[i];
-        if (curr->type == AST_STMT_IMPORT) {
-            import_stmts.push_back(curr);
-            import_paths.push_back(resolve_import_path(importer_file_id, curr));
-        }
-    }
-    prefetch_imports(import_paths);
-
-    for (size_t i = 0; i < import_stmts.size(); i++) {
-        if (import_paths[i].empty()) {
+        if (curr->type != AST_STMT_IMPORT) {
             continue;
         }
-        FileId importee_file_id = this->file(import_paths[i].as_id());
+        const OptId<SymbolId> maybe_path = resolve_import_path(importer_file_id, curr);
+        if (maybe_path.empty()) {
+            continue;
+        }
+        FileId importee_file_id = this->file(maybe_path.as_id());
         // add importee to vec
         importees.emplace_back(importee_file_id);
 
@@ -1209,7 +1202,7 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
 
         // recursively traverse
         import_stack.push_back(importer_file_id);
-        const token_t* tkn = import_stmts[i]->stmt.import.file_path;
+        const token_t* tkn = curr->stmt.import.file_path;
         this->explore_imports(importee_file_id, import_stack, tkn);
         import_stack.pop_back();
     }
@@ -1390,6 +1383,10 @@ OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
                                              const ast_stmt_t* import_statement) {
     assert(import_statement->type == AST_STMT_IMPORT);
     const token_t* path_tkn = import_statement->stmt.import.file_path;
+    if (const auto it = prefetched_import_paths.find(path_tkn);
+        it != prefetched_import_paths.end()) {
+        return symbol_id(it->second);
+    }
     SymbolId path_symbol_id = symbol_id_for_str_lit_tkn(path_tkn, importer_id);
     const char* path = symbol_id_to_cstr(path_symbol_id);
 
@@ -1406,51 +1403,103 @@ OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
     return symbol_id(maybe_path.value().generic_string());
 }
 
-void Context::prefetch_imports(llvm::ArrayRef<OptId<SymbolId>> paths) {
-    // not worth the threads for a single file
-    static constexpr size_t MIN_FILES = 2;
-    llvm::SmallVector<SymbolId> todo{};
-    for (const OptId<SymbolId> path : paths) {
-        if (path.has_value() && !symbol_id_to_file_id_map.contains(path.as_id())
-            && !prefetched_asts.contains(path.as_id().raw())
-            && !llvm::is_contained(todo, path.as_id())) {
-            todo.push_back(path.as_id());
+llvm::SmallVector<std::pair<const token_t*, std::string>>
+Context::import_paths_of(const FileAst& ast, std::string_view path) const {
+    llvm::SmallVector<std::pair<const token_t*, std::string>> paths{};
+    const ast_stmt* root = ast.root();
+    if (!root) {
+        return paths;
+    }
+    const std::filesystem::path importer_dir = std::filesystem::path(path).parent_path();
+    for (size_t i = 0; i < root->stmt.file.stmts.len; i++) {
+        const ast_stmt* curr = root->stmt.file.stmts.start[i];
+        if (curr->type != AST_STMT_IMPORT) {
+            continue;
+        }
+        const token_t* path_tkn = curr->stmt.import.file_path;
+        bool bad = false;
+        const std::string name
+            = decode_str_lit(path_tkn, [&bad](const char*, size_t, diag_code) { bad = true; });
+        if (bad) {
+            continue;
+        }
+        if (auto resolved = resolve_on_import_path(name, importer_dir, &args, bear_dir)) {
+            paths.emplace_back(path_tkn, resolved->generic_string());
         }
     }
-    if (todo.size() < MIN_FILES) {
-        return;
+    return paths;
+}
+
+void Context::prefetch_import_graph(FileId root_id) {
+    using Entry = llvm::StringMapEntry<std::optional<FileAst>>;
+    // already registered, so skipped
+    llvm::StringSet<> loaded{};
+    for (FileId fid = files.begin_id(); fid != files.end_id(); ++fid) {
+        loaded.insert(symbol(files.at(fid).path));
     }
-    // workers only lex and parse, so everything they read from `this` is looked up first
-    llvm::SmallVector<const char*> names{};
-    llvm::SmallVector<const char*> overlays{};
-    for (const SymbolId path : todo) {
-        names.push_back(symbol_id_to_cstr(path));
-        overlays.push_back(try_overlay_src_for(path));
-    }
-    std::vector<std::optional<FileAst>> parsed(todo.size());
-    std::atomic<size_t> next{0};
-    const auto worker = [&] {
-        for (size_t i = next.fetch_add(1, std::memory_order_relaxed); i < todo.size();
-             i = next.fetch_add(1, std::memory_order_relaxed)) {
-            if (overlays[i]) {
-                parsed[i].emplace(names[i], overlays[i]);
-            } else {
-                parsed[i].emplace(names[i]);
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    llvm::SmallVector<Entry*> queue{};
+    size_t in_flight = 0;
+    // includes this thread
+    size_t idle = 1;
+    llvm::SmallVector<llvm::thread> threads{};
+    // this thread works too
+    const size_t max_threads = std::max(1u, std::thread::hardware_concurrency()) - 1;
+    std::function<void()> worker;
+
+    // all under `mutex`
+    const auto enqueue = [&](llvm::SmallVector<std::pair<const token_t*, std::string>> imports) {
+        for (auto& [path_tkn, path] : imports) {
+            if (!loaded.contains(path)) {
+                if (auto [it, inserted] = prefetched_asts.try_emplace(path); inserted) {
+                    queue.push_back(&*it);
+                }
             }
+            prefetched_import_paths.try_emplace(path_tkn, std::move(path));
+        }
+        // spawn only when work outnumbers idle threads
+        while (threads.size() < max_threads && queue.size() > idle) {
+            threads.emplace_back(utils::COMPILER_THREAD_STACK, worker);
+            ++idle;
+        }
+        cv.notify_all();
+    };
+
+    worker = [&] {
+        std::unique_lock lock{mutex};
+        while (true) {
+            cv.wait(lock, [&] { return !queue.empty() || in_flight == 0; });
+            if (queue.empty()) {
+                return; // nothing queued or in flight, so the whole graph is done
+            }
+            Entry* entry = queue.pop_back_val();
+            --idle;
+            ++in_flight;
+            lock.unlock();
+
+            // key outlives the ast, which may borrow it as its name
+            const char* name = entry->getKeyData();
+            const char* overlay = try_overlay_src_for(entry->getKey());
+            FileAst ast = overlay ? FileAst{name, overlay} : FileAst{name};
+            auto imports = import_paths_of(ast, entry->getKey());
+
+            lock.lock();
+            entry->second.emplace(std::move(ast));
+            --in_flight;
+            ++idle;
+            enqueue(std::move(imports));
         }
     };
-    const auto n_threads
-        = std::min<size_t>(todo.size(), std::max(1u, std::thread::hardware_concurrency()));
-    // big stacks, like the main compiler thread, since parsing recurses on the native stack
-    llvm::SmallVector<llvm::thread> threads{};
-    for (size_t i = 0; i < n_threads; ++i) {
-        threads.emplace_back(utils::COMPILER_THREAD_STACK, worker);
+
+    {
+        std::unique_lock lock{mutex};
+        enqueue(import_paths_of(this->ast(root_id), symbol(files.at(root_id).path)));
     }
+    worker();
     for (auto& t : threads) {
         t.join();
-    }
-    for (size_t i = 0; i < todo.size(); i++) {
-        prefetched_asts.try_emplace(todo[i].raw(), std::move(*parsed[i]));
     }
 }
 

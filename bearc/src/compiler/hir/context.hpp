@@ -35,6 +35,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringMap.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1411,8 +1412,10 @@ class Context {
     HirSize generic_inst_depth{};
 
     // for parallel ast building
-    /// path symbol -> its already parsed ast, see `prefetch_imports`
-    llvm::DenseMap<HirId, FileAst> prefetched_asts;
+    /// canonical path -> ast. never erase: keys are borrowed as the asts' file names
+    llvm::StringMap<std::optional<FileAst>> prefetched_asts;
+    /// import path token -> canonical path
+    llvm::DenseMap<const token_t*, std::string> prefetched_import_paths;
 
     // for abi styuff, these are usually the same:
     // TODO: actually set these based on target arch
@@ -1462,12 +1465,17 @@ class Context {
     /// wrapped by file handling logic and should thus not be used directly anywhere else
     /// gets the overlaid src for a path, or nullptr if the file should be read from disk
     [[nodiscard]] const char* try_overlay_src_for(SymbolId path) const;
+    [[nodiscard]] const char* try_overlay_src_for(std::string_view path) const;
     void register_importer(FileId importee, FileId importer);
     void report_cycle(llvm::SmallVectorImpl<FileId>& import_stack, const token_t* import_path_tkn);
     /// the path an import statement names, reporting bad escapes and missing files
     [[nodiscard]] OptId<SymbolId> resolve_import_path(FileId importer_id,
                                                       const ast_stmt_t* import_statement);
-    void prefetch_imports(llvm::ArrayRef<OptId<SymbolId>> paths);
+    /// parses every file reachable from `root_id` on a thread pool
+    void prefetch_import_graph(FileId root_id);
+    /// doesn't touch the context, so it's thread safe
+    [[nodiscard]] llvm::SmallVector<std::pair<const token_t*, std::string>>
+    import_paths_of(const FileAst& ast, std::string_view path) const;
     void report_generic_inst_limit(Span span);
     [[nodiscard]] DefId outermost_generic_def(DefId generic_did) const;
     [[nodiscard]] OptId<DefId> make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,

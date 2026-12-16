@@ -152,36 +152,60 @@ def pick(pool, target: int, rng: random.Random):
     return chosen or [min(pool, key=lambda s: s.loc)]
 
 
+def import_edges(layout: str, n_files: int, rng: random.Random):
+    """which files the root and each file import, as (root's, per file's) lists of file indices"""
+    children = [[] for _ in range(n_files)]
+    if layout == "flat":
+        return list(range(n_files)), children
+    if layout == "chain":
+        for i in range(n_files - 1):
+            children[i].append(i + 1)
+    elif layout == "tree":
+        for i in range(1, n_files):
+            children[(i - 1) // TREE_FANOUT].append(i)
+    elif layout == "dag":
+        # every file gets a random earlier parent, plus a few random extra edges forward (so some
+        # files are imported more than once)
+        for i in range(1, n_files):
+            children[rng.randrange(i)].append(i)
+        for i in range(n_files - 1):
+            for j in rng.sample(range(i + 1, n_files), min(rng.randint(0, 2), n_files - i - 1)):
+                if j not in children[i]:
+                    children[i].append(j)
+    return [0], children
+
+
 def generate_small(pool, names, rng: random.Random):
     """writes the small check programs: a root that imports only the std files its samples use,
-    holding the code itself when there's one file, else importing each file"""
+    holding the code itself when there's one file, else importing files in the mode's layout"""
     SMALL_DIR.mkdir(parents=True, exist_ok=True)
     for old in SMALL_DIR.glob("*.br"):
         old.unlink()
     roots = {}
     for name in names:
-        n_files, file_loc = SMALL[name]
+        n_files, file_loc, layout = SMALL[name]
         prefix = name.replace("-", "_")
         per_file = [pick(pool, file_loc, rng) for _ in range(n_files)]
         imports = frozenset().union(*(s.imports for chosen in per_file for s in chosen))
         root = SMALL_DIR / f"{prefix}.br"
-        idx, files = 0, []
+        paths = [SMALL_DIR / f"{prefix}_{i}.br" for i in range(n_files)] if n_files > 1 else []
+        root_imports, children = import_edges(layout, n_files, rng)
+        idx = 0
         with open(root, "w", encoding="utf-8") as out:
             out.write(header(imports))
-            for i, chosen in enumerate(per_file):
-                if n_files == 1:
-                    dest = out
-                else:
-                    path = SMALL_DIR / f"{prefix}_{i}.br"
-                    files.append(path)
-                    out.write(f'import "{path.name}";\n')
-                    dest = open(path, "w", encoding="utf-8")
-                for s in chosen:
-                    repeat_src.write_repeats(dest, s.body, 1, mod=True, start=idx)
+            if n_files == 1:
+                for s in per_file[0]:
+                    repeat_src.write_repeats(out, s.body, 1, mod=True, start=idx)
                     idx += 1
-                if dest is not out:
-                    dest.close()
-        roots[name] = (root, count_loc([root, *files]))
+            else:
+                out.writelines(f'import "{paths[i].name}";\n' for i in root_imports)
+        for i, path in enumerate(paths):
+            with open(path, "w", encoding="utf-8") as out:
+                out.writelines(f'import "{paths[c].name}";\n' for c in children[i])
+                for s in per_file[i]:
+                    repeat_src.write_repeats(out, s.body, 1, mod=True, start=idx)
+                    idx += 1
+        roots[name] = (root, count_loc([root, *paths]))
     return roots
 
 
@@ -282,21 +306,17 @@ MODES = {
 }
 # small programs, checked many times to show per-invocation cost: name -> (files, ~LoC per file)
 SMALL = {
-    "small-100": (1, 100),
-    "small-500": (1, 500),
-    "small-5x100": (5, 100),
-    "small-5x500": (5, 500),
-    "small-10x100": (10, 100),
-    "small-10x500": (10, 500),
-    "small-20x100": (20, 100),
-    "small-20x500": (20, 500),
-    "small-40x100": (40, 100),
-    "small-40x500": (40, 500),
-    "small-80x100": (80, 100),
-    "small-80x500": (80, 500),
+    "small-100": (1, 100, "flat"),
+    "small-500": (1, 500, "flat"),
+    **{f"small-{n}x{loc}": (n, loc, "flat") for n in (5, 10, 20, 40, 80) for loc in (100, 500)},
+    # files importing each other: a chain, a tree, and a random dag where some files are imported
+    # more than once
+    **{f"{layout}-{n}x{loc}": (n, loc, layout)
+       for layout in ("chain", "tree", "dag") for n in (20, 40, 80) for loc in (100, 500)},
 }
+TREE_FANOUT = 3
 MODES |= {name: (name, ["--check", "--lib"]) for name in SMALL}
-HEADER = f"{'mode':<12}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
+HEADER = f"{'mode':<14}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
 
 
 def fmt_time(seconds: float, name: str, width: int) -> str:
@@ -323,7 +343,7 @@ def bench(roots, args, names, label: str = ""):
         for _ in range(args.small_reps if name in SMALL else args.reps):
             res = run_once([BEARC, root, *flags], args.timeout)
             if res is None:
-                print(f"{label}{name:<12}{'timed out':>10}", flush=True)
+                print(f"{label}{name:<14}{'timed out':>10}", flush=True)
                 results[name] = None
                 break
             elapsed, peak, errors = res
@@ -333,30 +353,33 @@ def bench(roots, args, names, label: str = ""):
         else:
             med = statistics.median(times)
             results[name] = {"loc": loc, "median": med, "best": min(times), "rss": rss, "errors": codes}
-            print(f"{label}{name:<12}{loc:>9}{fmt_time(med, name, 10)}{fmt_time(min(times), name, 10)}"
+            print(f"{label}{name:<14}{loc:>9}{fmt_time(med, name, 10)}{fmt_time(min(times), name, 10)}"
                   f"{loc / med / 1000:>10.1f}{rss:>9.1f} MB{','.join(sorted(codes)):>8}", flush=True)
     return results
 
 
 def sections(args):
-    """the large modes, then the small ones (which get their own table)"""
+    """the large modes, then the small flat ones, then the small nested ones (each in its own table)"""
     large = [name for name in args.modes if name not in SMALL]
-    small = [name for name in args.modes if name in SMALL]
+    flat = [name for name in args.modes if name in SMALL and SMALL[name][2] == "flat"]
+    nested = [name for name in args.modes if name in SMALL and SMALL[name][2] != "flat"]
     return [(names, title) for names, title in (
         (large, f"median of {args.reps} reps"),
-        (small, f"small programs, --check only, median of {args.small_reps} reps"),
+        (flat, f"small programs, flat imports, --check only, median of {args.small_reps} reps"),
+        (nested, f"small programs, nested imports (chain, tree of {TREE_FANOUT}, random dag), "
+                 f"--check only, median of {args.small_reps} reps"),
     ) if names]
 
 
 def summarize(runs, args):
-    reps = f"{args.reps} reps each" + (f" ({args.small_reps} for small-*)" if any(n in SMALL for n in args.modes) else "")
+    reps = f"{args.reps} reps each" + (f" ({args.small_reps} for small programs)" if any(n in SMALL for n in args.modes) else "")
     print(f"\nacross {len(runs)} seeds ({runs[0][0]}..{runs[-1][0]}), median of {reps}:")
-    print(f"{'mode':<12}{'mean':>10}{'stdev':>10}{'fastest':>16}{'slowest':>16}{'kLoC/s':>9}{'peak RSS':>12}"
+    print(f"{'mode':<14}{'mean':>10}{'stdev':>10}{'fastest':>16}{'slowest':>16}{'kLoC/s':>9}{'peak RSS':>12}"
           f"{'errors':>14}")
     for name in args.modes:
         per_seed = [(seed, res[name]) for seed, res in runs if res.get(name) is not None]
         if not per_seed:
-            print(f"{name:<12}{'no results':>10}")
+            print(f"{name:<14}{'no results':>10}")
             continue
         medians = [r["median"] for _, r in per_seed]
         fast_seed, fast = min(per_seed, key=lambda sr: sr[1]["median"])
@@ -369,7 +392,7 @@ def summarize(runs, args):
         err_range = f"{errs[0]}..{errs[-1]}" if errs and errs[0] != errs[-1] else str(errs[0] if errs else "?")
         fastest = f"{fmt_time(fast['median'], name, 0).strip()} (s{fast_seed})"
         slowest = f"{fmt_time(slow['median'], name, 0).strip()} (s{slow_seed})"
-        print(f"{name:<12}{fmt_time(mean, name, 10)}{fmt_time(stdev, name, 10)}{fastest:>16}{slowest:>16}"
+        print(f"{name:<14}{fmt_time(mean, name, 10)}{fmt_time(stdev, name, 10)}{fastest:>16}{slowest:>16}"
               f"{kloc:>9.1f}{rss:>9.1f} MB{err_range:>14}")
 
 

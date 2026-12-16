@@ -2,6 +2,10 @@
 
 #### priority
 
+- [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
+
+- [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
+
 - [ ] consider having `^mut` follow the same inner-mut enforcing rules as `&mut`
 
 - [ ] contract improvements
@@ -17,10 +21,6 @@
     - [ ] allow `struct Foo has !Bar` to allow for opting out of contracts, internally just set the contract state as OptTombId::tomb
 
 - [ ] add `@is_instance(Foo::<"meow">)` using parser trick (scoped_id, gen_args) then check if an instantiation exists w/o actually attempting one
-
-- [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
-
-- [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
 - [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
     - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
