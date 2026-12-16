@@ -89,6 +89,7 @@ struct DefStruct {
     /// data members/fields, not functions
     IdSlice<DefId> ordered_members;
     IdSlice<DefId> contracts;
+    HirSize contract_spans_begin{};
     /// if this struct was derived from an original generic struct
     OptId<DefId> orginal;
     // generic args, if any

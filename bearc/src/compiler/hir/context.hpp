@@ -993,6 +993,14 @@ class Context {
 
     /// contract -> where it was first satisfied: the contract impl, or the struct for `has` clauses
     using ContractSet = InlineIdMap<DefId, DefId>;
+    [[nodiscard]] HirSize record_contract_clause_spans(llvm::ArrayRef<Span> spans) {
+        const auto begin = static_cast<HirSize>(contract_clause_spans.size());
+        contract_clause_spans.append(spans.begin(), spans.end());
+        return begin;
+    }
+    [[nodiscard]] Span contract_clause_span(HirSize idx) const {
+        return contract_clause_spans[idx];
+    }
     [[nodiscard]] ContractSet& contract_set_for_struct_did(DefId struct_did);
     /// gets the contract set and method scope that a type's contract impls register into,
     /// making them for non-struct types on first use
@@ -1256,6 +1264,7 @@ class Context {
     IdHashMap<DefId, OrderedDefSliceId> def_to_static_def_slice_id;
 
     DataArena contract_set_arena;
+    llvm::SmallVector<Span, 0> contract_clause_spans;
     using ContractSetId = Id<ContractSet>;
     DataArena struct_did_to_contract_set_id_arena;
     IdHashMap<DefId, ContractSetId> struct_did_to_contract_set_id;

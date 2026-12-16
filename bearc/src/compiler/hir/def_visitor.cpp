@@ -357,7 +357,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
         // register contracts before members so they can rely on them
-        const IdSlice<DefId> contracts
+        const auto [contracts, contract_spans_begin]
             = supply_and_get_contracts_for_struct(structs_scope, did, strct.contracts);
 
         IdSlice<DefId> ordered_defs = context.ordered_defs_for(did);
@@ -391,6 +391,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             .scope = structs_scope,
             .ordered_members = ordered_defs,
             .contracts = contracts,
+            .contract_spans_begin = contract_spans_begin,
             .orginal = {},
             .maybe_generic_args = maybe_generic_args,
         });
@@ -691,12 +692,11 @@ DefId DefVisitor::resolve_def(DefId did) {
         }
         context.def(did).set_value(
             DefUnion{.scope = context.scope_for_def(did), .ordered_members = members});
-        if (def_stack_cycled.back()
-            || llvm::any_of(members, [this](const auto didx) {
-                   const Def& member = context.def(context.def_id(didx));
-                   return !member.statik && member.holds<DefVariable>()
-                          && context.type_is_poisoned_aggregate(member.as<DefVariable>().type_id);
-               })) {
+        if (def_stack_cycled.back() || llvm::any_of(members, [this](const auto didx) {
+                const Def& member = context.def(context.def_id(didx));
+                return !member.statik && member.holds<DefVariable>()
+                       && context.type_is_poisoned_aggregate(member.as<DefVariable>().type_id);
+            })) {
             context.poison_aggregate(did);
         }
         for (const auto didx : members) {
@@ -766,8 +766,8 @@ DefId DefVisitor::resolve_def(DefId did) {
         // part of a cycle or a variation holds a poisoned aggregate by value
         const auto holds_poisoned = [this](IdSlice<DefId> fields) {
             return llvm::any_of(fields, [this](const auto field_didx) {
-                const auto maybe_field = context.def(context.def_id(field_didx))
-                                             .template try_as<DefVariantField>();
+                const auto maybe_field
+                    = context.def(context.def_id(field_didx)).template try_as<DefVariantField>();
                 return maybe_field
                        && llvm::any_of(maybe_field.value().members, [this](const auto didx) {
                               const Def& member = context.def(context.def_id(didx));
@@ -1394,10 +1394,23 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
     return context.freeze_id_vec(contract_vec);
 }
 
-/// `source` is a contract impl or a struct w/ a `has` clause, both named by what they satisfy
+/// contract impl / `has` clause that mentions `contract_did`
 DiagnosticId DefVisitor::note_first_satisfied_here(DefId source, DefId contract_did) {
+    if (const Def& def = context.def(source); def.holds<DefStruct>()) {
+        const DefStruct& strct = def.as<DefStruct>();
+        for (HirSize i = 0; i < strct.contracts.len(); i++) {
+            if (context.def_id(strct.contracts.first().at(i)) == contract_did) {
+                return note_first_satisfied_here(
+                    context.contract_clause_span(strct.contract_spans_begin + i), contract_did);
+            }
+        }
+    }
+    return note_first_satisfied_here(context.name_span_for_def(source), contract_did);
+}
+
+DiagnosticId DefVisitor::note_first_satisfied_here(Span span, DefId contract_did) {
     return context.emplace_diagnostic_with_message_value(
-        context.name_span_for_def(source), diag_code::first_satisfied_here, diag_type::note,
+        span, diag_code::first_satisfied_here, diag_type::note,
         DiagnosticSymbolBeforeMessage{.sid = context.def(contract_did).name});
 }
 
@@ -1443,14 +1456,16 @@ static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* co
     return contract_did;
 }
 
-[[nodiscard]] IdSlice<DefId>
+[[nodiscard]] DefVisitor::StructContracts
 DefVisitor::supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId did,
                                                 ast_slice_of_exprs_t contracts) {
     if (contracts.len == 0) {
-        return {};
+        return {.dids = {}, .spans_begin = 0};
     }
     const FileId fid = context.def(did).span.file_id;
     llvm::SmallVector<DefId> contract_dids{};
+    // parallel to `contract_dids`
+    llvm::SmallVector<Span> clause_spans{};
     DiagLinker dlinker{context};
     for (HirSize i = 0; i < contracts.len; i++) {
         const auto maybe_contract_did
@@ -1461,20 +1476,29 @@ DefVisitor::supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId 
         const DefId contract_did = maybe_contract_did.as_id();
         // try to insert contract into struct's scope
         auto& contract_set = context.contract_set_for_struct_did(did);
+        const Span clause_span = contract_ref_span(context, fid, contracts.start[i]);
         if (const auto first_source = contract_set.at(contract_did)) {
             // do diagnostics for the redefinition
             dlinker.link(context.emplace_diagnostic_with_message_value(
-                contract_ref_span(context, fid, contracts.start[i]),
-                diag_code::struct_already_has_contract, diag_type::error,
-                DiagnosticSymbolAfterMessage{context.def(contract_did).name}));
-            dlinker.link(note_first_satisfied_here(first_source.as_id(), contract_did));
+                clause_span, diag_code::already_has_contract, diag_type::error,
+                DiagnosticSymbolBeforeAndAfterMessage{.before_sid = context.def(did).name,
+                                                      .after_sid
+                                                      = context.def(contract_did).name}));
+            // a repeat in this clause, since `DefStruct` isn't set yet
+            const auto* earlier = llvm::find(contract_dids, contract_did);
+            dlinker.link(earlier != contract_dids.end()
+                             ? note_first_satisfied_here(
+                                   clause_spans[earlier - contract_dids.begin()], contract_did)
+                             : note_first_satisfied_here(first_source.as_id(), contract_did));
             continue;
         }
         contract_set.insert(contract_did, did);
         contract_dids.push_back(contract_did);
+        clause_spans.push_back(clause_span);
     }
 
-    return context.freeze_id_vec(contract_dids);
+    const HirSize spans_begin = context.record_contract_clause_spans(clause_spans);
+    return {.dids = context.freeze_id_vec(contract_dids), .spans_begin = spans_begin};
 }
 
 void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t& impl) {
@@ -1526,10 +1550,11 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
         = context.contract_set_and_method_scope_for_type(for_tid, for_span);
     if (const auto first_source = contract_set.at(contract_did)) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
-            contract_ref_span(context, fid, impl.contract),
-            for_struct ? diag_code::struct_already_has_contract
-                       : diag_code::type_already_has_contract,
-            diag_type::error, DiagnosticSymbolAfterMessage{context.def(contract_did).name}));
+            contract_ref_span(context, fid, impl.contract), diag_code::already_has_contract,
+            diag_type::error,
+            DiagnosticSymbolBeforeAndAfterMessage{
+                .before_sid = context.symbol_id(type_to_string_without_muts(context, for_tid)),
+                .after_sid = context.def(contract_did).name}));
         dlinker.link(note_first_satisfied_here(first_source.as_id(), contract_did));
         return;
     }

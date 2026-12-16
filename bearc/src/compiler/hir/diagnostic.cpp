@@ -261,14 +261,12 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "immutable reference to mutable value type is malformed as written";
     case diag_code::redundant_mut_reference_to_mut_value:
         return "redundant mutable reference to mutable value type";
-    case diag_code::struct_already_has_contract:
-        return "struct already has contract";
-    case diag_code::type_already_has_contract:
-        return "type already has contract";
+    case diag_code::already_has_contract:
+        return "already has contract";
     case diag_code::first_satisfied_here:
         return "first satisfied here";
     case diag_code::defined_in_this_contract_impl:
-        return "defined in this contract impl";
+        return "defined in this contract implementation block";
     case diag_code::contracts_cannot_be_implemented_for_reference_types:
         return "contracts cannot be implemented for reference types";
     case diag_code::destruct_can_only_be_implemented_for_structs_and_variants:

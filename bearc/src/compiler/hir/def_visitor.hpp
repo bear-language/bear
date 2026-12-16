@@ -44,10 +44,15 @@ class DefVisitor {
     [[nodiscard]] IdSlice<DefId>
     resolve_contracts_for_generic_param(FileId fid, ScopeId scope, ast_slice_of_exprs_t contracts);
     DiagnosticId note_first_satisfied_here(DefId source, DefId contract_did);
+    DiagnosticId note_first_satisfied_here(Span span, DefId contract_did);
     [[nodiscard]] OptId<DefId> resolve_contract_ref(FileId fid, ScopeId scope,
                                                     const ast_expr_t* contract,
                                                     DiagLinker& dlinker);
-    [[nodiscard]] IdSlice<DefId>
+    struct StructContracts {
+        IdSlice<DefId> dids;
+        HirSize spans_begin;
+    };
+    [[nodiscard]] StructContracts
     supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId did,
                                         ast_slice_of_exprs_t contracts);
     void resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t& impl);
