@@ -94,6 +94,7 @@ class CodeGen {
     ConstGlobalMap const_globals;
     StaticGlobalMap static_globals;
     StructTypeMap struct_types;
+    const llvm::Target* target{};
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
     DebugInfoState debug_info;
@@ -104,15 +105,17 @@ class CodeGen {
 
     void report_unsupported_at(hir::Span span, std::string_view what);
     bool init_target();
+    [[nodiscard]] std::unique_ptr<llvm::TargetMachine> make_target_machine() const;
     void optimize();
     void lower_functions();
     std::string output_path(std::string_view default_prefix, std::string_view default_ext) const;
     bool emit_llvm_ir(llvm::StringRef path);
-    bool emit_object_to(llvm::raw_pwrite_stream& out);
+    bool emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& objs);
     bool emit_object(llvm::StringRef path);
     bool emit_archive(llvm::StringRef path);
     bool emit_executable();
-    bool link(llvm::StringRef obj_path, llvm::StringRef out_path) const;
+    bool link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_path,
+              bool relocatable) const;
 
   public:
     CodeGen(hir::Context& ctx, const bearc_args_t& args);

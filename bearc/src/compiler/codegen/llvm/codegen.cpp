@@ -12,9 +12,14 @@
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/exec.hpp"
+#include "utils/stack.hpp"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Bitcode/BitcodeReader.h"
+#include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
@@ -35,10 +40,14 @@
 #include "llvm/Support/Program.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/thread.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/Transforms/Utils/SplitModule.h"
+#include <algorithm>
+#include <atomic>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -63,21 +72,24 @@ bool CodeGen::init_target() {
     const llvm::Triple& triple = mod->getTargetTriple();
 
     std::string err;
-    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
+    target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (!target) {
         llvm::errs() << "error: " << err << "\n";
         return true;
     }
+    target_machine = make_target_machine();
+    mod->setDataLayout(target_machine->createDataLayout());
+    return false;
+}
 
+std::unique_ptr<llvm::TargetMachine> CodeGen::make_target_machine() const {
     static constexpr std::array cg_opt_levels{
         llvm::CodeGenOptLevel::None, llvm::CodeGenOptLevel::Less, llvm::CodeGenOptLevel::Default,
         llvm::CodeGenOptLevel::Aggressive};
     const llvm::TargetOptions opts;
-    target_machine.reset(target->createTargetMachine(triple, "generic", "", opts, llvm::Reloc::PIC_,
-                                                     std::nullopt,
-                                                     cg_opt_levels.at(args.opt_level)));
-    mod->setDataLayout(target_machine->createDataLayout());
-    return false;
+    return std::unique_ptr<llvm::TargetMachine>{target->createTargetMachine(
+        mod->getTargetTriple(), "generic", "", opts, llvm::Reloc::PIC_, std::nullopt,
+        cg_opt_levels.at(args.opt_level))};
 }
 
 void CodeGen::lower_functions() {
@@ -285,7 +297,8 @@ static std::optional<std::string> find_linker_driver() {
     return std::nullopt;
 }
 
-bool CodeGen::link(llvm::StringRef obj_path, llvm::StringRef out_path) const {
+bool CodeGen::link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_path,
+                   bool relocatable) const {
     const auto driver = find_linker_driver();
     if (!driver) {
         return true;
@@ -294,11 +307,18 @@ bool CodeGen::link(llvm::StringRef obj_path, llvm::StringRef out_path) const {
         return true;
     }
 
-    llvm::SmallVector<llvm::StringRef, 8> argv{*driver, obj_path};
-    if (mod->getTargetTriple().isWindowsGNUEnvironment()) {
-        argv.append({"-static", "-static-libgcc"});
+    llvm::SmallVector<llvm::StringRef, 8> argv{*driver};
+    if (relocatable) {
+        argv.append({"-r", "-nostdlib"});
     }
-    argv.append({"-lm", "-o", out_path});
+    argv.append(obj_paths.begin(), obj_paths.end());
+    if (!relocatable) {
+        if (mod->getTargetTriple().isWindowsGNUEnvironment()) {
+            argv.append({"-static", "-static-libgcc"});
+        }
+        argv.push_back("-lm");
+    }
+    argv.append({"-o", out_path});
 
     std::string err;
     const int rc = llvm::sys::ExecuteAndWait(*driver, argv, std::nullopt, {}, 0, 0, &err);
@@ -346,15 +366,86 @@ void CodeGen::optimize() {
     mpm.run(*mod, mam);
 }
 
-bool CodeGen::emit_object_to(llvm::raw_pwrite_stream& out) {
+static bool emit_object_to(llvm::TargetMachine& tm, llvm::Module& m, llvm::raw_pwrite_stream& out) {
     llvm::legacy::PassManager pm;
-    if (target_machine->addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
+    if (tm.addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
         llvm::errs() << "error: target cannot emit an object file\n";
         return true;
     }
+    pm.run(m);
+    return false;
+}
 
-    pm.run(*mod);
-    out.flush();
+/// one object per partition, emitted in parallel when the module is big enough to split
+bool CodeGen::emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& objs) {
+    static constexpr size_t MIN_FNS_PER_PART = 256;
+    const size_t fn_cnt
+        = llvm::count_if(*mod, [](const llvm::Function& f) { return !f.isDeclaration(); });
+    const unsigned part_cnt = std::clamp<size_t>(fn_cnt / MIN_FNS_PER_PART, 1,
+                                                 std::max(1u, llvm::thread::hardware_concurrency()));
+    if (part_cnt == 1) {
+        llvm::raw_svector_ostream out{objs.emplace_back()};
+        return emit_object_to(*target_machine, *mod, out);
+    }
+
+    // each part goes through bitcode into its own context, since contexts aren't thread safe
+    objs.resize(part_cnt);
+    llvm::SmallVector<llvm::SmallVector<char, 0>> bitcodes(part_cnt);
+    llvm::SmallVector<llvm::thread> threads{};
+    std::atomic<bool> failed{false};
+    llvm::SplitModule(*mod, part_cnt, [&](std::unique_ptr<llvm::Module> part) {
+        const size_t idx = threads.size();
+        llvm::raw_svector_ostream bitcode{bitcodes[idx]};
+        llvm::WriteBitcodeToFile(*part, bitcode);
+        threads.emplace_back(utils::COMPILER_THREAD_STACK, [&, idx, tm = make_target_machine()] {
+            llvm::LLVMContext part_ctx;
+            auto part_mod = llvm::parseBitcodeFile(
+                llvm::MemoryBufferRef{llvm::StringRef{bitcodes[idx].data(), bitcodes[idx].size()},
+                                      "part"},
+                part_ctx);
+            if (!part_mod) {
+                llvm::consumeError(part_mod.takeError());
+                failed = true;
+                return;
+            }
+            llvm::raw_svector_ostream out{objs[idx]};
+            if (emit_object_to(*tm, **part_mod, out)) {
+                failed = true;
+            }
+        });
+    });
+    for (auto& t : threads) {
+        t.join();
+    }
+    return failed;
+}
+
+static bool write_file(llvm::StringRef path, llvm::ArrayRef<char> bytes) {
+    std::error_code ec;
+    llvm::raw_fd_ostream out{path, ec, llvm::sys::fs::OF_None};
+    if (ec) {
+        llvm::errs() << "error: could not open '" << path << "': " << ec.message() << "\n";
+        return true;
+    }
+    out.write(bytes.data(), bytes.size());
+    return false;
+}
+
+/// writes `objs` to temporary files, appending their paths to `paths`
+static bool write_temp_objects(llvm::ArrayRef<llvm::SmallVector<char, 0>> objs,
+                               llvm::SmallVectorImpl<std::string>& paths) {
+    for (const auto& obj : objs) {
+        llvm::SmallString<128> path;
+        if (const std::error_code ec = llvm::sys::fs::createTemporaryFile("bear", "o", path)) {
+            llvm::errs() << "error: could not create a temporary object file: " << ec.message()
+                         << "\n";
+            return true;
+        }
+        paths.emplace_back(path);
+        if (write_file(path, obj)) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -378,21 +469,26 @@ bool CodeGen::emit_object(llvm::StringRef path) {
     if (ensure_parent_dirs(path)) {
         return true;
     }
-
-    std::error_code ec;
-    llvm::raw_fd_ostream out{path, ec, llvm::sys::fs::OF_None};
-    if (ec) {
-        llvm::errs() << "error: could not open '" << path << "': " << ec.message() << "\n";
+    llvm::SmallVector<llvm::SmallVector<char, 0>> objs{};
+    if (emit_objects(objs)) {
         return true;
     }
-
-    return emit_object_to(out);
+    if (objs.size() == 1) {
+        return write_file(path, objs.front());
+    }
+    // merge the parts into one relocatable object
+    llvm::SmallVector<std::string> obj_paths{};
+    const llvm::scope_exit remove_objs{[&] {
+        for (const auto& p : obj_paths) {
+            llvm::sys::fs::remove(p);
+        }
+    }};
+    return write_temp_objects(objs, obj_paths) || link(obj_paths, path, true);
 }
 
 bool CodeGen::emit_archive(llvm::StringRef path) {
-    llvm::SmallVector<char, 0> obj_buf;
-    llvm::raw_svector_ostream obj_out{obj_buf};
-    if (emit_object_to(obj_out)) {
+    llvm::SmallVector<llvm::SmallVector<char, 0>> objs{};
+    if (emit_objects(objs)) {
         return true;
     }
 
@@ -400,12 +496,18 @@ bool CodeGen::emit_archive(llvm::StringRef path) {
         return true;
     }
 
-    const std::string member_name = input_derived_name(args.input_file_name, "", ".o");
-    const llvm::NewArchiveMember member{
-        llvm::MemoryBufferRef{llvm::StringRef{obj_buf.data(), obj_buf.size()}, member_name}};
+    llvm::SmallVector<std::string> member_names{};
+    llvm::SmallVector<llvm::NewArchiveMember> members{};
+    for (const auto& obj : objs) {
+        member_names.push_back(input_derived_name(
+            args.input_file_name, "",
+            objs.size() == 1 ? ".o" : "." + std::to_string(member_names.size()) + ".o"));
+        members.emplace_back(
+            llvm::MemoryBufferRef{llvm::StringRef{obj.data(), obj.size()}, member_names.back()});
+    }
 
     if (llvm::Error err = llvm::writeArchive(
-            path, member, llvm::SymtabWritingMode::NormalSymtab,
+            path, members, llvm::SymtabWritingMode::NormalSymtab,
             llvm::object::Archive::getDefaultKindForTriple(mod->getTargetTriple()), true, false)) {
         llvm::errs() << "error: could not write archive '" << path
                      << "': " << llvm::toString(std::move(err)) << "\n";
@@ -415,16 +517,19 @@ bool CodeGen::emit_archive(llvm::StringRef path) {
 }
 
 bool CodeGen::emit_executable() {
-    llvm::SmallString<128> obj_path;
-    if (const std::error_code ec = llvm::sys::fs::createTemporaryFile("bear", "o", obj_path)) {
-        llvm::errs() << "error: could not create a temporary object file: " << ec.message() << "\n";
+    llvm::SmallVector<llvm::SmallVector<char, 0>> objs{};
+    if (emit_objects(objs)) {
         return true;
     }
-    const llvm::FileRemover obj_remover{obj_path};
-
+    llvm::SmallVector<std::string> obj_paths{};
+    const llvm::scope_exit remove_objs{[&] {
+        for (const auto& p : obj_paths) {
+            llvm::sys::fs::remove(p);
+        }
+    }};
     const std::string_view exe_ext = mod->getTargetTriple().isOSWindows() ? ".exe" : "";
-
-    return emit_object(obj_path) || link(obj_path, output_path("", exe_ext));
+    return write_temp_objects(objs, obj_paths)
+           || link(obj_paths, output_path("", exe_ext), false);
 }
 
 bool CodeGen::emit() {

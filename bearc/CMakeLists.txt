@@ -229,6 +229,9 @@ llvm_map_components_to_libnames(LLVM_LIBS
     Passes
     TargetParser
     Object
+    BitReader
+    BitWriter
+    TransformUtils
     native
 )
 
