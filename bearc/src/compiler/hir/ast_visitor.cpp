@@ -337,8 +337,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     if (already_defined.has_value()) {
         currently_instatiating_a_specialized_generic
             = gen_state.inst_state == gen_instatiation_state::instantiating;
-        if (!currently_instatiating_a_specialized_generic
-            && context.def_ast_node(already_defined.as_id()) != stmt) {
+        if (context.def_ast_node(already_defined.as_id()) != stmt) {
             // do diagnostics for the redefinition
             auto d0 = context.emplace_diagnostic_with_message_value(
                 Span{context, file_id, name_tkn}, diag_code::redefined_symbol_colon,

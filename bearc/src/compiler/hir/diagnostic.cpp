@@ -368,6 +368,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
     case diag_code::mut_has_no_effect_on_a_tuple_member:
         return "`mut` has no effect on a tuple member; a tuple's members are mutable only when the "
                "tuple is";
+    case diag_code::has_value_generic_params_which_struct_apply_generic_cannot_apply:
+        return "has value generic parameters, which `struct_apply_generic` cannot apply";
+    case diag_code::has_a_member_count_not_a_multiple_of_the_generic_param_count_of:
+        return "has a member count that is not a multiple of the generic parameter count of";
     case diag_code::param_binding_generic_expected_type:
         return "parameter binding a generic expected type";
     case diag_code::arg_does_not_match_bound_generic:

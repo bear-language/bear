@@ -291,6 +291,19 @@ static void print_type(ast_type_t* type) {
         }
         print_closing_green_brace();
         break;
+    case AST_TYPE_STRUCT_APPLY_GENERIC:
+        print_title("struct_apply_generic");
+        print_opening_delim_from_type(TOK_LPAREN);
+        print_indent();
+        print_id_slice(type->type.struct_apply_generic.generic_id);
+        puts(",");
+        print_type(type->type.struct_apply_generic.struct_type);
+        print_closing_delim_from_type(TOK_RPAREN);
+        if (type->type.struct_apply_generic.mut) {
+            print_mut();
+        }
+        print_closing_green_brace();
+        break;
     }
     puts(",");
     printer_deindent();

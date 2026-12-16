@@ -312,7 +312,7 @@ bool token_is_ref_or_ptr(token_type_e t) { return t == TOK_AMPER || t == TOK_STA
 
 bool token_is_non_id_type_idicator(token_type_e t) {
     return t == TOK_MUT || t == TOK_DECAY || t == TOK_LBRACK || t == TOK_TYPEOF
-           || token_is_ref_or_ptr(t);
+           || t == TOK_STRUCT_APPLY_GENERIC || token_is_ref_or_ptr(t);
 }
 
 bool parser_peek_is_tuple_type(parser_t* p, size_t n) {

@@ -454,25 +454,133 @@ class TypeResolver {
             return {}; // some issue or not found
         }
 
-        need_layout_info ? def_visitor.visit_as_dependent(maybe_instant.as_id())
-                         : def_visitor.visit_as_transparent(maybe_instant.as_id());
+        return generic_instance_type(maybe_instant.as_id(), maybe_gen_args.as_id(),
+                                     Span{context, fid, type_node->first, type_node->last},
+                                     type_node->type.generic.mut, need_layout_info);
+    }
 
-        if (context.is_struct(maybe_instant.as_id())) {
+    OptId<TypeId> generic_instance_type(DefId instance_did, GenericArgIdSliceId gen_args, Span span,
+                                        bool mut, bool need_layout_info) {
+        need_layout_info ? def_visitor.visit_as_dependent(instance_did)
+                         : def_visitor.visit_as_transparent(instance_did);
+
+        if (context.is_struct(instance_did)) {
             return context.emplace_type(
                 TypeStruct{
-                    .def_id = maybe_instant.as_id(),
-                    .gen_args_slice = maybe_gen_args.as_id(),
+                    .def_id = instance_did,
+                    .gen_args_slice = gen_args,
                 },
-                Span{context, fid, type_node->first, type_node->last}, type_node->type.generic.mut);
+                span, mut);
         }
-        if (context.is_variant(maybe_instant.as_id())) {
-            return context.emplace_type(TypeVariant{.def_id = maybe_instant.as_id(),
-                                                    .gen_args_slice = maybe_gen_args.as_id(),
-                                                    .generic = true},
-                                        Span{context, fid, type_node->first, type_node->last},
-                                        type_node->type.generic.mut);
+        if (context.is_variant(instance_did)) {
+            return context.emplace_type(
+                TypeVariant{.def_id = instance_did, .gen_args_slice = gen_args, .generic = true},
+                span, mut);
         }
         return {}; // oops
+    }
+
+    // anonymous struct of the generic applied to each run of the struct's members
+    OptId<TypeId> type_struct_apply_generic(FileId fid, ScopeId scope, const ast_type_t* type_node,
+                                            bool need_layout_info) {
+        assert(type_node->tag == AST_TYPE_STRUCT_APPLY_GENERIC);
+
+        const ast_type_struct_apply_generic_t& sag = type_node->type.struct_apply_generic;
+        const Span span{context, fid, type_node->first, type_node->last};
+        const Span id_span{context, fid, sag.generic_id};
+        const auto sid_slice = context.symbol_slice(sag.generic_id);
+
+        const OptId<DefId> maybe_generic = context.look_up_scoped_type(scope, sid_slice, id_span);
+        if (maybe_generic.empty()) {
+            context.report_use_of_undeclared(scope, scope_kind::type, sid_slice, id_span);
+            return {};
+        }
+        const DefId generic_did = def_visitor.visit_as_dependent(maybe_generic.as_id());
+        const Def& generic_def = context.def(generic_did);
+        if (!generic_def.holds<DefGenericStruct>() && !generic_def.holds<DefGenericVariant>()) {
+            DiagLinker dl{context};
+            dl.link(context.emplace_diagnostic_with_message_value(
+                id_span, diag_code::is_not_generic, diag_type::error,
+                DiagnosticSymbolBeforeMessage{.sid = generic_def.name}));
+            dl.link(context.emplace_diagnostic_with_message_value(
+                generic_def.span, diag_code::declared_here, diag_type::note,
+                DiagnosticSymbolBeforeMessage{.sid = generic_def.name}));
+            return {};
+        }
+
+        const IdSlice<GenericParamId> params
+            = generic_def.holds<DefGenericStruct>()
+                  ? generic_def.as<DefGenericStruct>().generic_params
+                  : generic_def.as<DefGenericVariant>().generic_params;
+        for (const auto pidx : params) {
+            const GenericParam param = context.gen_param(pidx);
+            if (param.holds<GenericParamVariable>()) {
+                DiagLinker dl{context};
+                dl.link(context.emplace_diagnostic_with_message_value(
+                    id_span,
+                    diag_code::has_value_generic_params_which_struct_apply_generic_cannot_apply,
+                    diag_type::error, DiagnosticSymbolBeforeMessage{.sid = generic_def.name}));
+                dl.link(context.emplace_diagnostic_with_message_value(
+                    param.span, diag_code::declared_here, diag_type::note,
+                    DiagnosticSymbolBeforeMessage{.sid = param.name}));
+                return {};
+            }
+        }
+
+        const auto maybe_struct_tid = resolve_type(fid, scope, sag.struct_type, true);
+        if (maybe_struct_tid.empty()) {
+            return {};
+        }
+        const TypeId struct_tid = maybe_struct_tid.as_id();
+        const Type& struct_ty = context.type(struct_tid);
+        if (!struct_ty.holds<TypeStruct>()) {
+            context.emplace_diagnostic_with_message_value(
+                struct_ty.span, diag_code::is_not_a_struct, diag_type::error,
+                DiagnosticTypeBeforeMessage{.tid = struct_tid});
+            return {};
+        }
+        const Def& struct_def
+            = context.def(def_visitor.visit_as_dependent(struct_ty.as<TypeStruct>().def_id));
+        if (!struct_def.holds<DefStruct>()) {
+            return {}; // poisoned
+        }
+        const IdSlice<DefId> members = struct_def.as<DefStruct>().ordered_members;
+
+        if (members.len() % params.len()) {
+            context.emplace_diagnostic_with_message_value(
+                struct_ty.span,
+                diag_code::has_a_member_count_not_a_multiple_of_the_generic_param_count_of,
+                diag_type::error,
+                DiagnosticTypeBeforeMessageAndSymbolAfter{.sid = generic_def.name,
+                                                          .tid = struct_tid});
+            return {};
+        }
+
+        llvm::SmallVector<GenericArgId> arg_vec{};
+        for (const auto didx : members) {
+            arg_vec.push_back(
+                context.emplace_generic_arg(context.def(didx).as<DefVariable>().type_id));
+        }
+        TickableGenArgSlice targs{context.freeze_id_vec(arg_vec)};
+
+        llvm::SmallVector<TypeId> tid_vec{};
+        while (const auto maybe_chunk = targs.tick(params.len())) {
+            const GenericArgIdSliceId gen_args
+                = context.emplace_generic_arg_id_slice(maybe_chunk.value());
+            const OptId<DefId> maybe_instant
+                = context.try_generic_instantiation(def_visitor, generic_did, gen_args, span);
+            if (maybe_instant.empty()) {
+                return {};
+            }
+            const auto maybe_tid = generic_instance_type(maybe_instant.as_id(), gen_args, span,
+                                                         false, need_layout_info);
+            if (maybe_tid.empty()) {
+                return {};
+            }
+            tid_vec.push_back(maybe_tid.as_id());
+        }
+
+        return make_anon_struct_type(tid_vec, sag.mut, span);
     }
 
   public:
@@ -506,6 +614,8 @@ class TypeResolver {
             return type_decay(fid, scope, type);
         case AST_TYPE_ANON_STRUCT:
             return type_anon_struct(fid, scope, type, need_layout_info);
+        case AST_TYPE_STRUCT_APPLY_GENERIC:
+            return type_struct_apply_generic(fid, scope, type, need_layout_info);
         case AST_TYPE_INVALID:
             break;
         }

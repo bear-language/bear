@@ -1,0 +1,40 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/limits.br
+
+mod std {
+
+compt i8 I8_MIN = -128;
+compt i8 I8_MAX = 127;
+compt i16 I16_MIN = -32768;
+compt i16 I16_MAX = 32767;
+compt i32 I32_MIN = -2147483648;
+compt i32 I32_MAX = 2147483647;
+compt i64 I64_MIN = -9223372036854775807 - 1;
+compt i64 I64_MAX = 9223372036854775807;
+compt isize ISIZE_MIN = I64_MIN;
+compt isize ISIZE_MAX = I64_MAX;
+
+compt u8 U8_MIN = 0;
+compt u8 U8_MAX = 255;
+compt u16 U16_MIN = 0;
+compt u16 U16_MAX = 65535;
+compt u32 U32_MIN = 0;
+compt u32 U32_MAX = 4294967295;
+compt u64 U64_MIN = 0;
+compt u64 U64_MAX = 18446744073709551615;
+compt usize USIZE_MIN = U64_MIN;
+compt usize USIZE_MAX = U64_MAX;
+
+compt f32 F32_MIN = -3.4028234663852886e38 as f32;
+compt f32 F32_MAX = 3.4028234663852886e38 as f32;
+compt f64 F64_MIN = -1.7976931348623157e308;
+compt f64 F64_MAX = 1.7976931348623157e308;
+
+} // mod std

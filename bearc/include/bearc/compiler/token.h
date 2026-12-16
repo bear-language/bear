@@ -115,7 +115,8 @@ typedef enum token_type {
     TOK_ALIGNAS,
     TOK_TYPEOF,
     TOK_MOVE,
-    TOK_DECAY, // decay
+    TOK_DECAY,                // decay
+    TOK_STRUCT_APPLY_GENERIC, // struct_apply_generic
     TOK_AS,
     TOK_IS, // for variant decomp
 

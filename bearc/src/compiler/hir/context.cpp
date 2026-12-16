@@ -4108,6 +4108,26 @@ bool Context::inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid) {
                             Span::generated());
     }
 
+    // tuple of each member's default
+    if (ty.holds<TypeStruct>() && ty.as<TypeStruct>().anonymous) {
+        const DefId struct_did = ty.as<TypeStruct>().def_id;
+        llvm::SmallVector<ExecId> member_inits{};
+        bool all_compt = true;
+        for (const auto didx : def(struct_did).as<DefStruct>().ordered_members) {
+            const auto maybe_eid
+                = try_default_value_for_type(def(didx).as<DefVariable>().type_id, span, compt);
+            if (maybe_eid.empty()) {
+                return {};
+            }
+            member_inits.push_back(maybe_eid.as_id());
+            all_compt &= exec(maybe_eid.as_id()).compt;
+        }
+        return emplace_exec(ExecStructInit{.member_inits = freeze_id_vec(member_inits),
+                                           .struct_def_id = struct_did,
+                                           .anonymous = true},
+                            span, compt || all_compt);
+    }
+
     // try contract-based defaults
     return default_value_for_type_using_default_contract(tid, span, compt);
 }
@@ -4623,6 +4643,8 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
         }
         break;
     }
+    // not deducible through
+    case AST_TYPE_STRUCT_APPLY_GENERIC:
         // these should never be canonical bases
     case AST_TYPE_REF_PTR:
     case AST_TYPE_ARR:
@@ -4813,6 +4835,8 @@ Context::recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice
         }
         break;
     }
+    // not deducible through
+    case AST_TYPE_STRUCT_APPLY_GENERIC:
         // these should never be canonical bases
     case AST_TYPE_REF_PTR:
     case AST_TYPE_ARR:
@@ -5890,12 +5914,7 @@ void Context::insert_statics_of(DefId did, ExecId eid) { cached_statics_of.inser
 
 bool Context::ensure_has_main_if_exe_build() {
     if (!args.flags[CLI_FLAG_LIB]) {
-        const auto maybe_main = find_main_function();
-        if (maybe_main.empty()) {
-            return {};
-        }
-        const Def& main_def = this->def(maybe_main.as_id());
-        if (!main_def.holds<DefFunction>()) {
+        const auto cant_find_main = [this] {
             DiagLinker dl{*this};
             dl.link(emplace_diagnostic(Span::entire_file(*this, root_file()),
                                        diag_code::cannot_find_main_function, diag_type::error));
@@ -5905,6 +5924,15 @@ bool Context::ensure_has_main_if_exe_build() {
             dl.link(emplace_diagnostic(Span::generated(), diag_code::pass_lib_to_build_as_a_library,
                                        diag_type::help));
             return true;
+        };
+
+        const auto maybe_main = find_main_function();
+        if (maybe_main.empty()) {
+            return cant_find_main();
+        }
+        const Def& main_def = this->def(maybe_main.as_id());
+        if (!main_def.holds<DefFunction>()) {
+            return cant_find_main();
         }
         if (main_def.holds<DefFunction>()) {
             const auto& func = main_def.as<DefFunction>();

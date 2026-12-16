@@ -1,0 +1,9 @@
+// tests/hir/c16.br
+
+struct Box<T> { T val; }
+struct Pair<A, B> { A a; B b; }
+var _0 = @static_assert @same_type(struct_apply_generic(Box, struct(i32, u8)), struct(Box<i32>, Box<u8>));
+var _1 = @static_assert @same_type(struct_apply_generic(Pair, struct(i32, u8, f32, bool)), struct(Pair<i32, u8>, Pair<f32, bool>));
+var _2 = @static_assert @same_type(struct_apply_generic(Box, struct()), struct());
+struct_apply_generic(Pair, struct(i32, u8, f32)) _3; // oops
+struct_apply_generic(Box, i32) _4; // oops

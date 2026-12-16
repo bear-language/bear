@@ -7,7 +7,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("test_cg", Path(__file__).resolve().parent / "test-cg.py")
+_spec = importlib.util.spec_from_file_location(
+    "test_cg", Path(__file__).resolve().parent / "test-cg.py"
+)
 assert _spec is not None and _spec.loader is not None
 cg = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cg)
@@ -44,6 +46,7 @@ RUN_TESTS = [
     (["std/rc_cg.br", "-g"], 42),
     (["std/sync_cg.br"], 42),
     (["std/sync_cg.br", "-g"], 42),
+    (["std/multiarrlist_cg.br", "-g"], 0),
 ]
 
 DIAG_TESTS = [
@@ -81,7 +84,9 @@ def main():
             pool.submit(cg.run, i, args, expected, tmp, *stdout)
             for i, (args, expected, *stdout) in enumerate(cases)
         ]
-        jobs += [pool.submit(check_diags, path, expected) for path, expected in DIAG_TESTS]
+        jobs += [
+            pool.submit(check_diags, path, expected) for path, expected in DIAG_TESTS
+        ]
         failures = cg.collect("std tests", jobs)
 
     total = len(jobs)

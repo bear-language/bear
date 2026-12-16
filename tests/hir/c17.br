@@ -1,0 +1,14 @@
+// tests/hir/c17.br
+
+struct G<T> {
+    T x;
+    fn f() -> i32 => 0
+    fn f() -> i32 => 1 // oops
+    mt g() -> T => self.x
+    mt g() -> T => self.x // oops
+    fn h<U>() -> i32 => 0
+}
+
+deftype _0 = G<i32>;
+deftype _1 = G<u8>; 
+compt i32 _2 = G..h::<i32, u8>() + G..h::<u8, u8>(); // fine

@@ -140,6 +140,7 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "@in_compt", TOK_IN_COMPT);
 
     strimap_emplace(&string_to_token_map, "decay", TOK_DECAY);
+    strimap_emplace(&string_to_token_map, "struct_apply_generic", TOK_STRUCT_APPLY_GENERIC);
 
     strimap_emplace(&string_to_token_map, "deftype", TOK_DEFTYPE);
 
@@ -319,6 +320,7 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_AS] = "as",
     [TOK_IS] = "is",
     [TOK_DECAY] = "decay",
+    [TOK_STRUCT_APPLY_GENERIC] = "struct_apply_generic",
     [TOK_STATIC_ASSERT] = "@static_assert",
     [TOK_SAME_TYPE] = "@same_type",
     [TOK_TYPE_TO_STR] = "@type_to_str",

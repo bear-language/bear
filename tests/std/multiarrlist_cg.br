@@ -1,0 +1,54 @@
+// tests/std/multiarrlist_cg.br
+
+import "std/multiarrlist.br";
+import "std/limits.br";
+
+deftype Ty = struct(i32, i16, i8);
+
+fn main() {
+    use std..MultiArrList;
+    use std..ArrList;
+
+    mut MultiArrList<Ty> mar; 
+    mut ArrList<Ty> ar; 
+
+    compt var elems = [
+        (1,2 as i16, 3 as i8),
+        (3,2 as i16, 1 as i8),
+        (500, 12345 as i16, 120 as i8),
+        (std..I32_MAX, std..I16_MAX, std..I8_MAX),
+    ];
+
+    for compt &var e in elems {
+        mar.push(e);
+        ar.push(e);    
+    }
+
+    for compt var i in 0...elems.len {
+        for compt var j in 0...@members_of(Ty).len {
+            if mar.at(i).(j) != ar.at(i).(j) {
+                @panic("shucks!");
+            }
+        }
+    }
+
+    while !mar.is_empty() {
+        var a = mar.pop();
+        var b = ar.pop();
+        for compt var j in 0...@members_of(Ty).len {
+            if a.(j) != b.(j) {
+                @panic("shucks!");
+            }
+        }
+    }
+}
+
+fn make_a_lot_of_elems::<[&]Ty E>() -> std..ArrList<Ty> {
+    std..ArrList<Ty> out; 
+
+    for var i in 0...64 {
+        for compt var e in E {
+            out.push(e);
+        }
+    }
+}

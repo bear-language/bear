@@ -28,6 +28,7 @@
     - | TypeOf: `typeof` Expression 
     - | Decay: `decay` Type
     - | Anonymous Struct (aka Tuple): `struct` `(` Type(s) `)` 
+    - | StructApplyGeneric: `struct_apply_generic` `(` ScopableIdentier `,` Type `)`
 
 #### Expressions
 - Expression:
@@ -79,6 +80,7 @@
         - `@ptr_write` `(` Expression `,` Expression `)`
         - `@ptr_read` `(` Expression `)`
         - `@panic` \[`(` Expression `)`]?
+        - `@in_compt`
 #### Statements
 - *File*: TopLevelStatement(s)
 - Visibility: \[`pub` | `hid`]?

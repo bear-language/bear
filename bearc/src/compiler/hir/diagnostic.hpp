@@ -197,6 +197,8 @@ enum class diag_code : uint16_t {
     cannot_expand_a_struct_with_a_destructor,
     cannot_expand_an_empty_temporary,
     mut_has_no_effect_on_a_tuple_member,
+    has_value_generic_params_which_struct_apply_generic_cannot_apply,
+    has_a_member_count_not_a_multiple_of_the_generic_param_count_of,
     param_binding_generic_expected_type,
     arg_does_not_match_bound_generic,
     use_of_undeclared_type,

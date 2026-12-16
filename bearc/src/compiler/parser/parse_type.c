@@ -217,6 +217,8 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
             inner = parse_type_arr(p);
         } else if (t1 == TOK_STRUCT) {
             inner = parse_type_anon_struct(p);
+        } else if (t1 == TOK_STRUCT_APPLY_GENERIC) {
+            inner = parse_type_struct_apply_generic(p);
         } else if (t1 == TOK_STAR && t2 == TOK_FN) {
             inner = parse_type_fn_ptr(p);
         } else if (t1 == TOK_STAR || t1 == TOK_AMPER) {
@@ -250,6 +252,10 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
 
     else if (parser_peek_match(p, TOK_STRUCT)) {
         inner = parse_type_anon_struct(p);
+    }
+
+    else if (parser_peek_match(p, TOK_STRUCT_APPLY_GENERIC)) {
+        inner = parse_type_struct_apply_generic(p);
     }
 
     else if (parser_peek_match(p, TOK_BOOL_AND)) {
@@ -645,5 +651,44 @@ ast_type_t* parse_type_anon_struct(parser_t* p) {
 
     t->last = parser_prev(p);
 
+    return t;
+}
+
+ast_type_t* parse_type_struct_apply_generic(parser_t* p) {
+    ast_type_t* t = parser_alloc_type(p);
+    t->tag = AST_TYPE_STRUCT_APPLY_GENERIC;
+    t->canonical_base = t;
+
+    bool mut = parser_match_token(p, TOK_MUT);
+
+    if (!parser_expect_token(p, TOK_STRUCT_APPLY_GENERIC)) {
+        return parser_sync_type(p);
+    }
+    t->first = parser_prev(p);
+
+    if (!parser_expect_token(p, TOK_LPAREN)) {
+        return parser_sync_type(p);
+    }
+    t->type.struct_apply_generic.generic_id = parse_id_token_slice(p, TOK_SCOPE_RES);
+    if (!t->type.struct_apply_generic.generic_id.len || !parser_expect_token(p, TOK_COMMA)) {
+        return parser_sync_type(p);
+    }
+    t->type.struct_apply_generic.struct_type = parse_type(p);
+    if (!parser_expect_token(p, TOK_RPAREN)) {
+        return parser_sync_type(p);
+    }
+
+    if (parser_match_token(p, TOK_MUT)) {
+        if (mut) {
+            compiler_error_list_emplace(p->error_list, parser_prev(p), ERR_REDUNDANT_MUT);
+        }
+        mut = true;
+    }
+    t->type.struct_apply_generic.mut = mut;
+    t->last = parser_prev(p);
+
+    if (t->type.struct_apply_generic.struct_type->tag == AST_TYPE_INVALID) {
+        t->tag = AST_TYPE_INVALID;
+    }
     return t;
 }
