@@ -1205,6 +1205,8 @@ class Context {
     IdVecMap<FileId, llvm::SmallVector<FileId>> importee_to_importers;
     // maps a FileId to a list of diagnostics
     IdVecMap<FileId, llvm::SmallVector<DiagnosticId>> file_to_diagnostics;
+    /// origin file -> generic -> instances made for requests starting there
+    IdVecMap<FileId, BackedInlineIdMap<DefId, CountId>> file_to_generic_inst_cnts;
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
     // for tracking all functions (which are rather important)
@@ -1385,6 +1387,8 @@ class Context {
     struct InstanceRequest {
         std::optional<Span> span;
         OptId<DefId> requester;
+        /// file the request chain started in
+        FileId origin;
     };
     struct InstanceDiagRange {
         OptId<DefId> instance;
@@ -1408,7 +1412,7 @@ class Context {
     // checking generic instantiation depth
     std::vector<DiagnosticId> critical_diagnostics{};
     static constexpr HirSize MAX_GENERIC_INST_DEPTH = 200;
-    static constexpr HirSize MAX_INSTS_PER_GENERIC_DEF = 4096;
+    static constexpr HirSize MAX_INSTS_PER_GENERIC_DEF = 4096; // per origin file
     HirSize generic_inst_depth{};
 
     // for parallel ast building
@@ -1484,6 +1488,8 @@ class Context {
     [[nodiscard]] std::optional<Span> request_span_from_gen_args(DefId generic_did,
                                                                  GenericArgIdSliceId gen_args_id);
     [[nodiscard]] const InstanceRequest* instance_request(DefId instance) const;
+    /// file the current request chain started in, `request_file` if there's no chain
+    [[nodiscard]] FileId request_origin(FileId request_file) const;
 
     // assumes generic args have already been validated
     void insert_gen_args_into_scope(DefId orginal_generic_did, DefId instance_did, ScopeId scope,

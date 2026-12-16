@@ -129,6 +129,7 @@ Context::Context(const bearc_args_t& args, instances instances,
       file_asts{DEFAULT_FILE_AST_VEC_CAP}, intrinsic_files_set_arena(SMALL_ARENA_CAP),
       intrinsic_files{intrinsic_files_set_arena, 0x20}, importer_to_importees{DEFAULT_FILE_VEC_CAP},
       importee_to_importers{DEFAULT_FILE_VEC_CAP}, file_to_diagnostics{EXPECTED_HIGH_NUM_IMPORTS},
+      file_to_generic_inst_cnts{EXPECTED_HIGH_NUM_IMPORTS},
       scope_arena{DEFAULT_SCOPE_ARENA_CAP}, scopes{DEFAULT_SCOPE_VEC_CAP},
       temp_scope_arena{std::make_unique<DataArena>(DEFAULT_TEMP_SCOPE_ARENA_CAP)},
       move_maps_arena{DEFAULT_ARENA_CAP}, move_maps(DEFAULT_SCOPE_VEC_CAP),
@@ -143,9 +144,10 @@ Context::Context(const bearc_args_t& args, instances instances,
       def_to_scope_for_funcs{id_map_arena, DEFAULT_DEF_CAP}, ordered_def_slices{DEFAULT_DEF_CAP},
       def_to_ordered_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_static_def_slice_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
+      contract_set_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id_arena{DEFAULT_ARENA_CAP},
       struct_did_to_contract_set_id(struct_did_to_contract_set_id_arena, DEFAULT_DEF_CAP),
-      contract_set_arena{DEFAULT_ARENA_CAP}, contract_sets{DEFAULT_DEF_CAP},
+      contract_sets{DEFAULT_DEF_CAP},
       canon_tid_to_contract_set_id{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       canon_tid_to_method_scope{id_map_arena, DEFAULT_DEF_SLICE_COUNT},
       def_to_non_copyable_cause_arena{DEFAULT_ARENA_CAP},
@@ -394,6 +396,14 @@ const Context::InstanceRequest* Context::instance_request(DefId instance) const 
         return nullptr;
     }
     return &instance_requests[idx.as_id().raw() - 1];
+}
+
+FileId Context::request_origin(FileId request_file) const {
+    if (active_instances.empty() || active_instances.back().empty()) {
+        return request_file;
+    }
+    const InstanceRequest* request = instance_request(active_instances.back().as_id());
+    return request ? request->origin : request_file;
 }
 
 void Context::suppress_instantiation_notes(DiagnosticId diag) {
@@ -935,6 +945,7 @@ FileId Context::file(SymbolId path_symbol, bool no_warn) {
     importee_to_importers.bump();
     importer_to_importees.bump();
     file_to_diagnostics.bump();
+    file_to_generic_inst_cnts.bump();
     file_to_spans_to_scopes.bump();
     return file_id;
 }
@@ -960,6 +971,7 @@ FileId Context::file_intrinsic(SymbolId name, const char* string_literal_src, bo
     importee_to_importers.bump();
     importer_to_importees.bump();
     file_to_diagnostics.bump();
+    file_to_generic_inst_cnts.bump();
     file_to_spans_to_scopes.bump();
     return file_id;
 }
@@ -1523,10 +1535,12 @@ Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
     // record the instance's generic args
     register_gen_args_for_def(maybe_instance_did.as_id(), gen_args_id);
     instance_to_generic_def.insert(maybe_instance_did.as_id(), outermost_generic_def(did));
+    const std::optional<Span> span
+        = request_span.has_value() ? request_span : request_span_from_gen_args(did, gen_args_id);
     instance_requests.push_back(InstanceRequest{
-        .span
-        = request_span.has_value() ? request_span : request_span_from_gen_args(did, gen_args_id),
-        .requester = active_instances.empty() ? OptId<DefId>{} : active_instances.back()});
+        .span = span,
+        .requester = active_instances.empty() ? OptId<DefId>{} : active_instances.back(),
+        .origin = request_origin(span ? span->file_id : def(did).span.file_id)});
     instance_to_request.insert(maybe_instance_did.as_id(),
                                CountId{static_cast<HirId>(instance_requests.size())});
     // set up for resolving the instantiated def
@@ -4859,11 +4873,23 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
         }
         const HirSize resolving_cnt
             = generic_def_to_resolving_cnt.at(outermost_generic_def(orig_def_id)).raw();
-        if (resolving_cnt > MAX_GENERIC_INST_DEPTH || map.size() >= MAX_INSTS_PER_GENERIC_DEF) {
-            const Span span = span_for_gen_args(generic_args_id);
-            report_generic_inst_limit(span.is_generated() ? name_span_for_def(orig_def_id) : span);
+        const Span gen_args_span = span_for_gen_args(generic_args_id);
+        const Span span
+            = gen_args_span.is_generated() ? name_span_for_def(orig_def_id) : gen_args_span;
+        if (resolving_cnt > MAX_GENERIC_INST_DEPTH) {
+            report_generic_inst_limit(span);
             return {};
         }
+        auto& inst_cnts = file_to_generic_inst_cnts.at(request_origin(span.file_id));
+        const auto maybe_inst_cnt = inst_cnts.at(orig_def_id);
+        const HirSize inst_cnt = maybe_inst_cnt.has_value() ? maybe_inst_cnt.as_id().raw() : 0;
+        if (inst_cnt >= MAX_INSTS_PER_GENERIC_DEF) {
+            emplace_diagnostic_with_message_value(span, diag_code::too_many_generic_instantiations,
+                                                  diag_type::error,
+                                                  DiagnosticSymbolAfterMessage{def.name});
+            return {};
+        }
+        inst_cnts.insert(orig_def_id, CountId{inst_cnt + 1});
         const auto new_instance = make_new_generic_instantiation(def_visitor, orig_def_id,
                                                                  generic_args_id, request_span);
 

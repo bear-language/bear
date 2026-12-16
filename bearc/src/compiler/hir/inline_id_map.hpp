@@ -15,13 +15,13 @@
 #include "utils/data_arena.hpp"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <type_traits>
-#include <memory>
 #include <cstdint>
-#include <algorithm>
+#include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 namespace hir {
@@ -174,8 +174,8 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
     static_assert(MAX_PAIRS > 0, "Pair is too large for the inline buffer");
 
     llvm::SmallVector<Pair, MAX_PAIRS> pairs{};
-    // Declared before maybe_map so the arena is destroyed after the map that uses it.
-    std::optional<DataArena> maybe_data_arena;
+    /// boxed so its address survives moves
+    std::unique_ptr<DataArena> maybe_data_arena;
     std::optional<IdHashMap<K, V>> maybe_map;
 
     [[nodiscard]] bool hash_map_is_active() const { return maybe_map.has_value(); }
@@ -184,7 +184,7 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
         if (hash_map_is_active() || pairs.size() < MAX_PAIRS) {
             return;
         }
-        maybe_data_arena.emplace(DATA_ARENA_STARTING_SIZE);
+        maybe_data_arena = std::make_unique<DataArena>(DATA_ARENA_STARTING_SIZE);
         maybe_map.emplace(*maybe_data_arena, HASH_MAP_STARTING_SIZE);
 
         for (const auto& [k, v] : pairs) {
@@ -201,7 +201,11 @@ template <IsId K, IsId V, size_t BUFFER_SIZE = 0> class BackedInlineIdMap {
     BackedInlineIdMap() = default;
     BackedInlineIdMap(const BackedInlineIdMap&) = delete;
     BackedInlineIdMap& operator=(const BackedInlineIdMap&) = delete;
-    BackedInlineIdMap(BackedInlineIdMap&&) = delete;
+    BackedInlineIdMap(BackedInlineIdMap&& other) noexcept
+        : pairs{std::move(other.pairs)}, maybe_data_arena{std::move(other.maybe_data_arena)},
+          maybe_map{std::move(other.maybe_map)} {
+        other.maybe_map.reset();
+    }
     BackedInlineIdMap& operator=(BackedInlineIdMap&&) = delete;
     ~BackedInlineIdMap() = default;
 

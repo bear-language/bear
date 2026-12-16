@@ -19,6 +19,7 @@ BUILD_DIR = ROOT / "build"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 OUT_DIR = ROOT / "build-perf" / "src"
 SMALL_DIR = OUT_DIR / "small"
+HUGE_DIR = OUT_DIR / "huge"
 WORKERS = os.cpu_count() or 1
 # `ru_maxrss` is in bytes on macOS and KiB on Linux
 RSS_PER_MB = 1024 * 1024 if sys.platform == "darwin" else 1024
@@ -118,14 +119,14 @@ def sample(pool, target: int, rng: random.Random, proportion: float):
     return chosen, subset
 
 
-def write_files(prefix: str, chosen, file_loc: int, first_mod: int):
+def write_files(prefix: str, chosen, file_loc: int, first_mod: int, out_dir: Path = OUT_DIR):
     files, buf, buf_loc, idx = [], [], 0, first_mod
 
     def flush():
         nonlocal buf, buf_loc
         if not buf:
             return
-        path = OUT_DIR / f"{prefix}_{len(files):03}.br"
+        path = out_dir / f"{prefix}_{len(files):03}.br"
         with open(path, "w", encoding="utf-8") as out:
             for s, mod_idx in buf:
                 repeat_src.write_repeats(out, s.body, 1, mod=True, start=mod_idx)
@@ -163,15 +164,25 @@ def import_edges(layout: str, n_files: int, rng: random.Random):
     elif layout == "tree":
         for i in range(1, n_files):
             children[(i - 1) // TREE_FANOUT].append(i)
-    elif layout == "dag":
-        # every file gets a random earlier parent, plus a few random extra edges forward (so some
-        # files are imported more than once)
+    elif layout == "graph":
+        # random earlier parent, plus a few extra forward edges
+        parent = [0] * n_files
         for i in range(1, n_files):
-            children[rng.randrange(i)].append(i)
+            parent[i] = rng.randrange(i)
+            children[parent[i]].append(i)
         for i in range(n_files - 1):
             for j in rng.sample(range(i + 1, n_files), min(rng.randint(0, 2), n_files - i - 1)):
                 if j not in children[i]:
                     children[i].append(j)
+        # and a few back to ancestors, each closing a cycle
+        for i in range(1, n_files):
+            ancestors, a = [], i
+            while a:
+                a = parent[a]
+                ancestors.append(a)
+            for a in rng.sample(ancestors, min(rng.randint(0, 2), len(ancestors))):
+                if a not in children[i]:
+                    children[i].append(a)
     return [0], children
 
 
@@ -185,7 +196,7 @@ def generate_small(pool, names, rng: random.Random):
     for name in names:
         n_files, file_loc, layout = SMALL[name]
         prefix = name.replace("-", "_")
-        per_file = [pick(pool, file_loc, rng) for _ in range(n_files)]
+        per_file = [pick(pool, file_loc or rng.randint(*RAND_LOC), rng) for _ in range(n_files)]
         imports = frozenset().union(*(s.imports for chosen in per_file for s in chosen))
         root = SMALL_DIR / f"{prefix}.br"
         paths = [SMALL_DIR / f"{prefix}_{i}.br" for i in range(n_files)] if n_files > 1 else []
@@ -209,8 +220,8 @@ def generate_small(pool, names, rng: random.Random):
     return roots
 
 
-def write_root(name: str, files) -> Path:
-    root = OUT_DIR / name
+def write_root(name: str, files, out_dir: Path = OUT_DIR) -> Path:
+    root = out_dir / name
     with open(root, "w", encoding="utf-8") as out:
         out.write(header(STD_IMPORTS))
         for path in files:
@@ -240,6 +251,31 @@ def pools(args):
     return found
 
 
+def write_groups(args, usable, rng: random.Random, scale: float, out_dir: Path, verbose: bool):
+    """samples each group to its LoC target times `scale`, returning its files and picked samples"""
+    files, next_mod, manifest = {}, 0, []
+    for name, sources, target, kind in groups(args):
+        pool = usable[name]
+        chosen, subset = sample(pool, round(target * scale), rng, args.sample)
+        manifest += [f"{name} {smp.path.relative_to(ROOT)}" for smp in subset]
+        files[name], next_mod = write_files(name.replace("-", "_"), chosen, args.file_loc, next_mod,
+                                            out_dir)
+        if verbose:
+            print(f"  {name:<8}{len(subset):>4} of {len(pool):>3} usable/{len(sources):<4} samples ({kind}), "
+                  f"{len(chosen)} copies, {count_loc(files[name])} LoC in {len(files[name])} files")
+    return files, manifest
+
+
+def write_roots(files, out_dir: Path, prefix: str = ""):
+    clean = files["hir"] + files["std"] + files["cg"]
+    codegen_files = files["std"] + files["cg"]
+    return {
+        f"{prefix}all": (write_root("mod.br", clean, out_dir), count_loc(clean)),
+        f"{prefix}codegen": (write_root("build.br", codegen_files, out_dir), count_loc(codegen_files)),
+        f"{prefix}errors": (write_root("errors.br", files["hir-err"], out_dir), count_loc(files["hir-err"])),
+    }
+
+
 def generate(args, usable, seed: int, verbose: bool = True):
     rng = random.Random(seed)
 
@@ -247,28 +283,23 @@ def generate(args, usable, seed: int, verbose: bool = True):
     for old in OUT_DIR.glob("*.br"):
         old.unlink()
 
-    files, next_mod, manifest = {}, 0, []
     if verbose:
-        print("samples:")
-    for name, sources, target, kind in groups(args):
-        pool = usable[name]
-        chosen, subset = sample(pool, target, rng, args.sample)
-        manifest += [f"{name} {smp.path.relative_to(ROOT)}" for smp in subset]
-        files[name], next_mod = write_files(name.replace("-", "_"), chosen, args.file_loc, next_mod)
-        if verbose:
-            print(f"{name:<8}{len(subset):>4} of {len(pool):>3} usable/{len(sources):<4} samples ({kind}), "
-                  f"{len(chosen)} copies, {count_loc(files[name])} LoC in {len(files[name])} files")
-
-    clean = files["hir"] + files["std"] + files["cg"]
-    codegen_files = files["std"] + files["cg"]
-    roots = {
-        "all": (write_root("mod.br", clean), count_loc(clean)),
-        "codegen": (write_root("build.br", codegen_files), count_loc(codegen_files)),
-        "errors": (write_root("errors.br", files["hir-err"]), count_loc(files["hir-err"])),
-    }
+        print("samples:\nlarge:")
+    files, manifest = write_groups(args, usable, rng, 1.0, OUT_DIR, verbose)
+    roots = write_roots(files, OUT_DIR)
     small = [name for name in args.modes if name in SMALL]
     if small:
         roots |= generate_small(usable["hir"], small, rng)
+    if any(name in HUGE for name in args.modes):
+        # scaled so the checked program is --huge-loc
+        HUGE_DIR.mkdir(parents=True, exist_ok=True)
+        for old in HUGE_DIR.glob("*.br"):
+            old.unlink()
+        if verbose:
+            print("huge:")
+        scale = args.huge_loc / (args.hir_loc + args.std_loc + args.cg_loc)
+        files, _ = write_groups(args, usable, rng, scale, HUGE_DIR, verbose)
+        roots |= write_roots(files, HUGE_DIR, "huge-")
     (OUT_DIR / "samples.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
     if verbose:
         print(f"seed {seed}, sample {args.sample:g} -> {OUT_DIR} (picked samples in samples.txt)")
@@ -304,19 +335,31 @@ MODES = {
     "build": ("codegen", ["--emit-obj", "--lib", "-o", str(OUT_DIR / "build.o")]),
     "check-err": ("errors", ["--check", "--lib"]),
 }
+# the large modes again, scaled up, 1 rep each
+HUGE = {
+    "huge-parse": ("huge-all", ["--parse-only", "--lib"]),
+    "huge-check": ("huge-all", ["--check", "--lib"]),
+    "huge-build": ("huge-codegen", ["--emit-obj", "--lib", "-o", str(HUGE_DIR / "build.o")]),
+    "huge-check-err": ("huge-errors", ["--check", "--lib"]),
+}
+MODES |= HUGE
 # small programs, checked many times to show per-invocation cost: name -> (files, ~LoC per file)
+LAYOUTS = ("flat", "chain", "tree", "graph")
+# LoC per file, None for random in RAND_LOC
+SMALL_LOCS = {"100": 100, "500": 500, "1000": 1000, "rand": None}
 SMALL = {
-    "small-100": (1, 100, "flat"),
-    "small-500": (1, 500, "flat"),
-    **{f"small-{n}x{loc}": (n, loc, "flat") for n in (5, 10, 20, 40, 80) for loc in (100, 500)},
-    # files importing each other: a chain, a tree, and a random dag where some files are imported
-    # more than once
-    **{f"{layout}-{n}x{loc}": (n, loc, layout)
-       for layout in ("chain", "tree", "dag") for n in (20, 40, 80) for loc in (100, 500)},
+    **{f"small-{loc}": (1, n_loc, "flat") for loc, n_loc in SMALL_LOCS.items()},
+    **{f"small-{n}x{loc}": (n, n_loc, "flat")
+       for n in (5, 10, 20, 40, 80, 160) for loc, n_loc in SMALL_LOCS.items()},
+    **{f"{layout}-{n}x{loc}": (n, n_loc, layout)
+       for layout in LAYOUTS[1:] for n in (20, 40, 80, 160)
+       for loc, n_loc in SMALL_LOCS.items()},
 }
 TREE_FANOUT = 3
+RAND_LOC = (50, 1000)
 MODES |= {name: (name, ["--check", "--lib"]) for name in SMALL}
-HEADER = f"{'mode':<14}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}{'errors':>8}"
+HEADER = (f"{'mode':<16}{'LoC':>9}{'median':>10}{'best':>10}{'kLoC/s':>10}{'peak RSS':>12}"
+          f"{'KB/LoC':>9}{'errors':>8}")
 
 
 def fmt_time(seconds: float, name: str, width: int) -> str:
@@ -331,20 +374,25 @@ def failed(name: str, res) -> bool:
         return True
     if any(e.startswith("sig") for e in res["errors"]):
         return True
-    return name != "check-err" and res["errors"] != {"0"}
+    return not name.endswith("check-err") and res["errors"] != {"0"}
 
 
 def bench(roots, args, names, label: str = ""):
-    results = {}
-    for name in names:
+    """small modes show progress in place, then print sorted by kLoC/s"""
+    results, rows = {}, []
+    small = names[0] in SMALL
+    live = small and sys.stdout.isatty()
+    for i, name in enumerate(names):
+        if live:
+            print(f"\r\033[K{label}[{i + 1}/{len(names)}] {name}", end="", flush=True)
         which, flags = MODES[name]
         root, loc = roots[which]
         times, rss, codes = [], 0.0, set()
-        for _ in range(args.small_reps if name in SMALL else args.reps):
+        for _ in range(args.small_reps if small else 1 if name in HUGE else args.reps):
             res = run_once([BEARC, root, *flags], args.timeout)
             if res is None:
-                print(f"{label}{name:<14}{'timed out':>10}", flush=True)
                 results[name] = None
+                row = (0.0, f"{label}{name:<16}{'timed out':>10}")
                 break
             elapsed, peak, errors = res
             times.append(elapsed)
@@ -353,33 +401,45 @@ def bench(roots, args, names, label: str = ""):
         else:
             med = statistics.median(times)
             results[name] = {"loc": loc, "median": med, "best": min(times), "rss": rss, "errors": codes}
-            print(f"{label}{name:<14}{loc:>9}{fmt_time(med, name, 10)}{fmt_time(min(times), name, 10)}"
-                  f"{loc / med / 1000:>10.1f}{rss:>9.1f} MB{','.join(sorted(codes)):>8}", flush=True)
+            row = (loc / med / 1000,
+                   f"{label}{name:<16}{loc:>9}{fmt_time(med, name, 10)}{fmt_time(min(times), name, 10)}"
+                   f"{loc / med / 1000:>10.1f}{rss:>9.1f} MB{rss * 1024 / loc:>9.2f}"
+                   f"{','.join(sorted(codes)):>8}")
+        if small:
+            rows.append(row)
+        else:
+            print(row[1], flush=True)
+    if live:
+        print("\r\033[K", end="")
+    for _, line in sorted(rows, key=lambda r: r[0], reverse=True):
+        print(line, flush=True)
     return results
 
 
 def sections(args):
-    """the large modes, then the small flat ones, then the small nested ones (each in its own table)"""
-    large = [name for name in args.modes if name not in SMALL]
-    flat = [name for name in args.modes if name in SMALL and SMALL[name][2] == "flat"]
-    nested = [name for name in args.modes if name in SMALL and SMALL[name][2] != "flat"]
+    """the large modes, then a table per small layout"""
+    large = [name for name in args.modes if name not in SMALL and name not in HUGE]
+    huge = [name for name in args.modes if name in HUGE]
+    small = f"--check only, median of {args.small_reps} reps, by kLoC/s"
+    titles = {"flat": "flat imports", "chain": "a chain", "tree": f"a tree (fanout {TREE_FANOUT})",
+              "graph": "a random graph (with cycles)"}
     return [(names, title) for names, title in (
-        (large, f"median of {args.reps} reps"),
-        (flat, f"small programs, flat imports, --check only, median of {args.small_reps} reps"),
-        (nested, f"small programs, nested imports (chain, tree of {TREE_FANOUT}, random dag), "
-                 f"--check only, median of {args.small_reps} reps"),
+        (large, f"large programs, median of {args.reps} reps"),
+        (huge, "huge programs, 1 rep"),
+        *(([name for name in args.modes if name in SMALL and SMALL[name][2] == layout],
+           f"small programs, {titles[layout]}, {small}") for layout in LAYOUTS),
     ) if names]
 
 
 def summarize(runs, args):
     reps = f"{args.reps} reps each" + (f" ({args.small_reps} for small programs)" if any(n in SMALL for n in args.modes) else "")
     print(f"\nacross {len(runs)} seeds ({runs[0][0]}..{runs[-1][0]}), median of {reps}:")
-    print(f"{'mode':<14}{'mean':>10}{'stdev':>10}{'fastest':>16}{'slowest':>16}{'kLoC/s':>9}{'peak RSS':>12}"
-          f"{'errors':>14}")
+    print(f"{'mode':<16}{'mean':>10}{'stdev':>10}{'fastest':>16}{'slowest':>16}{'kLoC/s':>9}{'peak RSS':>12}"
+          f"{'KB/LoC':>9}{'errors':>14}")
     for name in args.modes:
         per_seed = [(seed, res[name]) for seed, res in runs if res.get(name) is not None]
         if not per_seed:
-            print(f"{name:<14}{'no results':>10}")
+            print(f"{name:<16}{'no results':>10}")
             continue
         medians = [r["median"] for _, r in per_seed]
         fast_seed, fast = min(per_seed, key=lambda sr: sr[1]["median"])
@@ -388,12 +448,13 @@ def summarize(runs, args):
         stdev = statistics.stdev(medians) if len(medians) > 1 else 0.0
         kloc = statistics.mean(r["loc"] / r["median"] / 1000 for _, r in per_seed)
         rss = max(r["rss"] for _, r in per_seed)
+        kb_per_loc = max(r["rss"] * 1024 / r["loc"] for _, r in per_seed)
         errs = sorted(int(e) for _, r in per_seed for e in r["errors"] if e.isdigit())
         err_range = f"{errs[0]}..{errs[-1]}" if errs and errs[0] != errs[-1] else str(errs[0] if errs else "?")
         fastest = f"{fmt_time(fast['median'], name, 0).strip()} (s{fast_seed})"
         slowest = f"{fmt_time(slow['median'], name, 0).strip()} (s{slow_seed})"
-        print(f"{name:<14}{fmt_time(mean, name, 10)}{fmt_time(stdev, name, 10)}{fastest:>16}{slowest:>16}"
-              f"{kloc:>9.1f}{rss:>9.1f} MB{err_range:>14}")
+        print(f"{name:<16}{fmt_time(mean, name, 10)}{fmt_time(stdev, name, 10)}{fastest:>16}{slowest:>16}"
+              f"{kloc:>9.1f}{rss:>9.1f} MB{kb_per_loc:>9.2f}{err_range:>14}")
 
 
 def main():
@@ -407,7 +468,8 @@ def main():
     parser.add_argument("--hir-err-loc", type=int, default=100_000)
     parser.add_argument("--file-loc", type=int, default=5_000)
     parser.add_argument("--reps", type=int, default=5)
-    parser.add_argument("--small-reps", type=int, default=100, help="reps for the small-* modes")
+    parser.add_argument("--huge-loc", type=int, default=5_000_000, help="LoC checked by the huge-* modes")
+    parser.add_argument("--small-reps", type=int, default=25, help="reps for the small-* modes")
     parser.add_argument("--multiseed", type=int, nargs="?", const=10, default=None, metavar="N",
                         help="run N seeds (default 10) starting at --seed and report stats across them")
     parser.add_argument("--timeout", type=int, default=300)
