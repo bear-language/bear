@@ -361,7 +361,9 @@ class TypeResolver {
             }
         }
 
-        const auto maybe_eid = RuntimeSolver{context, def_visitor}.solve_expr(fid, scope, expr);
+        // unevaluated, so solve as a place to not move out of it
+        const auto maybe_eid = RuntimeSolver{context, def_visitor}.solve_place(
+            fid, LexicalCtx{.scope = scope, .map = context.make_persistent_move_map({})}, expr);
 
         if (maybe_eid.empty()) {
             return {};

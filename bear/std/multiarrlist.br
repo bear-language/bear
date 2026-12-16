@@ -28,11 +28,11 @@ struct MultiArrList<T> has Default + Destruct {
     fn default() -> Self => Self{ .bytes = null, .len = 0, .cap = 0 }
 
     hid fn offset<u32 F>(usize cap) -> usize {
-        compt usize F_ALIGN = @alignof(decay typeof(&(null as *T)->(F)));
+        compt usize F_ALIGN = @alignof(typeof((null as *T)->(F)));
         mut usize per_elem = 0;
         for compt var g in 0...N {
-            compt usize G_ALIGN = @alignof(decay typeof(&(null as *T)->(g)));
-            per_elem += @sizeof(decay typeof(&(null as *T)->(g)))
+            compt usize G_ALIGN = @alignof(typeof((null as *T)->(g)));
+            per_elem += @sizeof(typeof((null as *T)->(g)))
                 if compt G_ALIGN > F_ALIGN || (G_ALIGN == F_ALIGN && g < F) else 0;
         }
         return per_elem * cap;
@@ -41,7 +41,7 @@ struct MultiArrList<T> has Default + Destruct {
     hid fn bytes_for(usize cap) -> usize {
         mut usize total = 0;
         for compt var g in 0...N {
-            total += @sizeof(decay typeof(&(null as *T)->(g))) * cap;
+            total += @sizeof(typeof((null as *T)->(g))) * cap;
         }
         return total;
     }
@@ -64,7 +64,7 @@ struct MultiArrList<T> has Default + Destruct {
             for compt var f in 0...N {
                 memcpy(col::<f>(new_bytes, new_cap) as *mut void,
                        col::<f>(self.bytes, self.cap) as *void,
-                       @sizeof(decay typeof(&(null as *T)->(f))) * self.len);
+                       @sizeof(typeof((null as *T)->(f))) * self.len);
             }
         }
         dealloc(self.bytes);
