@@ -1,0 +1,19 @@
+// tests/hir/c12.br
+
+// testing that a struct's members can rely on the struct's own contracts
+
+contract Cyc {
+    mt cyc() -> i32;
+}
+struct Loop<T has Cyc> {
+    *T t;
+}
+struct Node has Cyc {
+    *Loop::Node l; // needs `Node has Cyc` while `Node` is resolving
+    i32 x;
+    mt cyc() -> i32 => self.x + @sizeof(Self) as i32;
+}
+
+var _0 = @static_assert @has_contract(Node, Cyc);
+
+fn main() -> i32 => 0;

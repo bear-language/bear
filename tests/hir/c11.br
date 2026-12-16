@@ -1,0 +1,38 @@
+// tests/hir/c11.br
+
+// testing that contract impls are order independent w/ generic contracts
+
+contract Bar {
+    mt bar() -> i32;
+}
+// generic contract whose param is constrained by later impls
+contract Get<T has Bar> {
+    mt get() -> T;
+}
+struct Wrap<T has Bar> {
+    T t;
+}
+
+contract Get::i32 for u8 {
+    mt get() -> i32 => self as i32;
+}
+contract Get::Wrap::i32 for u16 {
+    mt get() -> Wrap::i32 => Wrap::<i32>{.t = self as i32};
+}
+contract Bar for i32 {
+    mt bar() -> i32 => self;
+}
+contract Bar for Wrap::<i32> {
+    mt bar() -> i32 => self.t;
+}
+
+var _0 = @static_assert @has_contract(u8, Get::i32);
+var _1 = @static_assert @has_contract(u16, Get::Wrap::i32);
+var _2 = @static_assert @has_contract(Wrap::i32, Bar);
+
+// no impl could ever give `i64` `Bar`, so this should still error
+contract Get::i64 for u32 { // oops
+    mt get() -> i64 => self as i64;
+}
+
+fn main() -> i32 => 0;
