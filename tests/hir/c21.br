@@ -1,0 +1,11 @@
+// tests/hir/c21.br
+
+struct None {}
+
+// typeof fields in generics used to crash deduction guides
+struct Count<bool ON> { typeof(0 as usize if compt ON else None{}) n; }
+var _0 = @static_assert @same_type(typeof(Count::<true>{.n = 0}.n), usize);
+var _1 = @static_assert @sizeof(Count<false>) == @sizeof(None);
+
+// `if compt` array lengths used to lose the u64 hint
+var _2 = @static_assert @sizeof([2 if compt true else 3]u8) == 2;
