@@ -225,5 +225,4 @@ lexer & parser
 hir
 ---
 - [ ] once stdlib is farther along, perhaps use the knowledge of stdlib names and Levenshtein distance to recommend imports on undeclared ids
-- [ ] generic args should only need layout if the instance holds them by value (`struct Node {Loop::<Node> l;}` w/ `struct Loop<T> {*T t;}` is wrongly circular)
-- [ ] `@sizeof` on a cyclic struct crashes (`struct A {A a;}`)
+- [ ] generic args should only need layout if the instance holds them by value (`struct Node {Loop::Node l;}` w/ `struct Loop<T> {*T t;}` is wrongly circular)
