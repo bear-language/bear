@@ -133,6 +133,21 @@ static auto parent_is_union(const Context& context, const Def& def) {
     return def.parent.has_value() ? context.is_union_def(def.parent.as_id()) : false;
 };
 
+/// also poisons the parent aggregate immediately cuz the member can't be laid out and layout
+/// can be needed before the aggregate finishes resolving (i.e. @sizeof(Self) in a later member)
+static DiagnosticId diag_member_needs_explicit_type(Context& context, const Def& def,
+                                                    Span type_span) {
+    context.poison_aggregate(def.parent.as_id());
+    if (parent_is_struct(context, def)) {
+        return context.emplace_diagnostic_with_message_value(
+            type_span, diag_code::should_have_explicit_type, diag_type::error,
+            DiagnosticStructMemberSymBeforeMsg{.mem_sid = def.name});
+    }
+    return context.emplace_diagnostic_with_message_value(
+        type_span, diag_code::should_have_explicit_type, diag_type::error,
+        DiagnosticSymbolBeforeMessage{.sid = def.name});
+}
+
 DefId DefVisitor::resolve_def(DefId did) {
 
     auto check_to_err_when_compt_is_mut = [&](TypeId tid, const Def& def) {
@@ -168,11 +183,9 @@ DefId DefVisitor::resolve_def(DefId did) {
         // error when struct member does not have an explicit type
 
         const bool type_contains_var = TypeTransformer<TypeContainsVar>{context}(maybe_tid.as_id());
-        if (!def.statik && parent_is_struct(context, def) && type_contains_var) {
-            const Type& type = context.type(maybe_tid.as_id());
-            context.emplace_diagnostic_with_message_value(
-                type.span, diag_code::should_have_explicit_type, diag_type::error,
-                DiagnosticStructMemberSymBeforeMsg{.mem_sid = def.name});
+        if (!def.statik && (parent_is_struct(context, def) || parent_is_union(context, def))
+            && type_contains_var) {
+            diag_member_needs_explicit_type(context, def, context.type(maybe_tid.as_id()).span);
         } else if (type_contains_var) {
             const Type& type = context.type(maybe_tid.as_id());
             context.emplace_diagnostic_with_message_value(
@@ -270,12 +283,11 @@ DefId DefVisitor::resolve_def(DefId did) {
             context.link_diagnostic(d0, d1);
         }
 
-        // error when struct member does not have an explicit type
-        if (!def.statik && parent_is_struct(context, def) && type_contains_var) {
+        // error when struct or union member does not have an explicit type
+        if (!def.statik && (parent_is_struct(context, def) || parent_is_union(context, def))
+            && type_contains_var) {
             const Type& type = context.type(maybe_tid.as_id());
-            auto d0 = context.emplace_diagnostic_with_message_value(
-                type.span, diag_code::should_have_explicit_type, diag_type::error,
-                DiagnosticStructMemberSymBeforeMsg{.mem_sid = context.def(did).name});
+            const auto d0 = diag_member_needs_explicit_type(context, context.def(did), type.span);
 
             // if type is inferable from its compt default value, suggest changing type to said type
             if (maybe_compt_eid.has_value()) {
@@ -801,6 +813,11 @@ DefId DefVisitor::resolve_def(DefId did) {
                 continue;
             }
             const auto tid = maybe_tid.as_id();
+            if (TypeTransformer<TypeContainsVar>{context}(tid)) {
+                context.emplace_diagnostic(context.type(tid).span,
+                                           diag_code::should_have_explicit_type, diag_type::error);
+                context.poison_aggregate(context.def(did).parent.as_id()); // can't be laid out
+            }
             // unnamed members are named by their index, i.e. `Some(T)` -> `0`
             const SymbolId param_sid = param->name ? context.symbol_id(param->name)
                                                    : context.symbol_id(std::to_string(i));

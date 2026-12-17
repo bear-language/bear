@@ -1,0 +1,26 @@
+// tests/hir/c24.br
+
+// aggregate members typed `var` are malformed and shouldn't crash
+
+struct S { var x = 1; } // oops
+struct Arr { [2]var x; } // oops
+union U { var x; i32 y; } // oops
+union U2 { var x = 1; i32 y; } // oops
+variant V { A(var a), B } // oops
+variant V2 { A(var), B } // oops
+
+// layout is needed mid-resolution here, after `_0` already resolved to `var`
+struct Mid {
+    var _0 = 1; // oops
+    var _1 = @sizeof(Mid); // oops, circular + no explicit type
+}
+
+var _0 = @sizeof(S);
+var _1 = @sizeof(Arr);
+var _2 = @sizeof(U);
+var _3 = @sizeof(U2);
+var _4 = @sizeof(V);
+var _5 = @sizeof(V2);
+var _6 = @sizeof(Mid);
+
+fn main() -> i32 => 0
