@@ -29,19 +29,7 @@
 - [ ] LLVM (minus closures)
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
-    - [ ] variants
-        - [ ] init 
-        - [ ] checking discrim
-        - [ ] match 
-        - [ ] `ExecMatch::scrutinee` is now the temp's init assignment
-    - [x] static var decls (globals, struct statics, local statics)
-        - [ ] statics initialized w/ the address of another static (`&i32 r = &S;`): needs a compt "address of static" value
-    - [ ] debug info (`-g`)
-        - [x] line tables, subprograms, lexical blocks, per-trap locations
-        - [x] locals + params w/ builtin, `str`, ptr
-        - [ ] aggregates: structs/unions/arrays/slices as composite types (offsets from `layout_for_type` / `offset_slice_for_type`), modules as `DINamespace`
-        - [ ] variants: `DW_TAG_variant_part` w/ the discriminant (see how rustc does it)
-        - [ ] generics: readable, distinct names for instantiated types and functions; right now conflicts are possible
+        - [ ] generics: readable, distinct names for instantiated types and functions; right now conflicts are possible, probably try to do something with canonical names to fix this
 
 #### function body resolution / runtime eval:
 
@@ -202,6 +190,7 @@ struct Closure<T, R, var F> {
     - [ ] eventually include builds of bearls / prompt download
 
 - [ ] Verify/implement debugger compatibility 
+    - [ ] variant debug info: gdb is good (`DW_TAG_variant_part`), lldb prints `{}`. emit a C-style union layout, or ship an lldb formatter
 
 #### chores
 - [ ] fix highlighting of "\\\\" in bear.nvim

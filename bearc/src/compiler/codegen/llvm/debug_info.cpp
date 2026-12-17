@@ -197,6 +197,72 @@ llvm::DIType* di_union_type(CodeGen& cg, TypeId tid) {
     return di_union;
 }
 
+// laid out like rust's enums, which debuggers understand:
+// struct { variant_part(discriminant) { variant(0): Field0 { members... }, ... } }
+llvm::DIType* di_variant_type(CodeGen& cg, TypeId tid) {
+    DebugInfoState& di = cg.get_debug_info();
+    Context& ctx = cg.get_hir_context();
+    const DefId did = ctx.type(tid).as<TypeVariant>().def_id;
+    if (const auto it = di.composites.find(did.raw()); it != di.composites.end()) {
+        return it->second;
+    }
+    llvm::StructType* variant_ty = lower_variant(cg, tid);
+    if (!variant_ty) {
+        return nullptr;
+    }
+    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    const llvm::StructLayout* layout = dl.getStructLayout(variant_ty);
+    const uint64_t size = layout->getSizeInBits();
+    const uint32_t align = dl.getABITypeAlign(variant_ty).value() * 8;
+    const Def& def = ctx.def(did);
+    llvm::DIFile* file = di_file_for_span(cg, def.span);
+    llvm::DICompositeType* di_variant
+        = di.builder->createStructType(di.cu, variant_ty->getName(), file, dwarf_line(def.span),
+                                       size, align, llvm::DINode::FlagZero, nullptr, nullptr);
+    di.composites[did.raw()] = di_variant;
+
+    llvm::Type* discrim_ty = variant_ty->getElementType(1);
+    llvm::DIDerivedType* discrim = di.builder->createMemberType(
+        di_variant, "discriminant", nullptr, 0, size_in_bits(cg, discrim_ty), 0,
+        layout->getElementOffsetInBits(1), llvm::DINode::FlagArtificial,
+        di_builtin_type(cg, def.as<DefVariant>().type_of_discriminant()));
+    llvm::DICompositeType* di_part
+        = di.builder->createVariantPart(di_variant, "", file, dwarf_line(def.span), size, align,
+                                        llvm::DINode::FlagZero, discrim, {});
+
+    llvm::SmallVector<llvm::Metadata*, 8> variants;
+    for (const auto fidx : ctx.ordered_defs_for(did)) {
+        const Def& field = ctx.def(fidx);
+        // each field's members, at their offsets from the start of the variant. scoped to the
+        // variant itself: scoping to the variant part makes llvm emit that part twice
+        llvm::DICompositeType* di_field = di.builder->createStructType(
+            di_variant, cg.symbol_ref(field.name), di_file_for_span(cg, field.span),
+            dwarf_line(field.span), size, align, llvm::DINode::FlagZero, nullptr, nullptr);
+        const auto members = field.as<DefVariantField>().members;
+        const auto offsets = ctx.offset_slice(ctx.offset_slice_for_def(ctx.def_id(fidx)).as_id());
+        llvm::SmallVector<llvm::Metadata*, 4> di_members;
+        for (HirSize i = 0; i < members.len(); ++i) {
+            const Def& member = ctx.def(members.get(i));
+            const TypeId member_tid = member.as<DefVariable>().type_id;
+            di_members.push_back(di.builder->createMemberType(
+                di_field, cg.symbol_ref(member.name), di_file_for_span(cg, member.span),
+                dwarf_line(member.span), size_in_bits(cg, lower_type(cg, member_tid)), 0,
+                ctx.offset(offsets.get(i)).raw() * 8, llvm::DINode::FlagZero,
+                di_type_for(cg, member_tid)));
+        }
+        di.builder->replaceArrays(di_field, di.builder->getOrCreateArray(di_members));
+        variants.push_back(di.builder->createVariantMemberType(
+            di_part, cg.symbol_ref(field.name), di_file_for_span(cg, field.span),
+            dwarf_line(field.span), size, align, 0,
+            llvm::ConstantInt::get(discrim_ty, field.member_idx), llvm::DINode::FlagZero,
+            di_field));
+    }
+    di.builder->replaceArrays(di_part, di.builder->getOrCreateArray(variants));
+    llvm::Metadata* part[] = {di_part};
+    di.builder->replaceArrays(di_variant, di.builder->getOrCreateArray(part));
+    return di_variant;
+}
+
 llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
     DebugInfoState& di = cg.get_debug_info();
     Context& ctx = cg.get_hir_context();
@@ -236,6 +302,8 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
         return di_struct_type(cg, tid);
     } else if (type.holds<TypeUnion>()) {
         return di_union_type(cg, tid);
+    } else if (type.holds<TypeVariant>()) {
+        return di_variant_type(cg, tid);
     } else if (type.holds<TypeSlice>()) {
         if (llvm::DIType* elem = di_type_for(cg, type.as<TypeSlice>().inner)) {
             result = di_fat_ptr_type(cg, ("[&]" + elem->getName()).str(), elem);
