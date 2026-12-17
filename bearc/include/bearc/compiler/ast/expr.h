@@ -285,6 +285,8 @@ typedef struct ast_expr_defined {
 typedef struct ast_expr_has_contract {
     ast_type_t* type;
     ast_expr_t* contract;
+    /// `@all_members_have_contract`
+    bool all_members;
 } ast_expr_has_contract_t;
 
 typedef struct ast_expr_generic_id {

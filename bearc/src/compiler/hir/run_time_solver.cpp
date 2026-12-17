@@ -4671,7 +4671,8 @@ OptId<ExecId> RuntimeSolver::solve_struct_for_in(FileId fid, LexicalCtx lctx,
     bool has_contract = false;
     if (contract_origin.has_value()) {
         context.contract_set_for_struct_did(struct_did).for_each([&](auto entry) {
-            has_contract = context.contract_origin(entry.key()) == contract_origin.as_id();
+            has_contract = entry.val().has_value()
+                           && context.contract_origin(entry.key()) == contract_origin.as_id();
             return !has_contract;
         });
     }

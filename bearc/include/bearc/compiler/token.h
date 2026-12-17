@@ -128,6 +128,7 @@ typedef enum token_type {
     TOK_STATIC_ASSERT,       // @static_assert
     TOK_DEFINED,             // @defined
     TOK_HAS_CONTRACT,        // @has_contract
+    TOK_ALL_MEMBERS_HAVE_CONTRACT, // @all_members_have_contract
     TOK_INFERABLE_AS,        // @inferable_as
     TOK_ERR,                 // @err
     TOK_WARN,                // @warn

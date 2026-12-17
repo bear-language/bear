@@ -39,6 +39,7 @@ static uint8_t preunary_prec_map[TOK__NUM] = {
     [TOK_SAME_TYPE] = 3,    [TOK_STATIC_ASSERT] = 3,
     [TOK_TYPE_TO_STR] = 3,  [TOK_DEFINED] = 3,
     [TOK_HAS_CONTRACT] = 3, [TOK_INFERABLE_AS] = 3,
+    [TOK_ALL_MEMBERS_HAVE_CONTRACT] = 3,
     [TOK_ERR] = 3,          [TOK_WARN] = 3,
     [TOK_NOTE] = 3,         [TOK_HELP] = 3,
     [TOK_MEMBERS_OF] = 3,   [TOK_STATICS_OF] = 3,

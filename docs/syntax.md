@@ -69,6 +69,7 @@
         - `@static_assert` `(` Expression \[, Expression]? `)`, parentheses may be elided 
         - `@defined` `(` Identifier | MemberAccess(es)... `)`, parentheses may be elided
         - `@has_contract` `(` Identifier, Identifer `)`
+        - `@all_members_have_contract` `(` Identifier, Identifer `)`
         - `@inferable_as` `(` Type, Type `)`
         - `@err` | `@warn` | `@note` | `@help` `(` Expression \[`,` Expression]? `)`, parentheses may be elided
         - `@members_of` Type
@@ -93,13 +94,14 @@
         - PackParameter: Type `...` Identifier
     - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
-    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? HasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
+        - *StructHasClause*: `has` `(` \[`!`? Contract\] `+`? \[`!`? Contract\](s) `)`
+    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
     - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` `;` | `{` BodyStatement(s) `}`
     - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: `implicit`? Identifier \[`(` \[Type Identifier?\](s) `)`\]?, `implicit` requires exactly one member; unnamed members are named by their index
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `{` \[MethodPrototype | AssociatedType\](s) `}`
         - *AssociatedType*: `deftype` Identifier `;`
-    - | *ContractImplementation*: `contract` \[ScopableIdentier | Generic\] `for` Type `;` | `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`
+    - | *ContractImplementation*: `contract` `!`? \[ScopableIdentier | Generic\] `for` Type `;` | `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`
     - | *UnionDeclaration*: Visibility `union` Identifier `{` MemberVariableDeclaration(s) `}`
     - | *ExternBlock*: `extern` ExternalLanguage `{` FunctionDeclaration(s) `}`
         - a bodiless `extern C` FunctionDeclaration may end its Parameters with `...` to be variadic: `fn printf(*char fmt, ...) -> i32;`

@@ -2584,8 +2584,9 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return {};
     }
 
-    return context.emplace_exec(ExecConst{context.type_has_contract(def_visitor, tid, did)}, span,
-                                true);
+    const bool has = has_ctr.all_members ? def_visitor.all_members_have_contract(tid, did)
+                                         : def_visitor.type_has_or_gains_contract(tid, did, false);
+    return context.emplace_exec(ExecConst{has}, span, true);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_is(FileId fid, ScopeId scope, ExecId eid,

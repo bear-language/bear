@@ -92,6 +92,13 @@ void for_each_signature_pair(const Context& context, DefId ct_did, DefId fn_did,
     }
 }
 
+/// `!Foo` opts out of `Foo`
+bool is_opt_out(const ast_expr_t* contract) { return contract->type == AST_EXPR_PRE_UNARY; }
+
+const ast_expr_t* without_opt_out(const ast_expr_t* contract) {
+    return is_opt_out(contract) ? contract->expr.unary.expr : contract;
+}
+
 } // namespace
 
 void DefVisitor::resolve_top_level_definitions() {
@@ -1196,7 +1203,7 @@ OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefI
 }
 
 bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid,
-                                      DefId contract_did) {
+                                      DefId contract_did, bool diag, bool gaining) {
 
     const Def owner_def = context.def(owner_did);
     const bool owner_is_struct = context.is_struct_def(owner_did);
@@ -1265,6 +1272,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         }
 
         if (maybe_matching_named_func_in_struct.empty()) {
+            if (!diag) {
+                return true;
+            }
             auto d0 = context.emplace_diagnostic_with_message_value(
                 context.name_span_for_def(owner_did), diag_code::only_message_value_is_meaningful,
                 diag_type::error,
@@ -1304,13 +1314,18 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         };
 
         if (const auto maybe_instance
-            = try_instance_for_contract_fn(matched_fn_did, ct_func_did, contract_request_span)) {
+            = gaining ? OptId<DefId>{}
+                      : try_instance_for_contract_fn(matched_fn_did, ct_func_did,
+                                                     contract_request_span)) {
             matched_fn_did = maybe_instance.as_id();
         }
 
         const Def& matching_def = context.def(matched_fn_did);
 
         if (!matching_def.holds<DefFunction>()) {
+            if (!diag) {
+                return true;
+            }
             const auto code = matching_def.holds<DefGenericFunction>()
                                   ? diag_code::raw_use_of_generic_function
                                   : diag_code::not_a_function;
@@ -1330,6 +1345,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         }
 
         if (contract_def.compt && !matching_def.compt) {
+            if (!diag) {
+                return true;
+            }
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 matching_def.span, diag_code::should_be_declared_compt, diag_type::error,
                 DiagnosticSymbolBeforeMessage{.sid = matching_def.name}));
@@ -1340,6 +1358,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         }
 
         if (!context.func_sigs_match_for_contract(ct_func_did, matched_fn_did, self_tid)) {
+            if (!diag) {
+                return true;
+            }
             dlinker.link(context.emplace_diagnostic(
                 context.name_span_for_def(matched_fn_did),
                 diag_code::only_message_value_is_meaningful, diag_type::error,
@@ -1386,6 +1407,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                 if (context.equivalent_type_ignoring_mut(bound->tid, deduced)) {
                     return;
                 }
+                cooked = true;
+                if (!diag) {
+                    return;
+                }
                 const SymbolId name = context.def(assoc.as_id()).name;
                 const Span deduced_span = context.type(deduced).span;
                 dlinker.link(context.emplace_diagnostic_with_message_value(
@@ -1405,8 +1430,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                 dlinker.link(context.emplace_diagnostic_with_message_value(
                     ct_func_def.span, diag_code::declared_in_contract_here, diag_type::note,
                     DiagnosticSymbolBeforeMessage{.sid = ct_func_def.name}));
-                cooked = true;
             });
+        if (cooked && !diag) {
+            return true;
+        }
     }
 
     for (auto didx = contract.associated_types.begin();
@@ -1414,6 +1441,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         const Def& assoc_def = context.def(context.def_id(didx));
         if (std::ranges::contains(bindings, context.def_id(didx), &AssocBinding::assoc)) {
             continue;
+        }
+        if (!diag) {
+            return true;
         }
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_request_span, diag_code::does_not_name_associated_type, diag_type::error,
@@ -1448,6 +1478,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         if (maybe_eid.empty() || !context.exec(maybe_eid.as_id()).holds<ExecConst>()) {
             cooked = true;
         } else if (!context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>()) {
+            if (!diag) {
+                return true;
+            }
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 contract_request_span, diag_code::does_not_satisfy_requires_clause_of,
                 diag_type::error,
@@ -1471,12 +1504,88 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         }
     }
 
-    if (cooked) {
+    if (cooked && diag) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_def.span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = contract_def.name}));
     }
     return cooked;
+}
+
+bool DefVisitor::type_has_or_gains_contract(TypeId tid, DefId contract_did, bool diag) {
+    if (context.type_has_contract(*this, tid, contract_did)) {
+        return true;
+    }
+    const TypeId self_tid = context.with_mut(context.try_decay(tid), false);
+    // `Destruct` changes semantics, so it's never gained implicitly
+    if (contract_did == context.destruct_contract_did()
+        || TypeTransformer<TypeContainsVar>{context}(self_tid)) {
+        return false;
+    }
+    const auto maybe_nominal_did = context.try_nominal_def_for_type(self_tid);
+    if (maybe_nominal_did.has_value()) {
+        visit_and_resolve_if_needed(maybe_nominal_did.as_id());
+    }
+    auto [contract_set, method_scope]
+        = context.contract_set_and_method_scope_for_type(self_tid, context.type(self_tid).span);
+    if (contract_set.at(contract_did).is_tomb()) {
+        // only to explain why, since the outcome can't change
+        if (diag && maybe_nominal_did.has_value()) {
+            try_satisfy_contract(maybe_nominal_did.as_id(), method_scope, self_tid, contract_did,
+                                 true, true);
+        }
+        return false;
+    }
+    // gained entries are their own source, so explicit ones can replace them; inserted up front so
+    // cycles (e.g. through a `requires`) assume it's satisfied
+    contract_set.insert(contract_did, contract_did);
+    if (!try_satisfy_contract(maybe_nominal_did.get_or(contract_did), method_scope, self_tid,
+                              contract_did, diag && maybe_nominal_did.has_value(), true)) {
+        return true;
+    }
+    contract_set.insert(contract_did, OptTombId<DefId>{Opt::tomb});
+    return false;
+}
+
+bool DefVisitor::all_members_have_contract(TypeId tid, DefId contract_did) {
+    const TypeId decayed = context.try_decay(tid);
+    const auto members_have_it = [&](IdSlice<DefId> members) {
+        for (const auto didx : members) {
+            const Def& member = context.def(visit_and_resolve_if_needed(context.def_id(didx)));
+            if (member.holds<DefVariable>()
+                && !type_has_or_gains_contract(member.as<DefVariable>().type_id, contract_did,
+                                               false)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (context.type(decayed).holds<TypeArr>()) {
+        return type_has_or_gains_contract(context.type(decayed).as<TypeArr>().inner, contract_did,
+                                          false);
+    }
+    const auto maybe_did = context.try_def_for_type(decayed);
+    if (maybe_did.empty()) {
+        return type_has_or_gains_contract(decayed, contract_did, false);
+    }
+    const Def& d = context.def(visit_and_resolve_if_needed(maybe_did.as_id()));
+    if (d.holds<DefStruct>()) {
+        return members_have_it(d.as<DefStruct>().ordered_members);
+    }
+    if (d.holds<DefUnion>()) {
+        return members_have_it(d.as<DefUnion>().ordered_members);
+    }
+    if (d.holds<DefVariant>()) {
+        for (const auto didx : d.as<DefVariant>().ordered_members) {
+            const Def& field = context.def(context.def_id(didx));
+            if (field.holds<DefVariantField>()
+                && !members_have_it(field.as<DefVariantField>().members)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return type_has_or_gains_contract(decayed, contract_did, false);
 }
 
 bool DefVisitor::try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,
@@ -1608,6 +1717,12 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
 
     for (size_t i = 0; i < contracts.len; ++i) {
         const ast_expr_t* contract = contracts.start[i];
+        if (is_opt_out(contract)) {
+            context.emplace_diagnostic(Span{context, fid, contract},
+                                       diag_code::cannot_opt_out_of_contracts_here,
+                                       diag_type::error);
+            return {};
+        }
         if (!valid(contract)) {
             return {};
         }
@@ -1683,6 +1798,12 @@ static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* co
                                                             const ast_expr_t* contract,
                                                             DiagLinker& dlinker) {
     const auto t = contract->type;
+    if (is_opt_out(contract)) {
+        dlinker.link(context.emplace_diagnostic(Span{context, fid, contract},
+                                                diag_code::cannot_opt_out_of_contracts_here,
+                                                diag_type::error));
+        return {};
+    }
     if (t != AST_EXPR_ID && t != AST_EXPR_GENERIC_ID) {
         return {};
     }
@@ -1735,16 +1856,18 @@ DefVisitor::supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId 
     llvm::SmallVector<Span> clause_spans{};
     DiagLinker dlinker{context};
     for (HirSize i = 0; i < contracts.len; i++) {
+        const ast_expr_t* contract = without_opt_out(contracts.start[i]);
         const auto maybe_contract_did
-            = resolve_contract_ref(fid, containing_scope, contracts.start[i], dlinker);
+            = resolve_contract_ref(fid, containing_scope, contract, dlinker);
         if (maybe_contract_did.empty()) {
             continue;
         }
         const DefId contract_did = maybe_contract_did.as_id();
         // try to insert contract into struct's scope
         auto& contract_set = context.contract_set_for_struct_did(did);
-        const Span clause_span = contract_ref_span(context, fid, contracts.start[i]);
-        if (const auto first_source = contract_set.at(contract_did)) {
+        const Span clause_span = contract_ref_span(context, fid, contract);
+        if (const auto first_source = contract_set.at(contract_did);
+            first_source && first_source.as_id() != contract_did) {
             // do diagnostics for the redefinition
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 clause_span, diag_code::already_has_contract, diag_type::error,
@@ -1757,6 +1880,10 @@ DefVisitor::supply_and_get_contracts_for_struct(ScopeId containing_scope, DefId 
                              ? note_first_satisfied_here(
                                    clause_spans[earlier - contract_dids.begin()], contract_did)
                              : note_first_satisfied_here(first_source.as_id(), contract_did));
+            continue;
+        }
+        if (is_opt_out(contracts.start[i])) {
+            contract_set.insert(contract_did, OptTombId<DefId>{Opt::tomb});
             continue;
         }
         contract_set.insert(contract_did, did);
@@ -1772,7 +1899,8 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
     const FileId fid = context.def(did).span.file_id;
     const ScopeId scope = context.containing_scope(did);
     DiagLinker dlinker{context};
-    const auto maybe_contract_did = resolve_contract_ref(fid, scope, impl.contract, dlinker);
+    const ast_expr_t* contract = without_opt_out(impl.contract);
+    const auto maybe_contract_did = resolve_contract_ref(fid, scope, contract, dlinker);
     const auto maybe_for_tid = TypeResolver{context, *this}.resolve_type(fid, scope, impl.for_type);
     const auto poison_fns = [this, did] {
         for (const auto didx : context.static_defs_for(did)) {
@@ -1815,14 +1943,20 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
 
     auto [contract_set, method_scope]
         = context.contract_set_and_method_scope_for_type(for_tid, for_span);
-    if (const auto first_source = contract_set.at(contract_did)) {
+    if (const auto first_source = contract_set.at(contract_did);
+        first_source && first_source.as_id() != contract_did) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
-            contract_ref_span(context, fid, impl.contract), diag_code::already_has_contract,
+            contract_ref_span(context, fid, contract), diag_code::already_has_contract,
             diag_type::error,
             DiagnosticSymbolBeforeAndAfterMessage{
                 .before_sid = context.symbol_id(type_to_string_without_muts(context, for_tid)),
                 .after_sid = context.def(contract_did).name}));
         dlinker.link(note_first_satisfied_here(first_source.as_id(), contract_did));
+        return;
+    }
+    if (is_opt_out(impl.contract)) {
+        contract_set.insert(contract_did, OptTombId<DefId>{Opt::tomb});
+        poison_fns();
         return;
     }
     contract_set.insert(contract_did, did);
@@ -1860,7 +1994,8 @@ void DefVisitor::begin_contract_impl_resolution() {
     std::vector<std::pair<DefId, DefId>> origin_and_impl;
     std::vector<DefId> unkeyed;
     for (const DefId impl_did : context.contract_impls()) {
-        const ast_expr_t* contract = context.def_ast_node(impl_did)->stmt.contract_impl.contract;
+        const ast_expr_t* contract
+            = without_opt_out(context.def_ast_node(impl_did)->stmt.contract_impl.contract);
         OptId<DefId> maybe_origin{};
         if (contract->type == AST_EXPR_ID || contract->type == AST_EXPR_GENERIC_ID) {
             const auto id_slice = contract->type == AST_EXPR_ID ? contract->expr.id.slice

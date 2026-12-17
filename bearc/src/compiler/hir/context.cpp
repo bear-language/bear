@@ -4314,6 +4314,25 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
     const auto maybe_fn_did = look_up_variable(scope, symbol_id<"default">());
 
     if (maybe_fn_did.empty()) {
+        // `{}`, when every member has an initializer
+        const DefId struct_did = named_struct ? type(tid).as<TypeStruct>().def_id : DefId{};
+        if (const auto maybe_struct
+            = named_struct ? def(struct_did).try_as<DefStruct>() : std::nullopt) {
+            const IdSlice<DefId> members = maybe_struct->ordered_members;
+            llvm::SmallVector<ExecId> member_inits{};
+            for (const auto didx : members) {
+                const auto maybe_var = def(didx).try_as<DefVariable>();
+                if (!maybe_var || maybe_var->compt_value.empty()) {
+                    break;
+                }
+                member_inits.push_back(maybe_var->compt_value.as_id());
+            }
+            if (member_inits.size() == members.len()) {
+                return emplace_exec(ExecStructInit{.member_inits = freeze_id_vec(member_inits),
+                                                   .struct_def_id = struct_did},
+                                    span, true);
+            }
+        }
         report_problem();
         return {};
     }
@@ -5348,8 +5367,8 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                     bool cooked = false;
                     for (auto didx = contracts.begin(); didx != contracts.end(); ++didx) {
                         DefId contract_did = def_id(didx);
-                        if (!type_has_contract(def_visitor, tid,
-                                               def_visitor.visit_as_dependent(contract_did))) {
+                        if (!def_visitor.type_has_or_gains_contract(
+                                tid, def_visitor.visit_as_dependent(contract_did), true)) {
                             dl.link(emplace_diagnostic_with_message_value(
                                 type(tid).span, diag_code::does_not_have_contract, diag_type::error,
                                 DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter{

@@ -150,6 +150,7 @@ enum class diag_code : uint16_t {
     immutable_reference_to_mut_value_is_malformed,
     redundant_mut_reference_to_mut_value,
     already_has_contract,
+    cannot_opt_out_of_contracts_here,
     first_satisfied_here,
     defined_in_this_contract_impl,
     contracts_cannot_be_implemented_for_reference_types,

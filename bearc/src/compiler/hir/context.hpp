@@ -1015,7 +1015,8 @@ class Context {
     [[nodiscard]] TypeId drop_normal_type(TypeId tid);
 
     /// contract -> where it was first satisfied: the contract impl, or the struct for `has` clauses
-    using ContractSet = InlineIdMap<DefId, DefId>;
+    /// (tomb if opted out of or failed to be gained)
+    using ContractSet = InlineIdMap<DefId, OptTombId<DefId>>;
     [[nodiscard]] HirSize record_contract_clause_spans(llvm::ArrayRef<Span> spans) {
         const auto begin = static_cast<HirSize>(contract_clause_spans.size());
         contract_clause_spans.append(spans.begin(), spans.end());

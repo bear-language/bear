@@ -70,7 +70,10 @@ class DefVisitor {
                                                             Span request_span);
     /// try to satisfy a contract for `self_tid` with the functions in `scope`, where `owner_did` is
     /// the struct or contract impl providing them
-    bool try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid, DefId contract_did);
+    /// returns at the first failure w/o diagnosing unless `diag`; `gaining` doesn't instantiate
+    /// generic functions, since that'd diagnose things the type never promised
+    bool try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid, DefId contract_did,
+                              bool diag = true, bool gaining = false);
 
     /// try to satisfy contracts for a struct upon construction
     bool try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,
@@ -93,6 +96,9 @@ class DefVisitor {
     void resolve_top_level_definitions();
     /// visit a DefId where the def being visited is depended on by the visitor
     DefId visit_as_dependent(DefId def);
+    /// whether `tid` has `contract_did`, gaining it if it satisfies it (checked once per type)
+    [[nodiscard]] bool type_has_or_gains_contract(TypeId tid, DefId contract_did, bool diag);
+    [[nodiscard]] bool all_members_have_contract(TypeId tid, DefId contract_did);
 
     DefId visit_and_check_for_circular_instantiation(DefId def);
 

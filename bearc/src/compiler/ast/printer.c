@@ -683,7 +683,8 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_closing_green_brace();
         break;
     case AST_EXPR_HAS_CONTRACT:
-        print_title("@has_contract");
+        print_title(expr.expr.has_contract.all_members ? "@all_members_have_contract"
+                                                       : "@has_contract");
         print_delineator_from_type(TOK_LPAREN);
         print_type(expr.expr.has_contract.type);
         print_delineator_from_type(TOK_COMMA);

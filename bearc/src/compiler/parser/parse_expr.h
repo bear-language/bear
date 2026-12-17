@@ -113,6 +113,8 @@ ast_expr_t* parse_expr_contract(parser_t* p);
 
 /// parse the clause has(Foo0, Foo1, Foo2)
 ast_slice_of_exprs_t parse_has_contracts_clause(parser_t* p);
+/// a contract, or `!` and a contract to opt out of it
+ast_expr_t* parse_expr_contract_or_opt_out(parser_t* p);
 
 ast_expr_t* parse_expr_ternary_if(parser_t* p, ast_expr_t* lhs);
 

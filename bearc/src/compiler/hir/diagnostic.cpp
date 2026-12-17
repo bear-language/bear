@@ -277,6 +277,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "redundant mutable reference to mutable value type";
     case diag_code::already_has_contract:
         return "already has contract";
+    case diag_code::cannot_opt_out_of_contracts_here:
+        return "contracts can only be opted out of in a struct's `has` clause or a contract impl";
     case diag_code::first_satisfied_here:
         return "first satisfied here";
     case diag_code::defined_in_this_contract_impl:

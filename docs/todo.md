@@ -3,23 +3,10 @@
 #### priority
 
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
+    - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
-
-- [ ] contract improvements
-    - [ ] `try_satisfy_contract` needs to take a bool flag to diag or not, `has` diags but `@has_contract` doesn't.
-    - [ ] always allow types to automatically "gain" contracts if asked (i.e. `T has Foo` or `@has_contract(T, Foo)`) they can satisfy satisfy it (regardless of explicit satisfaction)
-        - only eval this once and track with OptTombId -> none = not checked, tomb = checked and failed, some = checked and has
-    - [x] requires clauses: single boolean predicates in a contract 
-        - `contract Foo requires some_predicate_expr {}` 
-        - make sure to pass the checked type thru `Self` to the predicate on satisfaction check
-    - [x] associated types (`deftype I;`), deduced from signatures
-        - [ ] naming them from outside (`ArrList<i32>..I`)
-    - [ ] add `@all_members_have_contract(Foo)` which works on all types (non-agregates just return whether they themselves have it)
-        - good use example(`Send`/`Sync`): `contract Send requires @all_members_have_contract(Send)` -> this example will be a tiny bit tricky getting around circular def issues (although its fairly easy)
-    - [ ] better implicit `Default` for structs (i.e. when `{}` is legal since all members have explicit initializers)
-    - [ ] allow `struct Foo has !Bar` to allow for opting out of contracts, internally just set the contract state as OptTombId::tomb
-
+ 
 - [ ] add `@is_instance(Foo::<"meow">)` using parser trick (scoped_id, gen_args) then check if an instantiation exists w/o actually attempting one
 
 - [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
@@ -81,7 +68,6 @@ struct Closure<T, R, var F> {
     - [ ] depends on future decisions: `-pthread`, `-nostdlib -nostartfiles` for freestanding, `-fsanitize=...`
 
 - [ ] std on windows
-    - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
     - [ ] `print`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
     - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
     - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names

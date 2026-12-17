@@ -476,6 +476,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     case TOK_SAME_TYPE:
         return parse_expr_same_type(p);
     case TOK_HAS_CONTRACT:
+    case TOK_ALL_MEMBERS_HAVE_CONTRACT:
         return parse_expr_has_contract(p);
     case TOK_STATIC_ASSERT:
         return parse_expr_static_assert(p);
@@ -616,10 +617,8 @@ ast_expr_t* parse_expr_has_contract(parser_t* p) {
     ast_expr_t* ex = parser_alloc_expr(p);
     ex->type = AST_EXPR_HAS_CONTRACT;
 
-    token_t* tts_tkn = parser_expect_token(p, TOK_HAS_CONTRACT);
-    if (!tts_tkn) {
-        return parser_sync_expr(p);
-    }
+    token_t* tts_tkn = parser_eat(p);
+    ex->expr.has_contract.all_members = tts_tkn->type == TOK_ALL_MEMBERS_HAVE_CONTRACT;
 
     token_t* lparen = parser_expect_token(p, TOK_LPAREN);
 
@@ -1370,6 +1369,20 @@ ast_expr_t* parse_expr_contract(parser_t* p) {
     return id;
 }
 
+ast_expr_t* parse_expr_contract_or_opt_out(parser_t* p) {
+    token_t* bang = parser_match_token(p, TOK_BOOL_NOT);
+    if (!bang) {
+        return parse_expr_contract(p);
+    }
+    ast_expr_t* opt_out = parser_alloc_expr(p);
+    opt_out->type = AST_EXPR_PRE_UNARY;
+    opt_out->expr.unary.op = bang;
+    opt_out->expr.unary.expr = parse_expr_contract(p);
+    opt_out->first = bang;
+    opt_out->last = parser_prev(p);
+    return opt_out;
+}
+
 ast_slice_of_exprs_t parse_has_contracts_clause(parser_t* p) {
     spill_arr_ptr_t ids;
     spill_arr_ptr_init(&ids);
@@ -1377,7 +1390,7 @@ ast_slice_of_exprs_t parse_has_contracts_clause(parser_t* p) {
     token_t* l_paren = parser_match_token(p, TOK_LPAREN);
     if (!parser_peek_match(p, TOK_RPAREN)) {
         do {
-            *((ast_expr_t**)spill_arr_ptr_emplace(&ids)) = parse_expr_contract(p);
+            *((ast_expr_t**)spill_arr_ptr_emplace(&ids)) = parse_expr_contract_or_opt_out(p);
         } while (parser_match_token(p, TOK_PLUS));
     }
     if (l_paren) {

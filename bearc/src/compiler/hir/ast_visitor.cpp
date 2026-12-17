@@ -529,6 +529,9 @@ TopLevelInfo FileAstVisitor::top_level_info_for(const ast_stmt_t* stmt) {
     }
     case AST_STMT_CONTRACT_IMPL: {
         const ast_expr_t* contract = stmt->stmt.contract_impl.contract;
+        if (contract->type == AST_EXPR_PRE_UNARY) {
+            contract = contract->expr.unary.expr; // `!Foo`
+        }
         const token_ptr_slice_t ids = contract->type == AST_EXPR_GENERIC_ID
                                           ? contract->expr.generic_id.slice
                                           : contract->expr.id.slice;

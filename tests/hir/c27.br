@@ -1,0 +1,33 @@
+// tests/hir/c27.br
+
+// types gain contracts they satisfy when asked, unless they opt out with `!`
+
+mod test {
+
+contract Send requires @all_members_have_contract(Self, Send) {}
+contract Greet { fn hi() -> i32; }
+
+struct Node { i32 v; *Node next; }  // gains `Send`, the cycle thru `*Node` assumes it
+struct Cell has !Send { i32 v; }
+struct Holder { Cell c; }           // doesn't gain it, since `Cell` opted out
+contract !Send for f64;
+
+struct Friendly { fn hi() -> i32 => 1 }
+struct Rude { fn hi() -> i64 => 1 }
+
+var _0 = @static_assert @has_contract(Node, Send) && @has_contract(i32, Send);
+var _1 = @static_assert !@has_contract(Holder, Send) && !@has_contract(f64, Send);
+var _2 = @static_assert @has_contract(Friendly, Greet) && !@has_contract(Rude, Greet);
+
+fn greet<T has(Greet)>() -> i32 => T..hi() // oops
+fn sendable<T has(!Send)>() {} // oops, only structs and contract impls opt out
+
+struct Defaults { i32 a = 1; i32 b = 2; } // implicitly `Default`, since `{}` is legal
+
+} // mod test
+
+fn main() -> i32 {
+    use test..*;
+    Defaults d;
+    return greet::<Friendly>() + greet::<Rude>() + d.a; // oops, `Rude::hi` returns `i64`
+}

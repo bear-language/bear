@@ -1214,7 +1214,7 @@ static ast_stmt_t* parse_stmt_member_fn(parser_t* p) {
 static ast_stmt_t* parse_stmt_contract_impl(parser_t* p, token_t* contract_tkn) {
     ast_stmt_t* stmt = parser_alloc_stmt(p);
     stmt->type = AST_STMT_CONTRACT_IMPL;
-    stmt->stmt.contract_impl.contract = parse_expr_contract(p);
+    stmt->stmt.contract_impl.contract = parse_expr_contract_or_opt_out(p);
     if (stmt->stmt.contract_impl.contract->type == AST_EXPR_INVALID
         || !parser_expect_token(p, TOK_FOR)) {
         return parser_sync_stmt(p);
