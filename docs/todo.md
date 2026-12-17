@@ -6,6 +6,8 @@
 
 - [ ] add `@is_debug`, use this as the default for the `HeapAllocator` check default value
 
+- [ ] add `implict` kw for variant fields w/ one argument, make param name optional
+
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
 - [ ] contract improvements

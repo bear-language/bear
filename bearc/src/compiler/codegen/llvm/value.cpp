@@ -174,12 +174,13 @@ const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {
     }
     const std::string_view name
         = struct_ty.anonymous ? "anon" : ctx.symbol(ctx.def(struct_ty.def_id).name);
+    // measure a literal struct: the DataLayout caches layouts, so a named type must not be
+    // measured before its body is final
+    if (dl.getTypeAllocSize(llvm::StructType::get(cg.get_llvm_context(), elems)) != layout.width) {
+        pad_to(layout.width);
+    }
     lowered.type = llvm::StructType::create(cg.get_llvm_context(), elems,
                                             llvm::StringRef{name.data(), name.size()});
-    if (dl.getTypeAllocSize(lowered.type) != layout.width) {
-        pad_to(layout.width);
-        lowered.type->setBody(elems);
-    }
     return &(structs[struct_ty.def_id.raw()] = std::move(lowered));
 }
 
