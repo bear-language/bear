@@ -32,7 +32,11 @@ contract Allocator {
 
 variant AllocCheck { On, Off }
 
-struct HeapAllocator<T = u8, AllocCheck CHECK = AllocCheck..Off> has TypedAllocator<T> + Allocator + Default + Destruct {
+hid compt fn alloc_check() -> AllocCheck => AllocCheck..On if @debug else AllocCheck..Off
+
+struct HeapAllocator
+        <T = u8, AllocCheck CHECK = alloc_check()> 
+        has TypedAllocator<T> + Allocator + Default + Destruct {
     compt bool CHECKED = CHECK is AllocCheck..On;
 
     // live allocations; only counted when checked
