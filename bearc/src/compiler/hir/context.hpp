@@ -12,7 +12,6 @@
 #include "cli/args.h"
 #include "compiler/ast/expr.h"
 #include "compiler/ast/stmt.h"
-#include "compiler/hir/arena_str_hash_map.hpp"
 #include "compiler/hir/deduction.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/def_visitor.hpp"
@@ -28,6 +27,7 @@
 #include "compiler/hir/layout.hpp"
 #include "compiler/hir/node_vector.hpp"
 #include "compiler/hir/scope.hpp"
+#include "compiler/hir/symbol_hash_map.hpp"
 #include "compiler/hir/type.hpp"
 #include "compiler/token.h"
 #include "utils/data_arena.hpp"
@@ -1249,7 +1249,7 @@ class Context {
     /// const char* -> hir::SymbolId
     DataArena symbol_storage_arena;
     DataArena symbol_map_arena;
-    StrIdHashMap<SymbolId> str_to_symbol_id_map;
+    SymbolHashMap str_to_symbol_id_map;
     IdVector<SymbolId> symbol_ids;
     NodeVector<Symbol> symbols;
 

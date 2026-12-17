@@ -658,7 +658,7 @@ bool Context::has_flag(cli_flag_e flag) const noexcept { return args.flags[flag]
 SymbolId Context::symbol_id(std::string_view sv) { return symbol_id(sv.data(), sv.length()); }
 SymbolId Context::symbol_id(const token_t* tkn) { return symbol_id(tkn->start, tkn->len); }
 SymbolId Context::symbol_id(const char* start, size_t len) {
-    OptId<SymbolId> maybe_symbol = str_to_symbol_id_map.atn(start, len);
+    OptId<SymbolId> maybe_symbol = str_to_symbol_id_map.at({start, len});
     if (maybe_symbol.has_value()) {
         return maybe_symbol.as_id();
     }
@@ -669,7 +669,7 @@ SymbolId Context::symbol_id(const char* start, size_t len) {
     // make sym
     SymbolId sym_id = this->symbols.emplace_and_get_id(std::string_view{sym_data, len});
     // register sym into map for future fast and cosistent access
-    str_to_symbol_id_map.emplacen(sym_data, len, sym_id);
+    str_to_symbol_id_map.insert({sym_data, len}, sym_id);
     // give sym_id now that it's fully interned
     return sym_id;
 }

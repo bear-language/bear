@@ -14,8 +14,7 @@
     - [ ] add a `bearc --init` to fill in a build.br as well (this should make a `.bearls` files)
     - [ ] use the `build.br` system instead of normal compilation via `bearc --build` (this should also fill in a `.bearls` file appropriately)
 
-
-- [ ] LLVM (minus closures)
+- [ ] LLVM 
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
         - [ ] generics: readable, distinct names for instantiated types and functions; right now conflicts are possible, probably try to do something with canonical names to fix this
@@ -92,10 +91,6 @@ struct Closure<T, R, var F> {
 
 - [ ] `@str(ptr, len)`, ctor for `str`
 
-- [ ] generics
-    - [ ] maybe: generic deftypes e.g. `deftype MutDecay<T> = mut decay T;` 
-    - [ ] maybe: generic functions inside contracts?
-
 - [ ] reflection improvements
         - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
 
@@ -110,7 +105,6 @@ struct Closure<T, R, var F> {
 
 - [ ] `@embed_str` to embed bytes of a file. make sure it's within the root file's parent path and also set a size limit. probably 64 MB
     - [ ] use a replacement cpp data structure that isn't strimap for the intern pool cuz:
-        - [ ] strimap truncates/compares keys at NUL (`hash_str`/`strcmp`/`strlen` in emplace, `strncmp` in atn) -> incorrect collisions, so store len + use `hash_strn`/`memcmp`
         - [ ] strimap copies keys into its own arena -> every embed stored twice; point at the interned bytes instead
 
 #### language server / ContextDatabase stuff
@@ -140,7 +134,6 @@ struct Closure<T, R, var F> {
 - [ ] better type queries -> good enough for `replace with canonical type` code actions
 
 #### optimizations
-- [ ] use `register_parallel` if num_files > 4 && (nproc >= 2)?
 - [ ] `hir::Context` ctor that takes a stale context and a list of updated files, and then based on the stale context's files (necessary for above flag and also AST reuse for the future LSP):
 ```
     for every file in stale context:
