@@ -91,9 +91,6 @@ struct Closure<T, R, var F> {
 
 - [ ] `@str(ptr, len)`, ctor for `str`
 
-- [ ] reflection improvements
-        - [ ] implement use `foo.@id(str_val)` or `foo.@id(str_val)()` to compile-time reflect on members (relatively easy but tedious on some special-casing inside the compile-time solver)
-
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
     - [ ] impl `try foo` syntax sugar for `Opt` and `Err`
@@ -151,8 +148,8 @@ struct Closure<T, R, var F> {
 
 #### misc. backends
 - [ ] get `--target=foo-foo-foo` or whatever working 
-- [ ] figure out emscripten backend
-- [ ] C backend
+- [ ] figure out emscripten backend for online demos
+- [ ] C backend for fun
 
 #### ffi
 - [ ] automatic extern functions and struct definition exports for static libraries
