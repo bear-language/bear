@@ -400,11 +400,11 @@ static ast_expr_t* parse_expr_todo_or_panic(parser_t* p) {
     return ex;
 }
 
-static ast_expr_t* parse_expr_in_compt(parser_t* p) {
+static ast_expr_t* parse_expr_nullary_builtin(parser_t* p, token_type_e tok, ast_expr_type_e type) {
     ast_expr_t* ex = parser_alloc_expr(p);
-    ex->type = AST_EXPR_IN_COMPT;
+    ex->type = type;
 
-    token_t* first_tkn = parser_expect_token(p, TOK_IN_COMPT);
+    token_t* first_tkn = parser_expect_token(p, tok);
     if (!first_tkn) {
         return parser_sync_expr(p);
     }
@@ -511,7 +511,9 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     case TOK_PTR_READ:
         return parse_expr_ptr_intrinsic(p);
     case TOK_IN_COMPT:
-        return parse_expr_in_compt(p);
+        return parse_expr_nullary_builtin(p, TOK_IN_COMPT, AST_EXPR_IN_COMPT);
+    case TOK_DEBUG:
+        return parse_expr_nullary_builtin(p, TOK_DEBUG, AST_EXPR_DEBUG);
     default:
         break;
     }

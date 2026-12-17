@@ -214,6 +214,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_TUDU:
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_TYPE_TO_STR:
+    case AST_EXPR_DEBUG:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr, into_tid);
         // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     case AST_EXPR_IN_COMPT:
@@ -1714,6 +1715,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_TUDU:
     case AST_EXPR_TYPE_TO_STR:
+    case AST_EXPR_DEBUG:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr);
         // ^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
     case AST_EXPR_IN_COMPT:

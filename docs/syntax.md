@@ -81,6 +81,7 @@
         - `@ptr_read` `(` Expression `)`
         - `@panic` \[`(` Expression `)`]?
         - `@in_compt`
+        - `@debug`
 #### Statements
 - *File*: TopLevelStatement(s)
 - Visibility: \[`pub` | `hid`]?

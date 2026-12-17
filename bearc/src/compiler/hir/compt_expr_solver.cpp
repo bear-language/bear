@@ -312,6 +312,8 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
         return solve_todo_or_panic(fid, scope, expr);
     case AST_EXPR_IN_COMPT:
         return context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
+    case AST_EXPR_DEBUG:
+        return context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr});
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
@@ -646,6 +648,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_IN_COMPT:
         return guard_type_mismatch(
             context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
+    case AST_EXPR_DEBUG:
+        return guard_type_mismatch(context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -1058,6 +1062,9 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         return solve_todo_or_panic(fid, scope, expr);
     case AST_EXPR_IN_COMPT:
         maybe_eid = context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
+        break;
+    case AST_EXPR_DEBUG:
+        maybe_eid = context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr});
         break;
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
@@ -1839,6 +1846,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_IN_COMPT:
         return guard_exec_type(
             context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
+    case AST_EXPR_DEBUG:
+        return guard_exec_type(context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:

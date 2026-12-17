@@ -142,6 +142,7 @@ typedef enum token_type {
     TOK_PTR_READ,            // @ptr_read
     TOK_PANIC,               // @panic
     TOK_IN_COMPT,            // @in_compt
+    TOK_DEBUG,               // @debug
 
     // constructs
     TOK_REQUIRES,

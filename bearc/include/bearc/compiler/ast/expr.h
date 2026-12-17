@@ -73,6 +73,7 @@ typedef enum ast_expr_type {
 
     AST_EXPR_PANIC,
     AST_EXPR_IN_COMPT,
+    AST_EXPR_DEBUG,
 
     /// foo(args...), only valid as a fn call argument
     AST_EXPR_PACK_EXPAND,

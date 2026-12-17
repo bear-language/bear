@@ -138,6 +138,7 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "@ptr_read", TOK_PTR_READ);
     strimap_emplace(&string_to_token_map, "@panic", TOK_PANIC);
     strimap_emplace(&string_to_token_map, "@in_compt", TOK_IN_COMPT);
+    strimap_emplace(&string_to_token_map, "@debug", TOK_DEBUG);
 
     strimap_emplace(&string_to_token_map, "decay", TOK_DECAY);
     strimap_emplace(&string_to_token_map, "struct_apply_generic", TOK_STRUCT_APPLY_GENERIC);
@@ -343,6 +344,7 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_PTR_READ] = "@ptr_read",
     [TOK_PANIC] = "@panic",
     [TOK_IN_COMPT] = "@in_compt",
+    [TOK_DEBUG] = "@debug",
 
     // structures
     [TOK_VARIANT] = "variant",
