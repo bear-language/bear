@@ -2,8 +2,6 @@
 
 #### priority
 
-- [ ] add `implicit` kw for variant fields w/ one argument; make param names optional (replace with idx if omitted)
-
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
