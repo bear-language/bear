@@ -213,6 +213,7 @@ static void print_type(ast_type_t* type) {
         print_indent();
         print_id_slice(type->type.generic.id);
         puts(",");
+        printer_deindent();
         print_delineator_from_type(TOK_GENERIC_SEP);
         print_opening_delim_from_type(TOK_LT);
         for (size_t i = 0; i < type->type.generic.generic_args.len; i++) {
@@ -220,21 +221,24 @@ static void print_type(ast_type_t* type) {
         }
         print_closing_delim_from_type(TOK_GT);
         if (type->type.generic.mut) {
+            printer_do_indent();
             print_mut();
+            printer_deindent();
         }
         print_closing_green_brace();
         break;
     case AST_TYPE_INVALID:
-        print_indent();
         printf("%sinvalid type%s", ansi_bold_red(), ansi_reset());
         break;
     case AST_TYPE_SLICE:
         print_title("slice type");
         print_opening_delim_from_type(TOK_LBRACK);
+        printer_do_indent();
         print_op_from_type(TOK_AMPER);
         if (type->type.slice.mut) {
             print_mut();
         }
+        printer_deindent();
         print_closing_delim_from_type(TOK_RBRACK);
         print_type(type->type.slice.inner);
         print_closing_green_brace();
@@ -287,20 +291,26 @@ static void print_type(ast_type_t* type) {
         }
         print_closing_delim_from_type(TOK_RPAREN);
         if (type->type.anon_struct.mut) {
+            printer_do_indent();
             print_mut();
+            printer_deindent();
         }
         print_closing_green_brace();
         break;
     case AST_TYPE_STRUCT_APPLY_GENERIC:
         print_title("struct_apply_generic");
         print_opening_delim_from_type(TOK_LPAREN);
+        printer_do_indent();
         print_indent();
         print_id_slice(type->type.struct_apply_generic.generic_id);
         puts(",");
+        printer_deindent();
         print_type(type->type.struct_apply_generic.struct_type);
         print_closing_delim_from_type(TOK_RPAREN);
         if (type->type.struct_apply_generic.mut) {
+            printer_do_indent();
             print_mut();
+            printer_deindent();
         }
         print_closing_green_brace();
         break;
@@ -559,7 +569,7 @@ void pretty_print_expr(const ast_expr_t* expression) {
         break;
     }
     case AST_EXPR_MATCH_BRANCH: {
-        print_title(" match-branch");
+        print_title("match-branch");
         ast_slice_of_exprs_t patterns = expr.expr.match_branch.patterns;
         for (size_t i = 0; i < patterns.len; i++) {
             pretty_print_expr(patterns.start[i]);
@@ -574,7 +584,9 @@ void pretty_print_expr(const ast_expr_t* expression) {
     }
     case AST_EXPR_MATCH: {
         print_title("match-expression");
+        printer_do_indent();
         print_op_from_type(TOK_MATCH);
+        printer_deindent();
         print_delineator_from_type(TOK_LPAREN);
         pretty_print_expr(expr.expr.match_expr.matched);
         print_delineator_from_type(TOK_RPAREN);
@@ -1045,7 +1057,9 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         break;
     case AST_STMT_EMPTY:
         print_title("empty statement");
+        printer_do_indent();
         print_terminator(stmt->stmt.empty.terminator);
+        printer_deindent();
         break;
     case AST_STMT_VISIBILITY_MODIFIER:
         print_title("visibility-modified declaration");
