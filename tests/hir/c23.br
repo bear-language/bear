@@ -1,0 +1,21 @@
+// tests/hir/c23.br
+
+// implicit variant wraps of non-copyable lvalues have to move them
+
+variant Maybe<T> { implicit Some(T), None }
+
+struct Handle has Destruct {
+    i32 id;
+    mt mut destruct() { &var _ = &self; return; }
+}
+
+fn take(Maybe<Handle> _h) { return; }
+
+fn main() {
+    var h = Handle{.id = 1};
+    take(h); // fine, wraps + moves
+    take(h); // oops, use after move
+    var g = Handle{.id = 2};
+    Maybe<Handle> _m = g; // fine, wraps + moves
+    var _ = g.id; // oops, use after move
+}

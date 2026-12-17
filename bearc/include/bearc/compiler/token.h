@@ -104,6 +104,7 @@ typedef enum token_type {
     TOK_HAS,
     TOK_DEFTYPE,
     TOK_VARIANT, // scoped/type-checked enums
+    TOK_IMPLICIT, // implicit variant fields
     // memory location identifiers
     TOK_STATIC,
     TOK_EXTERN,

@@ -23,6 +23,8 @@
 #include "compiler/hir/type_resolver.hpp"
 #include "llvm/ADT/SmallBitVector.h"
 
+#include <functional>
+
 namespace hir {
 
 enum class compt_or_runtime : uint8_t {
@@ -649,6 +651,69 @@ solve_union_init(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> may
         ExecSlice{.base = base_eid, .range = maybe_range_eid, .slice_tid = slice_tid}, span);
 }
 
+/// `implicit` variant fields: wraps `eid` into the sole `implicit` field of `into_tid`'s variant
+/// whose member it is assignable to. returns empty when no field (or more than one) fits
+template <typename Consume = std::identity>
+[[nodiscard]] OptId<ExecId> try_implicit_variant_wrap(Context& context, ExecId eid,
+                                                      TypeId into_tid, Consume&& consume = {}) {
+    const Type& into_ty = context.type(into_tid);
+    if (!into_ty.holds<TypeVariant>()) {
+        return {};
+    }
+    const DefId variant_did = into_ty.as<TypeVariant>().def_id;
+    if (!context.def(variant_did).holds<DefVariant>()) {
+        return {};
+    }
+    const auto fields = context.def(variant_did).as<DefVariant>().ordered_members;
+    OptId<ExecId> maybe_member_eid{};
+    OptId<DefId> maybe_field_did{};
+    for (auto didx = fields.begin(); didx != fields.end(); ++didx) {
+        const DefId field_did = context.def_id(didx);
+        const auto maybe_field = context.def(field_did).try_as<DefVariantField>();
+        if (!maybe_field || !maybe_field->implicit) {
+            continue;
+        }
+        const TypeId member_tid
+            = context.def(maybe_field->members.get(0)).as<DefVariable>().type_id;
+        ExecId member_eid = eid;
+        if (context.exec(eid).holds<ExecConst>()) {
+            if (const auto maybe_conv = context.try_convert_to(eid, member_tid)) {
+                member_eid = maybe_conv.as_id();
+            }
+        }
+        const auto maybe_tid = context.infer_type_from_exec(member_eid);
+        if (maybe_tid.empty()
+            || !context.assignable_and_inferable_from_type_to(maybe_tid.as_id(), member_tid)) {
+            continue;
+        }
+        if (maybe_field_did.has_value()) {
+            return {}; // ambiguous
+        }
+        maybe_member_eid = member_eid;
+        maybe_field_did = field_did;
+    }
+    if (maybe_field_did.empty()) {
+        return {};
+    }
+    maybe_member_eid = consume(maybe_member_eid.as_id());
+    if (maybe_member_eid.empty()) {
+        return {};
+    }
+    const Exec& member = context.exec(maybe_member_eid.as_id());
+    const Span span = member.span;
+    const bool compt = member.compt;
+    llvm::SmallVector<ExecId, 1> member_init_vec{maybe_member_eid.as_id()};
+    const ExecId field_init = context.emplace_exec(
+        ExecVariantFieldInit{.member_inits = context.freeze_id_vec(member_init_vec),
+                             .variant_field_def_id = maybe_field_did.as_id()},
+        span, compt);
+    return context.emplace_exec(
+        ExecVariantInit{.payload_init = field_init,
+                        .variant_def_id = variant_did,
+                        .active_member_idx = context.def(maybe_field_did.as_id()).member_idx},
+        span, compt);
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> check_solved_exec_against(Context& context, ExecId eid,
                                                       TypeId into_tid) {
@@ -680,6 +745,9 @@ template <IsExprSolver Solver>
         }
     }
     if (!context.assignable_and_inferable_from_type_to(maybe_tid.as_id(), into_tid)) {
+        if (const auto maybe_wrapped = try_implicit_variant_wrap(context, eid, into_tid)) {
+            return maybe_wrapped;
+        }
         context.emplace_diagnostic_with_message_value(
             context.exec(eid).span, diag_code::cannot_convert_value_of_type, diag_type::error,
             DiagnosticTypeToType{.from = maybe_tid.as_id(), .to = into_tid});

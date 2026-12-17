@@ -163,6 +163,7 @@ enum class diag_code : uint16_t {
     value_does_not_name_a_valid_pattern,
     identifer_does_not_name_a_valid_pattern,
     not_a_variant_field,
+    implicit_variant_field_must_have_one_member,
     is_not_a_variation_of_variant,
     is_a_field_of_variant,
     variant_decomposition_not_allowed_here,

@@ -156,6 +156,8 @@ struct DefVariantField {
     /// pointing to DefVariables which containg type and name info
     ScopeId scope;
     IdSlice<DefId> members;
+    /// `implicit Some(T)`: values convertible to the sole member implicitly wrap into this field
+    bool implicit{false};
 };
 
 struct DefUnion {

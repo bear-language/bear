@@ -296,7 +296,8 @@ typedef struct ast_stmt_variant_decl {
 
 typedef struct ast_stmt_variant_field_decl {
     token_t* name;
-    ast_slice_of_params_t params;
+    ast_slice_of_params_t params; // param names may be NULL (unnamed)
+    bool implicit;
 } ast_stmt_variant_field_decl_t;
 
 typedef struct ast_stmt_extern_block {

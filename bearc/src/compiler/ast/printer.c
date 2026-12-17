@@ -327,7 +327,9 @@ static void print_param(ast_param_t* param) {
     }
     print_title(param->pack ? "pack parameter" : "parameter");
     print_type(param->type);
-    print_var_name(param->name);
+    if (param->name) {
+        print_var_name(param->name);
+    }
     print_closing_green_brace();
     puts(",");
 }
@@ -1222,6 +1224,9 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
     case AST_STMT_VARIANT_FIELD_DECL: {
         print_title("variant field");
         ast_stmt_variant_field_decl_t fd = stmt->stmt.variant_field_decl;
+        if (fd.implicit) {
+            print_op_from_type(TOK_IMPLICIT);
+        }
         print_var_name(fd.name);
         if (fd.params.len > 0) {
             print_opening_delim_from_type(TOK_LPAREN);

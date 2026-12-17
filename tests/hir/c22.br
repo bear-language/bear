@@ -1,0 +1,28 @@
+// tests/hir/c22.br
+
+// implicit variant fields + unnamed variant field members
+variant Maybe<T> {
+    implicit Some(T),
+    None,
+}
+
+compt Maybe<i32> a = 42; // fine, wraps
+compt Maybe<i64> b = 7; // fine, literal converts then wraps
+compt Maybe<i32> c = Maybe..None::<i32>; // fine, no wrap needed
+compt i64 vb = match (b) { Maybe..Some(var v) => v, Maybe..None => 0 };
+var _0 = @static_assert(a is Maybe..Some && c is Maybe..None && vb == 7);
+
+fn take(Maybe<u8> o) -> bool => o is Maybe..Some
+
+fn main() -> i32 {
+    var n = 3 as u8;
+    var _ = take(n); // fine, runtime wrap
+    var _ = take(Maybe..None::<u8>);
+    Maybe<str> _ = 12; // oops, no implicit field fits
+    return 0;
+}
+
+variant Ambig { implicit A(i32), implicit B(i32) }
+compt Ambig d = 1; // oops, ambiguous
+
+variant Bad { implicit Pair(i32, i32) } // oops, needs exactly one member

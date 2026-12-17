@@ -301,6 +301,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "value does not name a valid pattern";
     case diag_code::not_a_variant_field:
         return "not a variant field";
+    case diag_code::implicit_variant_field_must_have_one_member:
+        return "`implicit` variant fields must have exactly one member";
     case diag_code::identifer_does_not_name_a_valid_pattern:
         return "identifier does not name a valid pattern";
     case diag_code::is_not_a_variation_of_variant:

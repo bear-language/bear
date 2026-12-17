@@ -19,10 +19,15 @@ ast_type_t* parse_type_with_leading_id(parser_t* p, token_ptr_slice_t id_slice);
 ast_type_t* parse_type(parser_t* p);
 
 ast_param_t* parse_param(parser_t* p);
+/// same as parse_param, but the name may be omitted (variant fields)
+ast_param_t* parse_maybe_unnamed_param(parser_t* p);
 
 ast_slice_of_params_t parse_slice_of_fn_params(parser_t* p, token_t** out_variadic);
 ast_slice_of_params_t parse_slice_of_params(parser_t* p, token_type_e divider,
                                             token_type_e terminator);
+ast_slice_of_params_t parse_slice_of_params_call(parser_t* p, token_type_e divider,
+                                                 token_type_e terminator,
+                                                 ast_param_t* (*call)(parser_t*));
 
 ast_type_t* parse_type_ref_ptr(parser_t* p);
 

@@ -801,8 +801,11 @@ DefId DefVisitor::resolve_def(DefId did) {
                 continue;
             }
             const auto tid = maybe_tid.as_id();
+            // unnamed members are named by their index, i.e. `Some(T)` -> `0`
+            const SymbolId param_sid = param->name ? context.symbol_id(param->name)
+                                                   : context.symbol_id(std::to_string(i));
             const auto param_did = context.register_def(
-                context.symbol_id(param->name), Span{context, fid, param->first, param->last},
+                param_sid, Span{context, fid, param->first, param->last},
                 context.def(did).parent.as_id(), DefVariable{.type_id = tid}, stmt);
             context.def(param_did).top_level = true; // ensure this is true
             param_vec.push_back(param_did);
@@ -810,8 +813,14 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         IdSlice<DefId> members = context.freeze_id_vec(param_vec);
 
-        context.def(did).set_value(
-            DefVariantField{.scope = context.scope_for_def(did), .members = members});
+        if (vf.implicit && params.len != 1) {
+            context.emplace_diagnostic(context.def(did).span,
+                                       diag_code::implicit_variant_field_must_have_one_member,
+                                       diag_type::error);
+        }
+        context.def(did).set_value(DefVariantField{.scope = context.scope_for_def(did),
+                                                   .members = members,
+                                                   .implicit = vf.implicit && members.len() == 1});
         break;
     }
 

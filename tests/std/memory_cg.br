@@ -33,7 +33,8 @@ var _0 = @static_assert @has_contract(std..HeapAllocator<i64>, std..TypedAllocat
 var _1 = @static_assert @has_contract(std..HeapAllocator<i64>, std..Allocator);
 var _2 = @static_assert @same_type(std..HeapAllocator, std..HeapAllocator<u8>); // bare is bytes
 var _3 = @static_assert @same_type(std..CheckedHeapAllocator, std..HeapAllocator<u8, (std..AllocCheck..On)>);
-var _4 = @static_assert @sizeof(std..HeapAllocator) < @sizeof(std..CheckedHeapAllocator); // unchecked doesn't count
+var _4 = @static_assert @sizeof(std..HeapAllocator<u8, (std..AllocCheck..Off)>) < @sizeof(std..CheckedHeapAllocator); // unchecked doesn't count
+var _5 = @static_assert @same_type(std..HeapAllocator, std..CheckedHeapAllocator) == @debug; // checked by default in debug builds
 
 fn test_free_alloc_funcs() -> i32 {
     // one element

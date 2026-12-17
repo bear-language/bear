@@ -216,6 +216,10 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
 
         // guard diff type
         if (!context.equivalent_type(into_tid, maybe_tid.as_id())) {
+            if (const auto maybe_wrapped
+                = try_implicit_variant_wrap(context, maybe_eid.as_id(), into_tid)) {
+                return maybe_wrapped;
+            }
             context.emplace_diagnostic_with_message_value(
                 Span{context, fid, expr}, diag_code::cannot_convert_value_of_type, diag_type::error,
                 DiagnosticTypeToType{.from = maybe_tid.as_id(), .to = into_tid});
@@ -246,6 +250,10 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
 
         // guard diff type
         if (!context.equivalent_type(into_tid, maybe_tid.as_id())) {
+            if (const auto maybe_wrapped
+                = try_implicit_variant_wrap(context, maybe_eid.as_id(), into_tid)) {
+                return maybe_wrapped;
+            }
             context.emplace_diagnostic_with_message_value(
                 Span{context, fid, expr}, diag_code::cannot_convert_value_of_type, diag_type::error,
                 DiagnosticTypeToType{.from = maybe_tid.as_id(), .to = into_tid});

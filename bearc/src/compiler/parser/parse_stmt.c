@@ -459,7 +459,7 @@ ast_stmt_t* parse_stmt_empty(parser_t* p) {
     return empty;
 }
 
-ast_param_t* parse_param(parser_t* p) {
+static ast_param_t* parse_param_impl(parser_t* p, bool name_optional) {
     ast_param_t* param = arena_alloc(p->arena, sizeof(ast_param_t));
     // set type
     param->type = parse_type(p);
@@ -467,6 +467,13 @@ ast_param_t* parse_param(parser_t* p) {
     // try set name
     token_t* next = parser_peek(p);
     bool match = next->type == TOK_IDENTIFIER || next->type == TOK_SELF_ID;
+    if (!match && name_optional) {
+        param->name = NULL;
+        param->valid = param->type->tag != AST_TYPE_INVALID;
+        param->first = param->type->first;
+        param->last = parser_prev(p);
+        return param;
+    }
     if (!match) {
         compiler_error_list_emplace(p->error_list, next, ERR_EXPECTED_PARAMETER_IDENTIFIER);
         param->name = NULL;
@@ -488,6 +495,10 @@ ast_param_t* parse_param(parser_t* p) {
     }
     return param;
 }
+
+ast_param_t* parse_param(parser_t* p) { return parse_param_impl(p, false); }
+
+ast_param_t* parse_maybe_unnamed_param(parser_t* p) { return parse_param_impl(p, true); }
 
 bool parser_shed_visibility_qualis_with_error(parser_t* p) {
     bool did_shed = false;
@@ -1282,19 +1293,21 @@ ast_stmt_t* parse_stmt_union_decl(parser_t* p) {
 ast_stmt_t* parse_stmt_variant_field_decl(parser_t* p) {
     ast_stmt_t* s = parser_alloc_stmt(p);
     s->type = AST_STMT_VARIANT_FIELD_DECL;
+    token_t* implicit_tkn = parser_match_token(p, TOK_IMPLICIT);
+    s->stmt.variant_field_decl.implicit = implicit_tkn != NULL;
     token_t* name = parser_expect_token(p, TOK_IDENTIFIER);
     if (!name) {
         return parser_sync_stmt(p);
     }
     s->stmt.variant_field_decl.name = name;
     if (parser_match_token(p, TOK_LPAREN)) {
-        s->stmt.variant_field_decl.params = parse_slice_of_params(p, TOK_COMMA, TOK_RPAREN);
+        s->stmt.variant_field_decl.params = parse_slice_of_params_call(p, TOK_COMMA, TOK_RPAREN, &parse_maybe_unnamed_param);
         parser_expect_token(p, TOK_RPAREN);
     } else {
         ast_slice_of_params_t params = {.start = NULL, .len = 0};
         s->stmt.variant_field_decl.params = params;
     }
-    s->first = name;
+    s->first = implicit_tkn ? implicit_tkn : name;
     s->last = parser_prev(p);
     // terminate w/ `,` unless last entry that proceeds the closing `}`
     if (!parser_peek_match(p, TOK_RBRACE)) {

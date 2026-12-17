@@ -55,11 +55,17 @@ ast_slice_of_params_t parser_freeze_params_spill_arr(parser_t* p, spill_arr_ptr_
 
 ast_slice_of_params_t parse_slice_of_params(parser_t* p, token_type_e divider,
                                             token_type_e terminator) {
+    return parse_slice_of_params_call(p, divider, terminator, &parse_param);
+}
+
+ast_slice_of_params_t parse_slice_of_params_call(parser_t* p, token_type_e divider,
+                                                 token_type_e terminator,
+                                                 ast_param_t* (*call)(parser_t*)) {
     spill_arr_ptr_t sarr;
     spill_arr_ptr_init(&sarr);
 
     while (!parser_peek_match(p, terminator) && !parser_eof(p)) {
-        spill_arr_ptr_push(&sarr, parse_param(p));
+        spill_arr_ptr_push(&sarr, call(p));
         if (!parser_peek_match(p, terminator)) {
             parser_expect_token(p, divider);
         }

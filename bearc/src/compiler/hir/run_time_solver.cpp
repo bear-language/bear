@@ -323,6 +323,17 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         maybe_tid = maybe_slice_tid;
     }
     if (!context.assignable_and_inferable_from_type_to(maybe_tid.as_id(), into_tid)) {
+        // the wrapped value still has to be consumed, like it is below for the unwrapped case
+        bool consume_failed = false;
+        const auto maybe_wrapped = try_implicit_variant_wrap(
+            context, maybe_eid.as_id(), into_tid, [&](ExecId eid) -> OptId<ExecId> {
+                const auto maybe_consumed = consume(lctx, eid);
+                consume_failed = maybe_consumed.empty();
+                return maybe_consumed;
+            });
+        if (maybe_wrapped || consume_failed) {
+            return maybe_wrapped; // consume already diagnosed on failure
+        }
         context.emplace_diagnostic_with_message_value(
             Span{context, fid, expr}, diag_code::cannot_convert_value_of_type, diag_type::error,
             DiagnosticTypeToType{.from = maybe_tid.as_id(), .to = into_tid});
