@@ -1103,8 +1103,23 @@ use Res..Err;
 contract Iterator<T> {
     mt mut next() -> Opt<T>;
 }
+contract Iter<T> requires @has_contract(I, Iterator<&T>) {
+    deftype I;
+    mt iter() -> I;
+}
+contract IterMut<T> requires @has_contract(I, Iterator<&mut T>) {
+    deftype I;
+    mt mut iter_mut() -> I;
+}
+contract IntoIter<T> requires @has_contract(I, Iterator<T>) {
+    deftype I;
+    fn into_iter(Self self) -> I;
+}
 mod std {
 use Iterator;
+use Iter;
+use IterMut;
+use IntoIter;
 }
         )";
     file_intrinsic(symbol_id(iterator_name), iterator_src);
@@ -3246,6 +3261,23 @@ bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span fr
     return false;
 }
 
+TypeId Context::without_binding_mut(TypeId param_tid) {
+    return type(param_tid).holds<TypeRef>() ? param_tid : with_mut(param_tid, false);
+}
+
+OptId<DefId> Context::try_associated_type(TypeId tid) const {
+    const Type& mentioned = type_as_mentioned(tid);
+    if (!mentioned.holds<TypeDeftype>()) {
+        return {};
+    }
+    const DefId did = mentioned.as<TypeDeftype>().definition;
+    const Def& d = def(did);
+    if (d.holds<DefDeftype>() && d.as<DefDeftype>().associated) {
+        return did;
+    }
+    return {};
+}
+
 bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2, TypeId self_tid) {
     if (s1.len() != s2.len()) {
         return false;
@@ -3256,8 +3288,8 @@ bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
     }
 
     for (HirSize i = 0; i < s1.len(); i++) {
-        TypeId t1 = type_id(s1.get(i));
-        TypeId t2 = type_id(s2.get(i));
+        TypeId t1 = without_binding_mut(type_id(s1.get(i)));
+        TypeId t2 = without_binding_mut(type_id(s2.get(i)));
         // the inferable_as use lets structs supply themselves as `Self` for contracts, since
         // contract forward a Self as a deftype to var
         if (!inferable_as_self(t1, t2, self_tid)) {
@@ -3861,7 +3893,8 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
         for (HirSize i = 0; i < ct_param_tids.len(); ++i) {
             TypeId fn_tid = type_id(fn_param_tids.get(i));
             TypeId ct_tid = type_id(ct_param_tids.get(i));
-            if (!inferable_as_self(fn_tid, ct_tid, self_tid)) {
+            if (!inferable_as_self(without_binding_mut(fn_tid), without_binding_mut(ct_tid),
+                                   self_tid)) {
                 dlinker.link(emplace_diagnostic_with_message_value(
                     type(fn_tid).span, diag_code::only_message_value_is_meaningful, diag_type::note,
                     DiagnosticContractFnParamExpectedTyButGot{
@@ -4123,6 +4156,11 @@ bool Context::inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid) {
     const TypeId tid2_canonical = try_decay(tid2);
     t1 = &type(tid1_canonical);
     t2 = &type(tid2_canonical);
+
+    // bound by try_satisfy_contract
+    if (try_associated_type(tid1_canonical) || try_associated_type(tid2_canonical)) {
+        return true;
+    }
 
     const auto is_self = [this, self_tid](TypeId tid) {
         const Type& ty = type(tid);

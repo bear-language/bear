@@ -32,7 +32,9 @@ fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
 
 } // mod internal
 
-struct ArrList<T> has Default + Destruct {
+struct ArrList<T>
+        has Default + Destruct
+            + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
     hid *mut T elems;
     hid usize sz;
     hid usize cap;
@@ -52,7 +54,12 @@ struct ArrList<T> has Default + Destruct {
         } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
             return from_arr(val);
         } else {
-            var _ = @static_assert(false, "cannot create a " + @type_to_str(decay Self) + " from a value of type " + @type_to_str(decay P));
+            var _ = @static_assert(false, 
+                "cannot create a " + 
+                @type_to_str(decay Self) + 
+                " from a value of type " + 
+                @type_to_str(decay P)
+            );
         }
         @panic;
     }
@@ -113,6 +120,71 @@ struct ArrList<T> has Default + Destruct {
             @panic("std..ArrList: index out-of-bounds");
         }
         return &mut self.elems[i];
+    }
+
+    mt iter() -> Iter<T> => Iter..new::<T>(self.elems, self.sz)
+
+    mt mut iter_mut() -> IterMut<T> => IterMut..new::<T>(self.elems, self.sz)
+
+    /// takes the elements, leaving `self` empty for its destructor
+    fn into_iter(mut Self self) -> IntoIter<T> {
+        var it = IntoIter..new::<T>(self.elems, self.sz);
+        self.elems = null;
+        self.sz = 0;
+        return it;
+    }
+
+    struct Iter<T> has Iterator<&T> {
+        hid *mut T elems;
+        hid usize sz;
+        hid usize i = 0;
+
+        fn new(*mut T elems, usize sz) -> Self => {.elems = elems, .sz = sz}
+
+        mt mut next() -> Opt<&T> {
+            if self.i == self.sz {
+                return Opt..None::<&T>;
+            }
+            return Opt..Some::<&T>(&self.elems[self.i++]);
+        }
+    }
+
+    struct IterMut<T> has Iterator<&mut T> {
+        hid *mut T elems;
+        hid usize sz;
+        hid usize i = 0;
+
+        fn new(*mut T elems, usize sz) -> Self => {.elems = elems, .sz = sz}
+
+        mt mut next() -> Opt<&mut T> {
+            if self.i == self.sz {
+                return Opt..None::<&mut T>;
+            }
+            return Opt..Some::<&mut T>(&mut self.elems[self.i++]);
+        }
+    }
+
+    /// drops whatever's left
+    struct IntoIter<T> has Iterator<T> + Destruct {
+        hid *mut T elems;
+        hid usize sz;
+        hid usize i = 0;
+
+        fn new(*mut T elems, usize sz) -> Self => {.elems = elems, .sz = sz}
+
+        mt mut next() -> Opt<T> {
+            if self.i == self.sz {
+                return Opt..None::<T>;
+            }
+            return Opt..Some::<T>(@ptr_read(self.elems + self.i++));
+        }
+
+        mt mut destruct() {
+            for (; self.i < self.sz; self.i++) {
+                drop(@ptr_read(self.elems + self.i));
+            }
+            dealloc(self.elems);
+        }
     }
 
     mt mut destruct() {

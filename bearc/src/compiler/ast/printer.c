@@ -1169,6 +1169,10 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         if (con.is_generic) {
             print_generic_params(con.generic_params);
         }
+        if (con.requires_expr) {
+            print_delineator_from_type(TOK_REQUIRES);
+            pretty_print_expr(con.requires_expr);
+        }
         printer_deindent();
         printer_do_indent();
         print_indent();
@@ -1260,6 +1264,9 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         print_title("deftype alias");
         print_delineator_from_type(TOK_DEFTYPE);
         print_var_name(stmt->stmt.deftype.alias_id);
+        if (!stmt->stmt.deftype.aliased_type_expr) {
+            break; // associated type
+        }
         printer_do_indent();
         print_op_from_type(TOK_ASSIGN_EQ);
         printer_deindent();

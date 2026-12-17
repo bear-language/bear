@@ -264,6 +264,10 @@ class RuntimeSolver {
                                      const ast_stmt_t* stmt, ExecId range_eid);
     OptId<ExecId> solve_indexable_for_in(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                          const ast_stmt_t* stmt, ExecId seq_eid);
+    /// a struct is iterated directly when it's an `Iterator`, otherwise thru the iterator from
+    /// `iter` (`&s`), `iter_mut` (`&mut s`), or `into_iter` (`s`)
+    OptId<ExecId> solve_struct_for_in(FileId fid, LexicalCtx lctx, InProgressBlock& block,
+                                      const ast_stmt_t* stmt, ExecId iterable_eid);
     OptId<ExecId> solve_iterator_for_in(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                         const ast_stmt_t* stmt, ExecId iterable_eid);
     [[nodiscard]] bool bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgressBlock& prelude,

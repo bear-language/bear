@@ -20,6 +20,7 @@
 #include "compiler/hir/scope.hpp"
 #include "compiler/hir/type.hpp"
 #include "compiler/hir/type_resolver.hpp"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include <algorithm>
 #include <cassert>
@@ -27,6 +28,71 @@
 #include <stddef.h>
 
 namespace hir {
+
+namespace {
+
+struct AssocTypeMention {
+    OptId<DefId> assoc;
+    TypeId fn_tid;
+};
+
+/// walks both through refs, pointers, arrays, and slices to where `ct_tid` mentions an associated
+/// type, if it does
+AssocTypeMention find_associated_type(const Context& context, TypeId ct_tid, TypeId fn_tid) {
+    OptId<TypeId> ct{ct_tid};
+    OptId<TypeId> fn{fn_tid};
+    while (ct.has_value() && fn.has_value()) {
+        if (const auto assoc = context.try_associated_type(ct.as_id())) {
+            return {.assoc = assoc, .fn_tid = fn.as_id()};
+        }
+        ct = context.type(ct.as_id()).try_inner();
+        fn = context.type(fn.as_id()).try_inner();
+    }
+    return {.assoc = {}, .fn_tid = fn_tid};
+}
+
+/// deftypes and non-generic structs, variants, and unions
+OptId<TypeId> try_type_for_type_def(Context& context, DefId did) {
+    const Span span = context.name_span_for_def(did);
+    if (context.def(did).holds<DefDeftype>()) {
+        return context.def(did).as<DefDeftype>().type;
+    }
+    if (context.is_struct(did)) {
+        return context.emplace_type(TypeStruct{.def_id = did}, span, false);
+    }
+    if (context.is_variant(did)) {
+        return context.emplace_type(TypeVariant{.def_id = did}, span, false);
+    }
+    if (context.is_union(did)) {
+        return context.emplace_type(TypeUnion{.def_id = did}, span, false);
+    }
+    return {};
+}
+
+template <typename F>
+void for_each_signature_pair(const Context& context, DefId ct_did, DefId fn_did, F&& f) {
+    const auto sig = [&](DefId did) -> std::pair<IdSlice<TypeId>, OptId<TypeId>> {
+        const Def& d = context.def(did);
+        if (d.holds<DefFunction>()) {
+            return {d.as<DefFunction>().param_types, d.as<DefFunction>().return_type};
+        }
+        if (d.holds<DefFunctionPrototype>()) {
+            return {d.as<DefFunctionPrototype>().param_types,
+                    d.as<DefFunctionPrototype>().return_type};
+        }
+        return {};
+    };
+    const auto [ct_params, ct_ret] = sig(ct_did);
+    const auto [fn_params, fn_ret] = sig(fn_did);
+    for (HirSize i = 0; i < std::min(ct_params.len(), fn_params.len()); ++i) {
+        f(context.type_id(ct_params.get(i)), context.type_id(fn_params.get(i)));
+    }
+    if (ct_ret.has_value() && fn_ret.has_value()) {
+        f(ct_ret.as_id(), fn_ret.as_id());
+    }
+}
+
+} // namespace
 
 void DefVisitor::resolve_top_level_definitions() {
     assert(!this->began_resolution && "already began resolving top level declarations");
@@ -421,6 +487,11 @@ DefId DefVisitor::resolve_def(DefId did) {
         break;
     }
     case AST_STMT_DEFTYPE: {
+        if (!stmt->stmt.deftype.aliased_type_expr) {
+            context.def(did).set_value(
+                DefDeftype{.type = context.type_for_var(false), .associated = true});
+            break;
+        }
         if (stmt->stmt.deftype.aliased_type_expr->type != AST_EXPR_TYPE) {
             goto cleanup; // already malformed during parsing
         }
@@ -685,15 +756,25 @@ DefId DefVisitor::resolve_def(DefId did) {
         context.register_generated_deftype(
             contract_scope, context.symbol_id<"Self">(), context.type_for_var(false), did,
             Span{context, context.def(did).span.file_id, stmt->stmt.contract_decl.name});
-        IdSlice<DefId> ordered_fns = context.ordered_defs_for(did);
-        for (auto didx = ordered_fns.begin(); didx != ordered_fns.end(); ++didx) {
-            visit_as_transparent(context.def_id(didx));
+        IdSlice<DefId> ordered_defs = context.ordered_defs_for(did);
+        llvm::SmallVector<DefId> fns{};
+        llvm::SmallVector<DefId> associated_types{};
+        for (auto didx = ordered_defs.begin(); didx != ordered_defs.end(); ++didx) {
+            const DefId member_did = visit_as_transparent(context.def_id(didx));
+            const ast_stmt_t* member_node = context.def_ast_node(member_did);
+            if (member_node->type != AST_STMT_DEFTYPE) {
+                fns.push_back(member_did);
+            } else if (!member_node->stmt.deftype.aliased_type_expr) {
+                associated_types.push_back(visit_and_resolve_if_needed(member_did));
+            }
         }
         const auto maybe_generic_args = context.try_gen_args_for_def(did);
-        context.def(did).set_value(DefContract{.funcs = ordered_fns,
-                                               .scope = contract_scope,
-                                               .original = {},
-                                               .maybe_generic_args = maybe_generic_args});
+        context.def(did).set_value(
+            DefContract{.funcs = context.freeze_id_vec(fns),
+                        .associated_types = context.freeze_id_vec(associated_types),
+                        .scope = contract_scope,
+                        .original = {},
+                        .maybe_generic_args = maybe_generic_args});
         break;
     }
     case AST_STMT_UNION_DEF: {
@@ -1139,6 +1220,27 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
 
     bool cooked = false;
 
+    struct AssocBinding {
+        DefId assoc;
+        TypeId tid;
+        bool named;
+    };
+    llvm::SmallVector<AssocBinding> bindings{};
+    for (auto didx = contract.associated_types.begin(); didx != contract.associated_types.end();
+         ++didx) {
+        const DefId assoc_did = context.def_id(didx);
+        const auto named = context.look_up_local_type(scope, context.def(assoc_did).name);
+        // skip generated deftypes (e.g. generic params)
+        if (named.empty() || !context.def_ast_node(named.as_id())) {
+            continue;
+        }
+        const auto named_tid
+            = try_type_for_type_def(context, visit_and_resolve_if_needed(named.as_id()));
+        if (named_tid.has_value()) {
+            bindings.push_back({.assoc = assoc_did, .tid = named_tid.as_id(), .named = true});
+        }
+    }
+
     for (auto didx = contract.funcs.begin(); didx != contract.funcs.end(); ++didx) {
 
         DefId ct_func_did = visit_and_resolve_if_needed(context.def_id(didx));
@@ -1265,8 +1367,110 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                 DiagnosticSymbolBeforeMessage{.sid = ct_func_def.name}));
 
             cooked = true;
+            continue;
+        }
+
+        for_each_signature_pair(
+            context, ct_func_did, matched_fn_did, [&](TypeId ct_tid, TypeId fn_tid) {
+                const auto [assoc, deduced] = find_associated_type(context, ct_tid, fn_tid);
+                if (assoc.empty()) {
+                    return;
+                }
+                const auto bound = std::ranges::find(bindings, assoc.as_id(), &AssocBinding::assoc);
+                if (bound == bindings.end()) {
+                    bindings.push_back({.assoc = assoc.as_id(),
+                                        .tid = context.with_mut(deduced, false),
+                                        .named = false});
+                    return;
+                }
+                if (context.equivalent_type_ignoring_mut(bound->tid, deduced)) {
+                    return;
+                }
+                const SymbolId name = context.def(assoc.as_id()).name;
+                const Span deduced_span = context.type(deduced).span;
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    deduced_span, diag_code::only_message_value_is_meaningful, diag_type::error,
+                    DiagnosticAssocTypeConflict{
+                        .name = name, .first_tid = bound->tid, .got_tid = deduced}));
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    context.type(bound->tid).span,
+                    bound->named ? diag_code::associated_type_named_here_as
+                                 : diag_code::associated_type_first_deduced_here_as,
+                    diag_type::note,
+                    DiagnosticIdentifierBeforeMessageAndTypeAfter{
+                        .sid_slice = context.freeze_id_vec({name}), .tid = bound->tid}));
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    deduced_span, diag_code::replace_with, diag_type::help,
+                    DiagnosticCanonicalTypeAfterMessage{.tid = bound->tid}));
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    ct_func_def.span, diag_code::declared_in_contract_here, diag_type::note,
+                    DiagnosticSymbolBeforeMessage{.sid = ct_func_def.name}));
+                cooked = true;
+            });
+    }
+
+    for (auto didx = contract.associated_types.begin();
+         !cooked && didx != contract.associated_types.end(); ++didx) {
+        const Def& assoc_def = context.def(context.def_id(didx));
+        if (std::ranges::contains(bindings, context.def_id(didx), &AssocBinding::assoc)) {
+            continue;
+        }
+        dlinker.link(context.emplace_diagnostic_with_message_value(
+            contract_request_span, diag_code::does_not_name_associated_type, diag_type::error,
+            DiagnosticSymbolBeforeAndAfterMessage{.before_sid = owner_name,
+                                                  .after_sid = assoc_def.name}));
+        dlinker.link(context.emplace_diagnostic_with_message_value(
+            context.name_span_for_def(owner_did), diag_code::add, diag_type::help,
+            DiagnosticSymbolAfterMessage{
+                .sid
+                = context.symbol_id(std::string{"deftype "}
+                                    + context.symbol_id_to_cstr(assoc_def.name) + " = Type;")}));
+        dlinker.link(context.emplace_diagnostic_with_message_value(
+            assoc_def.span, diag_code::declared_in_contract_here, diag_type::note,
+            DiagnosticSymbolBeforeMessage{.sid = assoc_def.name}));
+        cooked = true;
+    }
+
+    const ast_stmt_t* contract_node = context.def_ast_node(contract_did);
+    if (!cooked && contract_node && contract_node->stmt.contract_decl.requires_expr) {
+        const ast_expr_t* requires_expr = contract_node->stmt.contract_decl.requires_expr;
+        const FileId fid = contract_def.span.file_id;
+        const Span requires_span{context, fid, requires_expr};
+        const ScopeId requires_scope = context.make_small_scope(contract.scope, requires_span);
+        context.register_generated_deftype(requires_scope, context.symbol_id<"Self">(), self_tid,
+                                           contract_did, requires_span);
+        for (const AssocBinding& b : bindings) {
+            context.register_generated_deftype(requires_scope, context.def(b.assoc).name, b.tid,
+                                               contract_did, requires_span);
+        }
+        const auto maybe_eid = ComptExprSolver{context, *this}.solve_expr(
+            fid, requires_scope, requires_expr, context.type_for_builtin(builtin_type::boolean));
+        if (maybe_eid.empty() || !context.exec(maybe_eid.as_id()).holds<ExecConst>()) {
+            cooked = true;
+        } else if (!context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>()) {
+            dlinker.link(context.emplace_diagnostic_with_message_value(
+                contract_request_span, diag_code::does_not_satisfy_requires_clause_of,
+                diag_type::error,
+                DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter{
+                    .tid = self_tid,
+                    .sid = contract_def.name,
+                    .maybe_gen_args = contract.maybe_generic_args}));
+            dlinker.link(context.emplace_diagnostic(
+                requires_span, diag_code::requires_clause_is_false, diag_type::note));
+            for (const AssocBinding& b : bindings) {
+                dlinker.link(context.emplace_diagnostic_with_message_value(
+                    context.type(b.tid).span,
+                    b.named ? diag_code::associated_type_named_here_as
+                            : diag_code::associated_type_deduced_as,
+                    diag_type::note,
+                    DiagnosticIdentifierBeforeMessageAndTypeAfter{
+                        .sid_slice = context.freeze_id_vec({context.def(b.assoc).name}),
+                        .tid = b.tid}));
+            }
+            cooked = true;
         }
     }
+
     if (cooked) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_def.span, diag_code::declared_here, diag_type::note,

@@ -727,6 +727,10 @@ class Context {
     /// - emplaces appropriate diagnostics, including help messages
     bool guard_non_assignable_inferred_type(TypeId from, TypeId to, Span from_span);
 
+    /// top-level `mut` on a by-value param only makes the binding mutable (like on struct
+    /// members), so contracts ignore it
+    [[nodiscard]] TypeId without_binding_mut(TypeId param_tid);
+    [[nodiscard]] OptId<DefId> try_associated_type(TypeId tid) const;
     [[nodiscard]] bool compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
                                                   TypeId self_tid);
 

@@ -10,9 +10,11 @@
     - [ ] `try_satisfy_contract` needs to take a bool flag to diag or not, `has` diags but `@has_contract` doesn't.
     - [ ] always allow types to automatically "gain" contracts if asked (i.e. `T has Foo` or `@has_contract(T, Foo)`) they can satisfy satisfy it (regardless of explicit satisfaction)
         - only eval this once and track with OptTombId -> none = not checked, tomb = checked and failed, some = checked and has
-    - [ ] requires clauses: single boolean predicates in a contract 
+    - [x] requires clauses: single boolean predicates in a contract 
         - `contract Foo requires some_predicate_expr {}` 
         - make sure to pass the checked type thru `Self` to the predicate on satisfaction check
+    - [x] associated types (`deftype I;`), deduced from signatures
+        - [ ] naming them from outside (`ArrList<i32>..I`)
     - [ ] add `@all_members_have_contract(Foo)` which works on all types (non-agregates just return whether they themselves have it)
         - good use example(`Send`/`Sync`): `contract Send requires @all_members_have_contract(Send)` -> this example will be a tiny bit tricky getting around circular def issues (although its fairly easy)
     - [ ] better implicit `Default` for structs (i.e. when `{}` is legal since all members have explicit initializers)

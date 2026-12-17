@@ -25,6 +25,7 @@ enum class diag_code : uint16_t {
     // actionable
     replace_with,
     remove,
+    add,
     did_you_mean_colon,
     // ^^^^^^^^
     imported_file_dne,
@@ -137,6 +138,12 @@ enum class diag_code : uint16_t {
     has_return_type_but_contracts_function_does_not,
     does_not_have_return_type_but_contracts_function_does,
     declared_in_contract_here,
+    does_not_name_associated_type,
+    associated_type_first_deduced_here_as,
+    associated_type_deduced_as,
+    associated_type_named_here_as,
+    does_not_satisfy_requires_clause_of,
+    requires_clause_is_false,
     invalid_return_type,
     return_type_must_be_an_explicit_type,
     replace_occurences_of_var_with_an_explicit_type,
@@ -496,6 +503,12 @@ struct DiagnosticCustomComptDiag {
     SymbolId sid;
 };
 
+struct DiagnosticAssocTypeConflict {
+    SymbolId name;
+    TypeId first_tid;
+    TypeId got_tid;
+};
+
 struct DiagnosticContractFnParamExpectedTyButGot {
     TypeId expected_tid;
     TypeId got_tid;
@@ -516,7 +529,7 @@ using DiagnosticMessageValue = std::variant<
     DiagnosticTyButGot, DiagnosticCustomComptDiag,
     DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter,
     DiagnosticContractFnParamExpectedTyButGot, DiagnosticTypeAfterMessageAsMentioned,
-    DiagnosticCanonicalTypeAfterMessage>;
+    DiagnosticCanonicalTypeAfterMessage, DiagnosticAssocTypeConflict>;
 
 struct DiagnosticImportStack {
     IdSlice<FileId> files;

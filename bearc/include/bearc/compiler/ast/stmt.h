@@ -259,6 +259,8 @@ typedef struct ast_stmt_struct_decl {
 typedef struct ast_stmt_contract_decl {
     ast_slice_of_stmts_t fields;
     ast_slice_of_generic_params_t generic_params;
+    /// NULL if no `requires` clause
+    ast_expr_t* requires_expr;
     token_t* name;
     bool is_generic;
 } ast_stmt_contract_decl_t;
@@ -307,7 +309,8 @@ typedef struct ast_stmt_extern_block {
 
 typedef struct ast_stmt_deftype {
     token_t* alias_id;
-    /// of type AST_EXPR_TYPE or AST_UNARY where token_t* op = typeof
+    /// of type AST_EXPR_TYPE or AST_UNARY where token_t* op = typeof, NULL for a contract's
+    /// associated type (`deftype I;`)
     ast_expr_t* aliased_type_expr;
 } ast_stmt_deftype_t;
 

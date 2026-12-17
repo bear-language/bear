@@ -138,5 +138,48 @@ fn main() -> i32 {
     if drops != 1 {
         return 15;
     }
+
+    // iteration: `&list` borrows thru `iter`, `&mut list` thru `iter_mut`, `list` consumes
+    mut ArrList<i32> nums = ArrList..from_arr::<i32>([1, 2, 3]);
+    for &mut var n in &mut nums {
+        n *= 10;
+    }
+    mut i32 seen = 0;
+    for &var n in &nums {
+        seen += n;
+    }
+    for var n in nums {
+        seen += n;
+    }
+    if seen != 120 {
+        return 21;
+    }
+
+    // consuming partway drops the rest exactly once; a fully consumed one drops each as yielded
+    drops = 0;
+    {
+        mut ArrList<Ticket> tickets = ArrList..new::<Ticket>();
+        for var i in 0...4 {
+            tickets.push(Ticket{.id = i, .drops = ^mut drops});
+        }
+        for var t in tickets {
+            if t.id == 1 {
+                break;
+            }
+        }
+    }
+    if drops != 4 {
+        return 22;
+    }
+    drops = 0;
+    {
+        mut ArrList<Ticket> tickets = ArrList..new::<Ticket>();
+        tickets.push(Ticket{.id = 0, .drops = ^mut drops});
+        tickets.push(Ticket{.id = 1, .drops = ^mut drops});
+        for var _ in tickets {;}
+    }
+    if drops != 2 {
+        return 23;
+    }
     return 42;
 }

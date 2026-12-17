@@ -78,6 +78,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "replace with";
     case diag_code::remove:
         return "remove";
+    case diag_code::add:
+        return "add";
     case diag_code::invalid_alignas:
         return "invalid alignas alignment width provided";
     case diag_code::alignas_expr_must_be_a_valid_uint_lit:
@@ -251,6 +253,18 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "does not have a return type but contract's function does";
     case diag_code::declared_in_contract_here:
         return "declared in contract here";
+    case diag_code::does_not_name_associated_type:
+        return "does not name associated type";
+    case diag_code::associated_type_first_deduced_here_as:
+        return "first deduced here as";
+    case diag_code::associated_type_deduced_as:
+        return "deduced as";
+    case diag_code::associated_type_named_here_as:
+        return "named here as";
+    case diag_code::does_not_satisfy_requires_clause_of:
+        return "does not satisfy the requires clause of";
+    case diag_code::requires_clause_is_false:
+        return "requires clause is false";
     case diag_code::invalid_return_type:
         return "invalid return type";
     case diag_code::return_type_must_be_an_explicit_type:
@@ -514,7 +528,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
     case diag_code::for_compt_iterates_over_compt_lists_strs_and_ranges:
         return "`for compt` iterates over compt lists, strs, and ranges";
     case diag_code::for_in_iterates_over_iterators_arrays_slices_strs_and_ranges:
-        return "`for` iterates over `Iterator`s, arrays, slices, strs, and ranges";
+        return "`for` iterates over `Iterator`s, `Iter`/`IterMut`/`IntoIter` types, arrays, "
+               "slices, strs, and ranges";
     case diag_code::write_the_range_directly_in_the_for_statement:
         return "write the range directly in the `for` statement";
     case diag_code::maximum_compt_for_iterations_exceeded:
@@ -1415,6 +1430,19 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
                        type_helper(d.tid);
                        str += ' ';
                        str += message_for_code(code);
+                   },
+                   [&](DiagnosticAssocTypeConflict d) {
+                       str += "associated type ";
+                       sid_helper(d.name);
+                       str += " deduced as ";
+                       str += ansi_bold_red();
+                       type_helper_color(d.got_tid, ansi_bold_red());
+                       str += ansi_bold_reset();
+                       str += " here, but as ";
+                       str += ansi_bold_green();
+                       type_helper_color(d.first_tid, ansi_bold_green());
+                       str += ansi_bold_reset();
+                       str += " earlier";
                    }}; // namespace hir
     visit_exhaustive(vs, message_value);
 }
@@ -1507,6 +1535,9 @@ static auto fields(const DiagnosticSymbolBeforeAndAfterMessage& d) {
 static auto fields(const DiagnosticCustomComptDiag& d) { return std::tie(d.sid); }
 static auto fields(const DiagnosticContractFnParamExpectedTyButGot& d) {
     return std::tie(d.expected_tid, d.got_tid, d.arg_index);
+}
+static auto fields(const DiagnosticAssocTypeConflict& d) {
+    return std::tie(d.name, d.first_tid, d.got_tid);
 }
 static auto fields(const DiagnosticImportStack& d) { return std::tie(d.files); }
 static auto fields(const DiagnosticInfoNoPreview&) { return std::tie(); }

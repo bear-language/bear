@@ -1,0 +1,32 @@
+// tests/hir/c25.br
+
+// contracts ignore top-level `mut` on by-value params, since it only makes the binding mutable
+
+contract Take {
+    fn take(Self self, i32 n) -> i32;
+}
+
+struct A has Take {
+    i32 v;
+    fn take(mut Self self, mut i32 n) -> i32 { // fine
+        self.v += n;
+        n = self.v;
+        return n;
+    }
+}
+
+contract Peek {
+    fn peek(&Self self, *mut i32 p) -> i32;
+}
+
+struct B has Peek {
+    i32 v;
+    fn peek(&mut Self self, *mut i32 _p) -> i32 => self.v // oops, a ref's `mut` still counts
+}
+
+struct C has Peek {
+    i32 v;
+    fn peek(&Self self, *i32 _p) -> i32 => self.v // oops, as does mut behind a pointer
+}
+
+fn main() -> i32 => A{.v = 1}.take(2)

@@ -168,6 +168,7 @@ struct DefUnion {
 
 struct DefContract {
     IdSlice<DefId> funcs;
+    IdSlice<DefId> associated_types;
     ScopeId scope;
     OptId<DefId> original;
     OptId<GenericArgIdSliceId> maybe_generic_args;
@@ -187,6 +188,7 @@ struct DefContractImpl {
 
 struct DefDeftype {
     TypeId type;
+    bool associated = false;
 };
 
 struct DefScopeWrapper {

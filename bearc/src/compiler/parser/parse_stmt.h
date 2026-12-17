@@ -115,6 +115,8 @@ ast_stmt_t* parse_stmt_extern_block(parser_t* p);
 ast_stmt_t* parse_stmt_export_block(parser_t* p);
 
 ast_stmt_t* parse_stmt_deftype(parser_t* p);
+/// a contract's function prototype or associated type (`deftype I;`)
+ast_stmt_t* parse_contract_item(parser_t* p);
 
 ast_stmt_t* parse_stmt_var_or_fn_decl(parser_t* p);
 

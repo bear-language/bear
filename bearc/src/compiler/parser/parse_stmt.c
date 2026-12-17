@@ -1262,8 +1262,13 @@ ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
         }
     }
 
+    stmt->stmt.contract_decl.requires_expr = NULL;
+    if (parser_match_token(p, TOK_REQUIRES)) {
+        stmt->stmt.contract_decl.requires_expr = parse_expr_before_opening_brace(p);
+    }
+
     parser_expect_token(p, TOK_LBRACE);
-    stmt->stmt.contract_decl.fields = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_fn_prototype);
+    stmt->stmt.contract_decl.fields = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_contract_item);
     parser_expect_token(p, TOK_RBRACE);
     stmt->first = contract_tkn;
     stmt->last = parser_prev(p);
@@ -1478,7 +1483,7 @@ ast_stmt_t* parse_stmt_export_block(parser_t* p) {
     return stmt;
 }
 
-ast_stmt_t* parse_stmt_deftype(parser_t* p) {
+static ast_stmt_t* parse_deftype_impl(parser_t* p, bool allow_bare) {
     ast_stmt_t* s = parser_alloc_stmt(p);
     s->type = AST_STMT_DEFTYPE;
     token_t* first = parser_expect_token(p, TOK_DEFTYPE);
@@ -1490,6 +1495,12 @@ ast_stmt_t* parse_stmt_deftype(parser_t* p) {
         return parser_sync_stmt(p);
     }
     s->stmt.deftype.alias_id = alias;
+    s->stmt.deftype.aliased_type_expr = NULL;
+    if (allow_bare && parser_match_token(p, TOK_SEMICOLON)) {
+        s->first = first;
+        s->last = parser_prev(p);
+        return s;
+    }
     token_t* eq = parser_expect_token(p, TOK_ASSIGN_EQ);
     if (!eq) {
         return parser_sync_stmt(p);
@@ -1499,6 +1510,15 @@ ast_stmt_t* parse_stmt_deftype(parser_t* p) {
     s->first = first;
     s->last = parser_prev(p);
     return s;
+}
+
+ast_stmt_t* parse_stmt_deftype(parser_t* p) { return parse_deftype_impl(p, false); }
+
+ast_stmt_t* parse_contract_item(parser_t* p) {
+    if (parser_peek_match(p, TOK_DEFTYPE)) {
+        return parse_deftype_impl(p, true);
+    }
+    return parse_fn_prototype(p);
 }
 
 ast_stmt_t* parse_stmt_var_or_fn_decl(parser_t* p) {

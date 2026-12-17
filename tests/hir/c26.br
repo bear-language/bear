@@ -1,0 +1,57 @@
+// tests/hir/c26.br
+
+// associated types and requires clauses
+
+contract Make {
+    deftype Out;
+    fn make() -> Out;
+    fn take(&Out o) -> i32;
+}
+
+struct A has Make {
+    fn make() -> i32 => 7
+    fn take(&i32 o) -> i32 => o // fine
+}
+
+struct B has Make {
+    fn make() -> i32 => 7
+    fn take(&i64 o) -> i32 => o as i32 // oops, `Out` is `i32`
+}
+
+contract Holds<T> requires @same_type(H, T) && @sizeof(Self) <= 8 {
+    deftype H;
+    mt held() -> &H;
+}
+
+struct C has Holds<i32> {
+    i32 x;
+    mt held() -> &i32 => &self.x // fine
+}
+
+struct D has Holds<i32> {
+    i64 x;
+    mt held() -> &i64 => &self.x // oops, `H` isn't `i32`
+}
+
+contract Tagged requires @sizeof(Tag) == 1 {
+    deftype Tag; // only nameable, since no signature uses it
+}
+
+struct E has Tagged + Make {
+    deftype Tag = u8; // fine
+    deftype Out = i64;
+    fn make() -> i32 => 7 // oops, named `i64`
+    fn take(&i64 o) -> i32 => o as i32
+}
+
+struct F has Tagged {} // oops, no `Tag`
+
+contract Wraps requires @sizeof(W) == 4 {
+    deftype W;
+}
+
+struct G has Wraps {
+    struct W { i32 v; } // fine, any local type works
+}
+
+fn main() -> i32 => A..make() + C{.x = 1}.held() + @sizeof(E..Tag) as i32

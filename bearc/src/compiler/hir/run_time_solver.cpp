@@ -4380,9 +4380,9 @@ OptId<ExecId> RuntimeSolver::handle_for_in(FileId fid, LexicalCtx lctx, InProgre
                    && decayed_ty.as<TypeBuiltin>().type == builtin_type::str)) {
         maybe_loop_eid
             = solve_indexable_for_in(fid, for_lctx, for_block, stmt, maybe_iterable_eid.as_id());
-    } else if (context.type(maybe_iterable_tid.as_id()).holds<TypeStruct>()) {
+    } else if (decayed_ty.holds<TypeStruct>()) {
         maybe_loop_eid
-            = solve_iterator_for_in(fid, for_lctx, for_block, stmt, maybe_iterable_eid.as_id());
+            = solve_struct_for_in(fid, for_lctx, for_block, stmt, maybe_iterable_eid.as_id());
     } else {
         diag_not_iterable(context.exec(maybe_iterable_eid.as_id()).span, maybe_iterable_tid.as_id(),
                           diag_code::for_in_iterates_over_iterators_arrays_slices_strs_and_ranges);
@@ -4627,6 +4627,77 @@ OptId<ExecId> RuntimeSolver::solve_indexable_for_in(FileId fid, LexicalCtx lctx,
                                    seq_span));
                                return ok;
                            });
+}
+
+OptId<ExecId> RuntimeSolver::solve_struct_for_in(FileId fid, LexicalCtx lctx,
+                                                 InProgressBlock& block, const ast_stmt_t* stmt,
+                                                 ExecId iterable_eid) {
+    const Exec& iterable = context.exec(iterable_eid);
+    const Span iterable_span = iterable.span;
+    const bool borrowed = iterable.holds<ExecBorrow>();
+    const ExecId struct_eid = borrowed ? iterable.as<ExecBorrow>().borrowee : iterable_eid;
+    const TypeId struct_tid = context.try_decay(infer_type_from_exec(struct_eid).as_id());
+    const DefId struct_did
+        = def_visitor.visit_as_independent(context.type(struct_tid).as<TypeStruct>().def_id);
+    if (!context.def(struct_did).holds<DefStruct>()) {
+        return {};
+    }
+    const ScopeId struct_scope = context.def(struct_did).as<DefStruct>().scope;
+    const auto method_did = [&](SymbolId name) -> OptId<DefId> {
+        const auto maybe_did = context.look_up_local_variable(struct_scope, name);
+        if (maybe_did.empty()) {
+            return {};
+        }
+        return context.try_func_did(def_visitor.visit_as_dependent(maybe_did.as_id()));
+    };
+    if (!borrowed && method_did(context.symbol_id<"next">()).has_value()) {
+        return solve_iterator_for_in(fid, lctx, block, stmt, iterable_eid);
+    }
+
+    // `&s` and refs iterate by `iter`/`iter_mut`, values by `into_iter`
+    const bool by_ref = borrowed || iterable.holds<ExecDeref>();
+    const bool mut = borrowed ? iterable.as<ExecBorrow>().mut
+                              : iterable.holds<ExecDeref>() && iterable.as<ExecDeref>().mut;
+    const SymbolId method_sid = !by_ref ? context.symbol_id<"into_iter">()
+                                : mut   ? context.symbol_id<"iter_mut">()
+                                        : context.symbol_id<"iter">();
+    const SymbolId contract_sid = !by_ref ? context.symbol_id<"IntoIter">()
+                                  : mut   ? context.symbol_id<"IterMut">()
+                                          : context.symbol_id<"Iter">();
+    // any instance of the contract, since its element type isn't known here
+    const auto contract_origin = context.look_up_scoped_type(
+        context.root_scope(), context.freeze_id_vec({context.symbol_id<"std">(), contract_sid}),
+        Span::generated());
+    bool has_contract = false;
+    if (contract_origin.has_value()) {
+        context.contract_set_for_struct_did(struct_did).for_each([&](auto entry) {
+            has_contract = context.contract_origin(entry.key()) == contract_origin.as_id();
+            return !has_contract;
+        });
+    }
+    const auto maybe_fn_did = method_did(method_sid);
+    const auto maybe_fn = maybe_fn_did.has_value()
+                              ? context.def(maybe_fn_did.as_id()).try_as<DefFunction>()
+                              : std::nullopt;
+    if (!has_contract || !maybe_fn || maybe_fn->params.len() != 1
+        || maybe_fn->return_type.empty()
+        || !context.type(maybe_fn->return_type.as_id()).holds<TypeStruct>()) {
+        diag_not_iterable(iterable_span, infer_type_from_exec(iterable_eid),
+                          diag_code::for_in_iterates_over_iterators_arrays_slices_strs_and_ranges);
+        return solve_non_iterable_for_in(fid, lctx, stmt);
+    }
+
+    const auto maybe_self_eid = by_ref
+                                    ? try_checked_borrow(context, struct_eid, mut, iterable_span)
+                                    : consume(lctx, struct_eid);
+    if (maybe_self_eid.empty()) {
+        return {};
+    }
+    const ExecId iter_eid = context.emplace_exec(
+        ExecFnCall{.callee = emplace_fn_ptr_exec(context, maybe_fn_did.as_id(), iterable_span),
+                   .args = context.freeze_id_vec({maybe_self_eid.as_id()})},
+        iterable_span);
+    return solve_iterator_for_in(fid, lctx, block, stmt, iter_eid);
 }
 
 OptId<ExecId> RuntimeSolver::solve_iterator_for_in(FileId fid, LexicalCtx lctx,
