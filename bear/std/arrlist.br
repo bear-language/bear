@@ -143,9 +143,9 @@ struct ArrList<T>
 
         mt mut next() -> Opt<&T> {
             if self.i == self.sz {
-                return Opt..None::<&T>;
+                return None;
             }
-            return Opt..Some::<&T>(&self.elems[self.i++]);
+            return Some(&self.elems[self.i++]);
         }
     }
 
@@ -158,9 +158,9 @@ struct ArrList<T>
 
         mt mut next() -> Opt<&mut T> {
             if self.i == self.sz {
-                return Opt..None::<&mut T>;
+                return None;
             }
-            return Opt..Some::<&mut T>(&mut self.elems[self.i++]);
+            return Some(&mut self.elems[self.i++]);
         }
     }
 
@@ -174,9 +174,9 @@ struct ArrList<T>
 
         mt mut next() -> Opt<T> {
             if self.i == self.sz {
-                return Opt..None::<T>;
+                return None;
             }
-            return Opt..Some::<T>(@ptr_read(self.elems + self.i++));
+            return Some(@ptr_read(self.elems + self.i++));
         }
 
         mt mut destruct() {
