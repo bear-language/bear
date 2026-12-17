@@ -17,6 +17,7 @@
 #include "compiler/hir/generic.hpp"
 #include "compiler/hir/type.hpp"
 #include "compiler/hir/variant_helpers.hpp"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
@@ -96,6 +97,83 @@ std::optional<LoweredStruct> struct_of(CodeGen& cg, ExecId eid) {
         return {};
     }
     return *lowered;
+}
+
+struct VariantInfo {
+    DefId did;
+    llvm::StructType* type;
+    uint64_t discrim_offset;
+    llvm::Type* discrim_ty;
+};
+
+std::optional<VariantInfo> variant_of(CodeGen& cg, ExecId eid) {
+    Context& ctx = cg.get_hir_context();
+    if (const auto maybe_tid = ctx.infer_type_from_exec(eid); maybe_tid.has_value()) {
+        const TypeId tid = strip_deftypes(cg, maybe_tid.as_id());
+        if (ctx.type(tid).holds<TypeVariant>()) {
+            if (llvm::StructType* ty = lower_variant(cg, tid)) {
+                const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+                return VariantInfo{.did = ctx.type(tid).as<TypeVariant>().def_id,
+                                   .type = ty,
+                                   .discrim_offset = dl.getStructLayout(ty)->getElementOffset(1),
+                                   .discrim_ty = ty->getElementType(1)};
+            }
+        }
+    }
+    cg.report_unsupported(eid, "variants of this type");
+    return {};
+}
+
+/// byte offsets of a variant field's members, from the start of the variant
+llvm::SmallVector<uint64_t, 4> variant_field_offsets(CodeGen& cg, DefId field_did) {
+    Context& ctx = cg.get_hir_context();
+    llvm::SmallVector<uint64_t, 4> offsets;
+    for (const auto oidx : ctx.offset_slice(ctx.offset_slice_for_def(field_did).as_id())) {
+        offsets.push_back(ctx.offset(oidx).raw());
+    }
+    return offsets;
+}
+
+std::optional<uint64_t> variant_member_offset(CodeGen& cg, DefId variant_did, DefId member_did) {
+    Context& ctx = cg.get_hir_context();
+    const auto fields = ctx.ordered_defs_for(variant_did);
+    for (HirSize f = 0; f < fields.len(); ++f) {
+        const DefId field_did = ctx.def_id(fields.get(f));
+        const auto members = ctx.def(field_did).as<DefVariantField>().members;
+        for (HirSize m = 0; m < members.len(); ++m) {
+            if (ctx.def_id(members.get(m)) == member_did) {
+                return variant_field_offsets(cg, field_did)[m];
+            }
+        }
+    }
+    return {};
+}
+
+llvm::Value* byte_offset(CodeGen& cg, llvm::Value* addr, uint64_t offset) {
+    auto& b = cg.get_builder();
+    return offset ? b.CreateConstInBoundsGEP1_64(b.getInt8Ty(), addr, offset) : addr;
+}
+
+llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut);
+
+llvm::Value* lower_operand(CodeGen& cg, ExecId eid);
+
+/// address of an aggregate (struct, union, or variant) value
+llvm::Value* aggregate_addr(CodeGen& cg, ExecId eid) {
+    return cg.get_hir_context().is_lvalue(eid) ? lower_address_of(cg, eid, false)
+                                               : lower_operand(cg, eid);
+}
+
+llvm::Value* load_discriminant(CodeGen& cg, const VariantInfo& variant, llvm::Value* addr) {
+    llvm::LoadInst* load = cg.get_builder().CreateLoad(
+        variant.discrim_ty, byte_offset(cg, addr, variant.discrim_offset));
+    // only ever one of the fields' indices
+    const auto field_cnt = cg.get_hir_context().ordered_defs_for(variant.did).len();
+    load->setMetadata(llvm::LLVMContext::MD_range,
+                      llvm::MDBuilder{cg.get_llvm_context()}.createRange(
+                          llvm::APInt{variant.discrim_ty->getIntegerBitWidth(), 0},
+                          llvm::APInt{variant.discrim_ty->getIntegerBitWidth(), field_cnt}));
+    return load;
 }
 
 llvm::Type* mem_type_of(CodeGen& cg, ExecId eid) {
@@ -577,16 +655,24 @@ std::optional<Place> lower_subscript_place(CodeGen& cg, ExecId eid, const ExecSu
     return Place{.addr = b.CreateInBoundsGEP(elem_ty, ptr, idx), .type = elem_ty};
 }
 
-llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut);
-
 std::optional<Place> lower_member_place(CodeGen& cg, const ExecMemberAccess& access) {
     Context& ctx = cg.get_hir_context();
-    const auto owner_addr = [&]() -> llvm::Value* {
-        return ctx.is_lvalue(access.owner) ? lower_address_of(cg, access.owner, false)
-                                           : lower_operand(cg, access.owner);
-    };
-    if (const auto maybe_owner_tid = ctx.infer_type_from_exec(access.owner);
-        maybe_owner_tid.has_value() && ctx.type(maybe_owner_tid.as_id()).holds<TypeUnion>()) {
+    const auto owner_addr = [&]() -> llvm::Value* { return aggregate_addr(cg, access.owner); };
+    const auto maybe_owner_tid = ctx.infer_type_from_exec(access.owner);
+    if (maybe_owner_tid.has_value()
+        && ctx.type(strip_deftypes(cg, maybe_owner_tid.as_id())).holds<TypeVariant>()) {
+        const auto variant = variant_of(cg, access.owner);
+        const auto offset
+            = variant ? variant_member_offset(cg, variant->did, access.member) : std::nullopt;
+        llvm::Type* member_ty
+            = offset ? lower_type(cg, ctx.def(access.member).as<DefVariable>().type_id) : nullptr;
+        llvm::Value* owner = member_ty ? owner_addr() : nullptr;
+        if (!owner) {
+            return {};
+        }
+        return Place{.addr = byte_offset(cg, owner, offset.value()), .type = member_ty};
+    }
+    if (maybe_owner_tid.has_value() && ctx.type(maybe_owner_tid.as_id()).holds<TypeUnion>()) {
         llvm::Type* member_ty = lower_type(cg, ctx.def(access.member).as<DefVariable>().type_id);
         llvm::Value* owner = member_ty ? owner_addr() : nullptr;
         return owner ? std::optional{Place{.addr = owner, .type = member_ty}} : std::nullopt;
@@ -1132,6 +1218,42 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
                    ? llvm::ConstantStruct::get(union_ty, elems)
                    : llvm::ConstantStruct::getAnon(cg.get_llvm_context(), elems);
     }
+    if (exec.holds<ExecVariantInit>()) {
+        const ExecVariantInit init = exec.as<ExecVariantInit>();
+        const auto variant = variant_of(cg, eid);
+        const Exec& payload = ctx.exec(init.payload_init);
+        if (!variant || !payload.holds<ExecVariantFieldInit>()) {
+            return nullptr;
+        }
+        const ExecVariantFieldInit field_init = payload.as<ExecVariantFieldInit>();
+        const auto offsets = variant_field_offsets(cg, field_init.variant_field_def_id);
+        const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+        llvm::SmallVector<llvm::Constant*, 8> packed;
+        uint64_t end = 0;
+        const auto place_at = [&](uint64_t offset, llvm::Constant* c) {
+            if (offset > end) {
+                packed.push_back(llvm::Constant::getNullValue(llvm::ArrayType::get(
+                    llvm::Type::getInt8Ty(cg.get_llvm_context()), offset - end)));
+            }
+            packed.push_back(c);
+            end = offset + dl.getTypeAllocSize(c->getType());
+        };
+        for (HirSize i = 0; i < field_init.member_inits.len(); ++i) {
+            llvm::Constant* member = lower_constant(cg, ctx.exec_id(field_init.member_inits.get(i)));
+            if (!member) {
+                return nullptr;
+            }
+            place_at(offsets[i], member);
+        }
+        place_at(variant->discrim_offset,
+                 llvm::ConstantInt::get(variant->discrim_ty, init.active_member_idx));
+        const uint64_t size = dl.getTypeAllocSize(variant->type);
+        if (size > end) {
+            packed.push_back(llvm::Constant::getNullValue(
+                llvm::ArrayType::get(llvm::Type::getInt8Ty(cg.get_llvm_context()), size - end)));
+        }
+        return llvm::ConstantStruct::getAnon(cg.get_llvm_context(), packed, true);
+    }
     if (exec.holds<ExecComptConstant>()) {
         return lower_compt_constant(cg, exec.as<ExecComptConstant>());
     }
@@ -1341,8 +1463,12 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
 
 llvm::Value* lower_builtin_access(CodeGen& cg, ExecId eid, const ExecBuiltinAccess& access) {
     if (access.kind == builtin_access::variant_discriminant) {
-        cg.report_unsupported(eid, "this builtin access");
-        return nullptr;
+        const auto variant = variant_of(cg, access.from);
+        llvm::Value* addr = variant ? aggregate_addr(cg, access.from) : nullptr;
+        if (!addr) {
+            return nullptr;
+        }
+        return load_discriminant(cg, variant.value(), addr);
     }
     llvm::Value* from = lower_operand(cg, access.from);
     if (!from) {
@@ -1422,6 +1548,240 @@ llvm::Value* lower_union_init(CodeGen& cg, ExecId eid, const ExecUnionInit& init
     llvm::AllocaInst* slot = materialize(cg, nullptr, union_ty);
     store_value(cg, member, Place{.addr = slot, .type = member_ty});
     return slot;
+}
+
+llvm::Value* lower_variant_init(CodeGen& cg, ExecId eid, const ExecVariantInit& init) {
+    Context& ctx = cg.get_hir_context();
+    if (ctx.exec(eid).compt) {
+        return const_global_for(cg, eid, {});
+    }
+    const auto variant = variant_of(cg, eid);
+    if (!variant) {
+        return nullptr;
+    }
+    const Exec& payload = ctx.exec(init.payload_init);
+    if (!payload.holds<ExecVariantFieldInit>()) {
+        cg.report_unsupported(eid, "variant inits of this kind");
+        return nullptr;
+    }
+    const ExecVariantFieldInit field_init = payload.as<ExecVariantFieldInit>();
+    const auto members = ctx.def(field_init.variant_field_def_id).as<DefVariantField>().members;
+    const auto offsets = variant_field_offsets(cg, field_init.variant_field_def_id);
+    llvm::AllocaInst* slot = materialize(cg, nullptr, variant->type);
+    for (HirSize i = 0; i < field_init.member_inits.len(); ++i) {
+        llvm::Type* member_ty = lower_type(cg, ctx.def(members.get(i)).as<DefVariable>().type_id);
+        llvm::Value* member = lower_operand(cg, ctx.exec_id(field_init.member_inits.get(i)));
+        if (!member) {
+            return nullptr;
+        }
+        store_value(cg, member, Place{.addr = byte_offset(cg, slot, offsets[i]), .type = member_ty});
+    }
+    cg.get_builder().CreateStore(
+        llvm::ConstantInt::get(variant->discrim_ty, init.active_member_idx),
+        byte_offset(cg, slot, variant->discrim_offset));
+    return slot;
+}
+
+/// whether `subject` (the scrutinee's value, or a variant's discriminant) matches `pattern`
+llvm::Value* lower_pattern_test(CodeGen& cg, llvm::Value* subject, std::optional<builtin_type> bt,
+                                ExecId pattern) {
+    auto& b = cg.get_builder();
+    const Exec& exec = cg.get_hir_context().exec(pattern);
+    const bool is_signed = bt.has_value() && builtin_is_signed_int(bt.value());
+    const bool is_float = bt.has_value() && builtin_is_float(bt.value());
+    if (exec.holds<ExecRange>()) {
+        const ExecRange range = exec.as<ExecRange>();
+        llvm::Value* start = lower_operand(cg, range.start);
+        llvm::Value* end = start ? lower_operand(cg, range.end) : nullptr;
+        if (!end) {
+            return nullptr;
+        }
+        const auto above_start = cmp_predicate(binary_op::greater_than_or_equal, is_float, is_signed);
+        const auto below_end = cmp_predicate(range.inclusive ? binary_op::less_than_or_equal
+                                                             : binary_op::less_than,
+                                             is_float, is_signed);
+        return b.CreateAnd(b.CreateCmp(above_start, subject, start),
+                           b.CreateCmp(below_end, subject, end));
+    }
+    llvm::Value* value = lower_operand(cg, pattern);
+    if (!value) {
+        return nullptr;
+    }
+    if (bt == builtin_type::str) {
+        return lower_str_eq(cg, false, subject, value);
+    }
+    return b.CreateCmp(cmp_predicate(binary_op::bool_equal, is_float, is_signed), subject, value);
+}
+
+/// tests each branch's patterns in order, falling back to the `else` branch
+bool lower_match_tests(CodeGen& cg, const ExecMatch& match, llvm::Value* subject,
+                       std::optional<builtin_type> subject_bt,
+                       llvm::ArrayRef<llvm::BasicBlock*> arm_bbs, llvm::BasicBlock* else_bb) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    for (HirSize i = 0; i < match.branches.len(); ++i) {
+        for (const auto pidx :
+             ctx.exec(ctx.exec_id(match.branches.get(i))).as<ExecMatchBranch>().patterns) {
+            llvm::Value* matches = lower_pattern_test(cg, subject, subject_bt, ctx.exec_id(pidx));
+            if (!matches) {
+                return false;
+            }
+            llvm::BasicBlock* next_bb = detached_block(cg, "match.next");
+            b.CreateCondBr(matches, arm_bbs[i], next_bb);
+            enter_block(cg, next_bb);
+        }
+    }
+    if (else_bb) {
+        b.CreateBr(else_bb);
+    } else {
+        b.CreateUnreachable(); // exhaustive
+    }
+    return true;
+}
+
+llvm::Value* lower_match(CodeGen& cg, ExecId eid, const ExecMatch& match) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    MatchTargets targets{.end_bb = detached_block(cg, "match.end"), .result_ty = nullptr};
+    if (match.result_tid.has_value()) {
+        llvm::Type* ty = lower_type(cg, match.result_tid.as_id());
+        if (!ty) {
+            cg.report_unsupported(eid, "`match`es of this type");
+            return nullptr;
+        }
+        if (!ty->isVoidTy()) {
+            targets.result_ty = is_mem_type(ty) ? b.getPtrTy() : ty;
+        }
+    }
+
+    // a variant is matched on its discriminant, anything else on its value
+    llvm::Value* subject = nullptr;
+    std::optional<builtin_type> subject_bt{};
+    const auto maybe_tid = ctx.infer_type_from_exec(match.scrutinee);
+    if (maybe_tid.has_value()
+        && ctx.type(strip_deftypes(cg, maybe_tid.as_id())).holds<TypeVariant>()) {
+        const auto variant = variant_of(cg, match.scrutinee);
+        llvm::Value* addr = nullptr;
+        if (variant && ctx.exec(match.scrutinee).holds<ExecAssignment>()) {
+            const auto place = lower_place(cg, match.scrutinee); // materialized into a temp
+            addr = place ? place->addr : nullptr;
+        } else if (variant) {
+            addr = aggregate_addr(cg, match.scrutinee);
+        }
+        if (!addr) {
+            return nullptr;
+        }
+        subject = load_discriminant(cg, variant.value(), addr);
+    } else {
+        subject_bt = exec_builtin(cg, match.scrutinee);
+        if (!subject_bt.has_value()) {
+            cg.report_unsupported(eid, "`match`es on this type");
+            return nullptr;
+        }
+        subject = lower_operand(cg, match.scrutinee);
+        if (!subject) {
+            return nullptr;
+        }
+    }
+
+    llvm::SmallVector<llvm::BasicBlock*, 8> arm_bbs;
+    llvm::BasicBlock* else_bb = nullptr;
+    for (const auto bidx : match.branches) {
+        arm_bbs.push_back(detached_block(cg, "match.arm"));
+        if (ctx.exec(ctx.exec_id(bidx)).as<ExecMatchBranch>().patterns.len() == 0) {
+            else_bb = arm_bbs.back();
+        }
+    }
+    // dispatch with a `switch` when every pattern is an integer constant (always for variants)
+    llvm::SmallVector<std::pair<llvm::ConstantInt*, llvm::BasicBlock*>, 8> cases;
+    const auto collect_cases = [&]() -> bool {
+        for (HirSize i = 0; i < match.branches.len(); ++i) {
+            const ExecMatchBranch branch
+                = ctx.exec(ctx.exec_id(match.branches.get(i))).as<ExecMatchBranch>();
+            for (const auto pidx : branch.patterns) {
+                const ExecId pattern = ctx.exec_id(pidx);
+                auto* value = ctx.exec(pattern).holds<ExecRange>()
+                                  ? nullptr
+                                  : llvm::dyn_cast_or_null<llvm::ConstantInt>(
+                                        lower_value(cg, pattern));
+                if (!value) {
+                    return false;
+                }
+                cases.emplace_back(value, arm_bbs[i]);
+            }
+        }
+        return true;
+    };
+    if (subject->getType()->isIntegerTy() && collect_cases()) {
+        llvm::BasicBlock* default_bb = else_bb ? else_bb : detached_block(cg, "match.none");
+        llvm::SwitchInst* sw = b.CreateSwitch(subject, default_bb, cases.size());
+        llvm::SmallPtrSet<llvm::ConstantInt*, 8> seen; // the first branch with a value wins
+        for (const auto& [value, bb] : cases) {
+            if (seen.insert(value).second) {
+                sw->addCase(value, bb);
+            }
+        }
+        if (!else_bb) {
+            enter_block(cg, default_bb);
+            b.CreateUnreachable(); // exhaustive
+        }
+    } else if (!lower_match_tests(cg, match, subject, subject_bt, arm_bbs, else_bb)) {
+        return nullptr;
+    }
+
+
+    // arms: every arm ends by yielding to `end_bb` or by leaving the match some other way
+    cg.get_fn_state().matches.push_back(&targets);
+    for (HirSize i = 0; i < match.branches.len(); ++i) {
+        enter_block(cg, arm_bbs[i]);
+        lower_value(cg, ctx.exec(ctx.exec_id(match.branches.get(i))).as<ExecMatchBranch>().body);
+        if (cg.failed()) {
+            cg.get_fn_state().matches.pop_back();
+            return nullptr;
+        }
+        b.CreateUnreachable();
+    }
+    cg.get_fn_state().matches.pop_back();
+
+    enter_block(cg, targets.end_bb);
+    if (!targets.result_ty) {
+        return nullptr;
+    }
+    if (targets.incoming.empty()) {
+        return llvm::PoisonValue::get(targets.result_ty); // every arm diverges
+    }
+    llvm::PHINode* result = b.CreatePHI(targets.result_ty, targets.incoming.size());
+    for (const auto& [value, bb] : targets.incoming) {
+        result->addIncoming(value, bb);
+    }
+    return result;
+}
+
+llvm::Value* lower_yield(CodeGen& cg, ExecId eid, const ExecYield& yield) {
+    auto& b = cg.get_builder();
+    auto& matches = cg.get_fn_state().matches;
+    if (matches.empty()) {
+        cg.report_unsupported(eid, "`yield` outside of a `match`");
+        return nullptr;
+    }
+    MatchTargets& target = *matches.back();
+    if (yield.yield_value.has_value()) {
+        llvm::Value* value = target.result_ty ? lower_operand(cg, yield.yield_value.as_id())
+                                              : lower_value(cg, yield.yield_value.as_id());
+        if (cg.failed()) {
+            return nullptr;
+        }
+        if (target.result_ty) {
+            if (value->getType() != target.result_ty) {
+                cg.report_unsupported(eid, "yields whose type differs from the `match`'s");
+                return nullptr;
+            }
+            target.incoming.emplace_back(value, b.GetInsertBlock());
+        }
+    }
+    b.CreateBr(target.end_bb);
+    continue_in_dead_block(cg);
+    return nullptr;
 }
 
 llvm::Value* lower_range(CodeGen& cg, const ExecRange& range) {
@@ -1530,15 +1890,15 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         [&](const ExecSubscript&) -> llvm::Value* { return load_place(cg, eid); },
         [&](const ExecRange& t) -> llvm::Value* { return lower_range(cg, t); },
         [&](const ExecStructInit& t) -> llvm::Value* { return lower_struct_init(cg, eid, t); },
-        [&](const ExecYield&) -> llvm::Value* { return unsupported("`yield`"); },
+        [&](const ExecYield& t) -> llvm::Value* { return lower_yield(cg, eid, t); },
         [&](const ExecUnionInit& t) -> llvm::Value* { return lower_union_init(cg, eid, t); },
-        [&](const ExecVariantInit&) -> llvm::Value* { return unsupported("variant inits"); },
+        [&](const ExecVariantInit& t) -> llvm::Value* { return lower_variant_init(cg, eid, t); },
         [&](const ExecVariantFieldInit&) -> llvm::Value* {
             return unsupported("variant field inits");
         },
         [&](const ExecSlice& t) -> llvm::Value* { return lower_slice(cg, eid, t); },
         [&](const ExecMemberAccess&) -> llvm::Value* { return load_place(cg, eid); },
-        [&](const ExecMatch&) -> llvm::Value* { return unsupported("`match`"); },
+        [&](const ExecMatch& t) -> llvm::Value* { return lower_match(cg, eid, t); },
         [&](const ExecMatchBranch&) -> llvm::Value* { return unsupported("`match` branches"); },
     };
     return cg.get_hir_context().exec(eid).visit(vs);

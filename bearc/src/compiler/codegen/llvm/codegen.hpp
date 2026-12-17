@@ -54,6 +54,12 @@ struct LoopTargets {
     llvm::BasicBlock* break_bb;
 };
 
+struct MatchTargets {
+    llvm::BasicBlock* end_bb;
+    llvm::Type* result_ty; // null when the match yields no value
+    llvm::SmallVector<std::pair<llvm::Value*, llvm::BasicBlock*>, 4> incoming;
+};
+
 struct DebugInfoState {
     std::unique_ptr<llvm::DIBuilder> builder;
     llvm::DICompileUnit* cu{};
@@ -68,6 +74,7 @@ struct FnState {
     llvm::Value* sret{};
     LocalSlotMap local_slots;
     llvm::SmallVector<LoopTargets> loops;
+    llvm::SmallVector<MatchTargets*> matches;
     llvm::SmallVector<llvm::DIScope*> di_scopes;
     bool is_entry_main{};
 
@@ -79,6 +86,7 @@ struct FnState {
         local_slots.clear();
         local_slots.reserve(slot_cnt);
         loops.clear();
+        matches.clear();
         di_scopes.clear();
     }
 };
