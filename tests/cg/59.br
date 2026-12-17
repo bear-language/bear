@@ -1,0 +1,59 @@
+// tests/cg/59.br
+
+// variants: layout, compt + runtime inits, implicit wraps, `match` (+ `yield`), and `is`
+
+variant Maybe<T> { implicit Some(T), None }
+
+struct Pair { i64 a; i64 b; }
+
+variant Shape {
+    Circle(u8),
+    Rect(i32 w, i64 h),
+    Boxed(Pair),
+    Empty,
+}
+
+fn area(Shape s) -> i64 => match (s) {
+    Shape..Circle(var r) => (r as i64) * 3,
+    Shape..Rect(var w, var h) => {
+        i64 a = (w as i64) * h;
+        yield a;
+    },
+    Shape..Boxed(var p) => p.a * p.b,
+    Shape..Empty => 0,
+}
+
+fn or_zero(Maybe<i32> m) -> i32 => match (m) { Maybe..Some(var v) => v, Maybe..None => 0 }
+
+// mem-typed results go thru the yield phi as pointers
+fn pick(bool first) -> Pair => match (first) {
+    true => Pair{.a = 1, .b = 2},
+    else => Pair{.a = 3, .b = 4},
+}
+
+fn classify(i32 x) -> i32 => match (x) {
+    0 => 1,
+    1...10 => match (x) { 5 => 7, else => 2 },
+    else => 3,
+}
+
+fn name_len(str s) -> i32 => match (s) { "hi" => 2, "bear" => 4, else => 0 }
+
+compt Maybe<i32> FOUR = 4;
+
+fn main() -> i32 {
+    var three = 3;
+    Maybe<i32> m = three;
+    var s = Shape..Boxed(Pair{.a = 2, .b = 3});
+    i64 areas = area(Shape..Circle(2 as u8)) + area(Shape..Rect(2, 5 as i64)) + area(s)
+                + area(Shape..Empty); // 6 + 10 + 6 + 0
+    i32 maybes = or_zero(m) + or_zero(FOUR) * 10 + or_zero(Maybe..None::<i32>); // 43
+    i32 picked = (pick(true).b + pick(false).a) as i32; // 5
+    i32 classes = classify(0) + classify(5) * 10 + classify(9) * 100; // 1 + 70 + 200
+    i32 names = name_len("bear") + name_len("x"); // 4
+    mut i32 decomp = 0;
+    if s is Shape..Boxed(var p) {
+        decomp = p.a as i32; // 2
+    }
+    return (areas as i32) + maybes + picked + names + decomp + classes - 271 + (m is Maybe..Some) as i32; // 77
+}
