@@ -1,0 +1,16 @@
+// tests/cg/57.br
+
+// structs that need tail padding to match their layout, as constants
+struct OnlyEmpty { struct() e; }
+struct Picked<bool C> {
+    typeof(0 as usize if compt C else (,)) n = 0 as usize if compt C else (,);
+}
+
+fn main() -> i32 {
+    var a = OnlyEmpty{.e = (,)};
+    var _ = a;
+    var b = Picked::<false>{};
+    var _ = b;
+    var c = Picked::<true>{};
+    return 42 + c.n as i32 + (@sizeof(OnlyEmpty) as i32 - @sizeof(Picked<false>) as i32);
+}
