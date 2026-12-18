@@ -2,6 +2,17 @@
 
 #### priority
 
+- [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
+
+- [ ] move all intrinsic files into one raw string to speed up compilation
+
+- [ ] default args for functions (only compt default values are allowed)
+    - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
+
+- [ ] fix realloc stupidity in `Allocator` contract and implementers
+
+- [ ] add `AnyAllocator` which works with, well, any allocator (makes it so containers can be of the same concrete type but have different alloc strategies). basically, given `AnyAllocator`, just have an internal opaque ptr filled via `AnyAllocator..new::<T has Allocator + Default>()`, the same as `Self..default()` and `AnyAllocator..from::<T has Allocator>(value_of_type_T)` where the value is moved into (basically a type erased `Box` inside of `AnyAllocator`)
+
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
     - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
 
@@ -13,6 +24,8 @@
     - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
     - [ ] add a `bearc --init` to fill in a build.br as well (this should make a `.bearls` files)
     - [ ] use the `build.br` system instead of normal compilation via `bearc --build` (this should also fill in a `.bearls` file appropriately)
+    - [ ] directory wise as well (find `build.br`) `bearc --build` / `bearc --build .` / `bearc --build path/to/dir`
+    - [ ] make sure nested `build.br` is easy to work with if desired
 
 - [ ] LLVM 
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
@@ -32,9 +45,10 @@ struct Closure<T, R, var F> {
 }
 ```
 
+- [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
+
 - [ ] ranges
-    - [ ] `.start` / `.end` access for builtin ranges `...` & `...=`, figure out how to handle inclusivity here
-    - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
+    - [ ] `.start` / `.end` access for builtin ranges `...` and `...=`, figure out how to handle inclusivity here
 
 - [ ] better main 
     - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
@@ -99,6 +113,8 @@ struct Closure<T, R, var F> {
 
 - [ ] intrinsic atomics (not builtin types but special-cased structs)
     - [ ] use them to lazily allocate the `pthread_mutex_t` in `std..Mutex` on first `lock()` 
+
+- [ ] raw strings via `""" foo """`
 
 - [ ] `@embed_str` to embed bytes of a file. make sure it's within the root file's parent path and also set a size limit. probably 64 MB
     - [ ] use a replacement cpp data structure that isn't strimap for the intern pool cuz:
