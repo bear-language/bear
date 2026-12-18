@@ -15,7 +15,7 @@ import "std/function.br";
 
 mod std {
 
-hid deftype Job = Function<struct(), void>;
+hid deftype Job = Fn<struct(), void>;
 
 hid mod internal {
 

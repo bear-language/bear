@@ -1671,8 +1671,23 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
     const ast_slice_of_exprs_t args = fn_call_expr->expr.fn_call.args;
     llvm::SmallVector<OptId<ExecId>, 8> presolved(args.len);
     OptId<GenericArgIdSliceId> maybe_gen_args{};
-    if (const auto maybe_guide = context.try_deduction_guide_for_params(
-            fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params, true)) {
+    // a `Self` return takes its generic args from the expected type first
+    const ast_type_t* ret = fn_decl->return_type;
+    if (ret && ret->tag == AST_TYPE_BASE && ret->type.base.id.len == 1
+        && context.symbol_id(ret->type.base.id.start[0]) == context.template symbol_id<"Self">()) {
+        if (const auto maybe_into
+            = try_instance_from_into_type(context, struct_did, maybe_into_tid)) {
+            maybe_gen_args = context.search_for_gen_args_for_def(maybe_into.as_id());
+        }
+    }
+    const GuideSurroundings surroundings{.generic_struct = struct_did,
+                                         .bounds = fn_decl->generic_params};
+    if (const auto maybe_guide
+        = maybe_gen_args.has_value()
+              ? OptId<DeductionGuideId>{}
+              : context.try_deduction_guide_for_params(
+                    fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params,
+                    true, &surroundings)) {
         bool poisoned = false;
         maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
                                                           maybe_guide.as_id(), presolved, poisoned);
@@ -1871,10 +1886,10 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                 needs_generic_deduction = true;
             } else if (!is_compt_eval && func_def.holds<DefVariable>() && !func_def.statik) {
                 // a function pointer field, called thru its runtime value
-                const ExecId callee_eid = context.emplace_exec(
-                    ExecMemberAccess{.owner = maybe_self_val.as_id(),
-                                     .member = maybe_func_did.as_id()},
-                    Span{context, fid, called});
+                const ExecId callee_eid
+                    = context.emplace_exec(ExecMemberAccess{.owner = maybe_self_val.as_id(),
+                                                            .member = maybe_func_did.as_id()},
+                                           Span{context, fid, called});
                 return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called,
                                                callee_eid);
             } else {

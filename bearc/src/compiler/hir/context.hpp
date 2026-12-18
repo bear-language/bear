@@ -1078,7 +1078,12 @@ class Context {
 
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_params(ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params,
-                                   bool self_is_generic = false);
+                                   bool self_is_generic = false,
+                                   const GuideSurroundings* surroundings = nullptr);
+
+    /// generic args of the one instance of `generic_contract_did` that `tid` declares, if any
+    [[nodiscard]] OptId<GenericArgIdSliceId>
+    try_declared_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did);
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
@@ -1549,7 +1554,15 @@ class Context {
     [[nodiscard]] bool array_len_names(const ast_type_t* type, SymbolId sid);
     [[nodiscard]] OptId<DeductionStepId> recursive_deduction_step_helper_for_params(
         DeductionStep step, ast_slice_of_params_t params, const ast_type_t* curr_type, SymbolId sid,
-        bool nested = false, IdSlice<GenericParamId> self_params = {});
+        bool nested = false, IdSlice<GenericParamId> self_params = {}, GuideDeftypes deftypes = {});
+    [[nodiscard]] OptId<DeductionStepId> try_deduction_step_into_generic_args(
+        DeductionStep step, ast_slice_of_params_t params, ast_slice_of_generic_args_t gen_args,
+        SymbolId sid, IdSlice<GenericParamId> self_params, GuideDeftypes deftypes);
+    [[nodiscard]] OptId<DeductionStepId>
+    try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId sid,
+                                   const GuideSurroundings& surroundings, GuideDeftypes deftypes);
+    /// copies `chain`, swapping its terminal step for `tail` at the same arg and depth
+    [[nodiscard]] DeductionStepId splice_deduction_step(DeductionStepId chain, DeductionStep tail);
     [[nodiscard]] OptId<DeductionStepId>
     recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice_of_stmts_t stmts,
                                               const ast_type_t* curr_type, SymbolId sid,

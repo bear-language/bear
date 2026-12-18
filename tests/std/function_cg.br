@@ -17,7 +17,7 @@ struct Ticket has Destruct {
     mt mut destruct() { self.drops.* += 1; }
 }
 
-struct Holder {
+struct Holder has Callable<struct(), i32> {
     Ticket t;
     i32 id;
     mt mut invoke() -> i32 => self.id
@@ -54,7 +54,7 @@ fn main() -> i32 {
     mut i32 drops = 0;
     {
         Holder holder = {.t = Ticket{.drops = ^mut drops}, .id = 7};
-        mut var h = Fn..new::<struct(), i32>(holder);
+        mut var h = Fn..new(holder);
         if h.invoke() != 7 || drops != 0 {
             return 4;
         }
@@ -65,14 +65,14 @@ fn main() -> i32 {
 
     // a itself `Callable`, so can be wrapped
     var inner = Fn..from_fn_ptr(twice);
-    mut var outer = Fn..new::<struct(i32), i32>(inner);
+    mut var outer = Fn..new(inner);
     if outer.invoke(4) != 8 {
         return 6;
     }
 
     // a borrows, so calls mutate the original and copies share it
     mut Counter counter = {.hits = ^mut hits};
-    var cref = FnRef..new::<struct(), void>(&mut counter);
+    var cref = FnRef..new(&mut counter);
     var cref_copy = cref;
     cref.invoke();
     cref_copy.invoke();
@@ -81,7 +81,7 @@ fn main() -> i32 {
     }
 
     var dref = FnRef..from_fn_ptr(twice);
-    if apply(dref, 5) != 10 || apply(FnRef..new::<struct(i32), i32>(&mut dbl), 6) != 12 {
+    if apply(dref, 5) != 10 || apply(FnRef..new(&mut dbl), 6) != 12 {
         return 8;
     }
     if dref.invoke(1) != 2 {

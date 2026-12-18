@@ -44,7 +44,7 @@ fn main() {
     var _ = d.get(); // oops, `get` resolves and caches, so it needs a `mut` future
     var _ = Future..eager(worker, 1); // oops, too few args for `worker`
     var _ = Future..lazy(worker, 1, true); // oops, `bool` is not an `i32`
-    Future<i32> wrong = Future..ready(true); // oops, deduced `Future<bool>`
+    Future<i32> wrong = Future..ready(true); // oops, the expected type makes `R` an `i32`
     a.resolve(); // oops, `resolve` is hid
     var _ = a.result; // oops, `result` is hid
 }

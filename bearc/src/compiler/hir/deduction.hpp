@@ -31,8 +31,22 @@ struct DeductionStep {
     static constexpr HirSize ARG_VALUE = HIR_SIZE_MAX - 2;
     /// sub_idx names a trailing `T...` function pointer param, which takes the rest of the params
     bool pack{false};
+    /// go through the type's declared instance of this generic contract, `sub_idx` picking its arg
+    OptId<DefId> contract{};
     /// the absent of next implies this is the terminal step
     OptId<DeductionStepId> next{};
+};
+
+/// a generic struct's static fn, whose guide also sees thru its bounds and the struct's deftypes
+struct GuideSurroundings {
+    DefId generic_struct;
+    ast_slice_of_generic_params_t bounds{};
+};
+
+/// deftypes a guide may expand
+struct GuideDeftypes {
+    llvm::ArrayRef<std::pair<SymbolId, const ast_type_t*>> aliases;
+    HirSize max_nested{};
 };
 
 [[nodiscard]] const ast_stmt_t* try_unravel_instance_fields(const ast_stmt_t* stmt);

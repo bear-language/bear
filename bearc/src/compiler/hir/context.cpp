@@ -4624,10 +4624,27 @@ Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericPar
 
 [[nodiscard]] OptId<DeductionGuideId>
 Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
-                                        IdSlice<GenericParamId> gen_params, bool self_is_generic) {
+                                        IdSlice<GenericParamId> gen_params, bool self_is_generic,
+                                        const GuideSurroundings* surroundings) {
     if (!params.len) {
         return {};
     }
+    llvm::SmallVector<std::pair<SymbolId, const ast_type_t*>, 4> aliases;
+    if (surroundings) {
+        const auto fields = def_ast_node(surroundings->generic_struct)->stmt.struct_decl.fields;
+        for (const ast_stmt_t* stmt : llvm::ArrayRef(fields.start, fields.len)) {
+            if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
+                stmt = stmt->stmt.vis_modifier.stmt;
+            }
+            const ast_expr_t* aliased
+                = stmt->type == AST_STMT_DEFTYPE ? stmt->stmt.deftype.aliased_type_expr : nullptr;
+            if (aliased && aliased->type == AST_EXPR_TYPE) {
+                aliases.emplace_back(symbol_id(stmt->stmt.deftype.alias_id),
+                                     aliased->expr.type_expr.type);
+            }
+        }
+    }
+    const GuideDeftypes deftypes{aliases, static_cast<HirSize>(aliases.size())};
 
     llvm::SmallVector<DeductionStepId> deduction_steps;
     for (auto gen_param_idx = gen_params.begin(); gen_param_idx != gen_params.end();
@@ -4649,9 +4666,12 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
             }
         }
         // we know params.len >= 1
-        const auto maybe_ded_step = recursive_deduction_step_helper_for_params(
+        auto maybe_ded_step = recursive_deduction_step_helper_for_params(
             step, params, params.start[0]->type, sid, false,
-            self_is_generic ? gen_params : IdSlice<GenericParamId>{});
+            self_is_generic ? gen_params : IdSlice<GenericParamId>{}, deftypes);
+        if (maybe_ded_step.empty() && surroundings) {
+            maybe_ded_step = try_deduction_step_thru_bounds(params, sid, *surroundings, deftypes);
+        }
         if (maybe_ded_step.empty()) {
             return {};
         }
@@ -4663,11 +4683,12 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
 
 [[nodiscard]] OptId<DeductionStepId> Context::recursive_deduction_step_helper_for_params(
     DeductionStep step, ast_slice_of_params_t params, const ast_type_t* curr_type, SymbolId sid,
-    bool nested, IdSlice<GenericParamId> self_params) {
-    const auto nested_type = [this, &step, sid, &params, self_params] [[nodiscard]] (
+    bool nested, IdSlice<GenericParamId> self_params, GuideDeftypes deftypes) {
+    const auto nested_type = [this, &step, sid, &params, self_params, deftypes] [[nodiscard]] (
                                  const ast_type_t* nested_type) -> OptId<DeductionStepId> {
         const OptId<DeductionStepId> maybe_nested = recursive_deduction_step_helper_for_params(
-            DeductionStep{}, params, nested_type, sid, true, self_params); // nested = true
+            DeductionStep{}, params, nested_type, sid, true, self_params,
+            deftypes); // nested = true
         if (maybe_nested.has_value()) {
             step.next = maybe_nested;
             return deduction_steps.emplace_and_get_id(step);
@@ -4709,49 +4730,22 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
                 }
                 ++step.sub_idx;
             }
+        } else if (deftypes.max_nested) {
+            for (const auto& [alias_sid, aliased] : deftypes.aliases) {
+                if (alias_sid == base_sid) {
+                    return recursive_deduction_step_helper_for_params(
+                        step, params, aliased, sid, nested, self_params,
+                        {deftypes.aliases, deftypes.max_nested - 1});
+                }
+            }
         }
         break;
     }
     case AST_TYPE_GENERIC: {
-        const auto gen_args = canon_base_type->type.generic.generic_args;
-
-        for (size_t i = 0; i < gen_args.len; ++i) {
-            const ast_generic_arg_t* arg = gen_args.start[i];
-
-            // poison guard
-            if (!arg->valid) {
-                continue;
-            }
-
-            // try nested
-            switch (arg->tag) {
-            case AST_GENERIC_ARG_TYPE: {
-                const auto maybe_nested = nested_type(arg->arg.type);
-                if (maybe_nested.has_value()) {
-                    return maybe_nested;
-                }
-                break;
-            }
-            case AST_GENERIC_ARG_EXPR: {
-                if (arg->arg.expr->type == AST_EXPR_ID) {
-                    const auto id_slice = arg->arg.expr->expr.id.slice;
-
-                    if (id_slice.len != 1) {
-                        break;
-                    }
-                    SymbolId base_sid = symbol_id(id_slice.start[0]);
-                    // hit on this type
-                    if (base_sid == sid) {
-                        step.next = deduction_steps.emplace_and_get_id(DeductionStep{});
-                        return deduction_steps.emplace_and_get_id(step);
-                    }
-                }
-                break;
-            }
-            }
-
-            // bump the sub-index as we go thru our subtypes within these generic args
-            ++step.sub_idx;
+        if (const auto maybe_nested = try_deduction_step_into_generic_args(
+                step, params, canon_base_type->type.generic.generic_args, sid, self_params,
+                deftypes)) {
+            return maybe_nested;
         }
         break;
     }
@@ -4812,9 +4806,129 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
             return {};
         }
         return recursive_deduction_step_helper_for_params(
-            step, params, params.start[step.order_idx]->type, sid, false, self_params);
+            step, params, params.start[step.order_idx]->type, sid, false, self_params, deftypes);
     }
     return {};
+}
+
+[[nodiscard]] OptId<DeductionStepId> Context::try_deduction_step_into_generic_args(
+    DeductionStep step, ast_slice_of_params_t params, ast_slice_of_generic_args_t gen_args,
+    SymbolId sid, IdSlice<GenericParamId> self_params, GuideDeftypes deftypes) {
+    for (size_t i = 0; i < gen_args.len; ++i) {
+        const ast_generic_arg_t* arg = gen_args.start[i];
+
+        // poison guard
+        if (!arg->valid) {
+            continue;
+        }
+
+        // try nested
+        switch (arg->tag) {
+        case AST_GENERIC_ARG_TYPE: {
+            const auto maybe_nested = recursive_deduction_step_helper_for_params(
+                DeductionStep{}, params, arg->arg.type, sid, true, self_params, deftypes);
+            if (maybe_nested.has_value()) {
+                step.next = maybe_nested;
+                return deduction_steps.emplace_and_get_id(step);
+            }
+            break;
+        }
+        case AST_GENERIC_ARG_EXPR: {
+            const ast_expr_t* expr = arg->arg.expr;
+            // hit on this type
+            if (expr->type == AST_EXPR_ID && expr->expr.id.slice.len == 1
+                && symbol_id(expr->expr.id.slice.start[0]) == sid) {
+                step.next = deduction_steps.emplace_and_get_id(DeductionStep{});
+                return deduction_steps.emplace_and_get_id(step);
+            }
+            break;
+        }
+        }
+
+        // bump the sub-index as we go thru our subtypes within these generic args
+        ++step.sub_idx;
+    }
+    return {};
+}
+
+[[nodiscard]] OptId<DeductionStepId>
+Context::try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId sid,
+                                        const GuideSurroundings& surroundings,
+                                        GuideDeftypes deftypes) {
+    const DefId struct_did = surroundings.generic_struct;
+    for (const ast_generic_parameter_t* gen_param :
+         llvm::ArrayRef(surroundings.bounds.start, surroundings.bounds.len)) {
+        if (gen_param->tag != AST_GENERIC_PARAM_TYPE || !gen_param->param.generic_type->valid) {
+            continue;
+        }
+        const ast_slice_of_exprs_t contracts = gen_param->param.generic_type->contract_ids;
+        for (const ast_expr_t* contract : llvm::ArrayRef(contracts.start, contracts.len)) {
+            if (contract->type != AST_EXPR_GENERIC_ID) {
+                continue;
+            }
+            // where `sid` sits in the contract's args, then where the bounded param sits in ours
+            const auto maybe_in_contract = try_deduction_step_into_generic_args(
+                DeductionStep{}, params, contract->expr.generic_id.args, sid, {}, deftypes);
+            if (maybe_in_contract.empty()) {
+                continue;
+            }
+            const auto maybe_bound = recursive_deduction_step_helper_for_params(
+                DeductionStep{}, params, params.start[0]->type,
+                symbol_id(gen_param->param.generic_type->id), false, {}, deftypes);
+            const auto maybe_contract_did
+                = maybe_bound.empty()
+                      ? OptId<DefId>{}
+                      : look_up_scoped_type(containing_scope(struct_did),
+                                            symbol_slice(contract->expr.generic_id.slice),
+                                            Span{*this, def(struct_did).span.file_id, contract});
+            if (maybe_contract_did.empty()
+                || !def(maybe_contract_did.as_id()).holds<DefGenericContract>()) {
+                continue;
+            }
+            DeductionStep hop = deduction_step(maybe_in_contract.as_id());
+            hop.contract = maybe_contract_did;
+            return splice_deduction_step(maybe_bound.as_id(), hop);
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] DeductionStepId Context::splice_deduction_step(DeductionStepId chain,
+                                                             DeductionStep tail) {
+    DeductionStep step = deduction_step(chain);
+    if (step.next.empty()) {
+        tail.order_idx = step.order_idx;
+        tail.depth = step.depth;
+        return deduction_steps.emplace_and_get_id(tail);
+    }
+    step.next = splice_deduction_step(step.next.as_id(), tail);
+    return deduction_steps.emplace_and_get_id(step);
+}
+
+[[nodiscard]] OptId<GenericArgIdSliceId>
+Context::try_declared_contract_gen_args(DefVisitor& def_visitor, TypeId tid,
+                                        DefId generic_contract_did) {
+    (void)resolve_pending_impls_of(def_visitor, generic_contract_did);
+    const TypeId canon_tid = try_decay(tid);
+    const auto maybe_nominal_did = try_nominal_def_for_type(canon_tid);
+    const auto maybe_set_id = maybe_nominal_did.has_value()
+                                  ? struct_did_to_contract_set_id.at(maybe_nominal_did.as_id())
+                                  : canon_tid_to_contract_set_id.at(type(canon_tid).canonical);
+    if (!maybe_set_id.has_value()) {
+        return {};
+    }
+    OptId<GenericArgIdSliceId> found{};
+    bool unique = true;
+    contract_sets.at(maybe_set_id.as_id()).for_each([&](auto entry) {
+        const DefId contract_did = entry.key();
+        if (!entry.val().has_value() || contract_origin(contract_did) != generic_contract_did) {
+            return true;
+        }
+        unique = found.empty();
+        found = def(contract_did).as<DefContract>().maybe_generic_args;
+        return unique;
+    });
+    return unique ? found : OptId<GenericArgIdSliceId>{};
 }
 
 /// returns nullptr if missed

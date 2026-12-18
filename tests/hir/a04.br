@@ -22,7 +22,7 @@ compt Foo::i32 b = Foo..new::<i32>();
 
 compt i32 c = b.boo();
 
-compt Foo::i32 d = Foo..new(); // oops
+compt Foo::i32 d = Foo..new(); // fine, deduced from the expected type
 
 compt i32 e = Foo..boo::<i32>(b);
 

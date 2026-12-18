@@ -74,6 +74,12 @@ namespace hir {
     if (step.depth) {
         return {};
     }
+    if (step.contract.has_value()) {
+        const auto maybe_args
+            = context.try_declared_contract_gen_args(def_visitor, curr, step.contract.as_id());
+        return maybe_args.has_value() ? try_nested_generic_arg(maybe_args.as_id())
+                                      : OptId<GenericArgId>{};
+    }
     const auto& ty = context.type(curr);
     if (ty.template holds<TypeStruct>()) {
         const auto t = ty.template as<TypeStruct>();
