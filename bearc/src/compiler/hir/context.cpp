@@ -4906,29 +4906,119 @@ Context::try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId s
 }
 
 [[nodiscard]] OptId<GenericArgIdSliceId>
-Context::try_declared_contract_gen_args(DefVisitor& def_visitor, TypeId tid,
-                                        DefId generic_contract_did) {
+Context::try_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did) {
     (void)resolve_pending_impls_of(def_visitor, generic_contract_did);
     const TypeId canon_tid = try_decay(tid);
     const auto maybe_nominal_did = try_nominal_def_for_type(canon_tid);
     const auto maybe_set_id = maybe_nominal_did.has_value()
                                   ? struct_did_to_contract_set_id.at(maybe_nominal_did.as_id())
                                   : canon_tid_to_contract_set_id.at(type(canon_tid).canonical);
-    if (!maybe_set_id.has_value()) {
-        return {};
-    }
     OptId<GenericArgIdSliceId> found{};
     bool unique = true;
-    contract_sets.at(maybe_set_id.as_id()).for_each([&](auto entry) {
-        const DefId contract_did = entry.key();
-        if (!entry.val().has_value() || contract_origin(contract_did) != generic_contract_did) {
-            return true;
+    if (maybe_set_id.has_value()) {
+        contract_sets.at(maybe_set_id.as_id()).for_each([&](auto entry) {
+            const DefId contract_did = entry.key();
+            if (!entry.val().has_value() || contract_origin(contract_did) != generic_contract_did) {
+                return true;
+            }
+            unique = found.empty();
+            found = def(contract_did).as<DefContract>().maybe_generic_args;
+            return unique;
+        });
+    }
+    if (!unique) {
+        return {};
+    }
+    return found.has_value()
+               ? found
+               : try_infer_contract_gen_args(def_visitor, canon_tid, generic_contract_did);
+}
+
+[[nodiscard]] OptId<GenericArgIdSliceId>
+Context::try_infer_contract_gen_args(DefVisitor& def_visitor, TypeId tid,
+                                     DefId generic_contract_did) {
+    const TypeId self_tid = with_mut(tid, false);
+    const ScopeId method_scope
+        = contract_set_and_method_scope_for_type(self_tid, type(self_tid).span).second;
+    const auto gen_params = def(generic_contract_did).as<DefGenericContract>().generic_params;
+    const auto protos = def_ast_node(generic_contract_did)->stmt.contract_decl.fields;
+    for (const ast_stmt_t* stmt : llvm::ArrayRef(protos.start, protos.len)) {
+        if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
+            stmt = stmt->stmt.vis_modifier.stmt;
         }
-        unique = found.empty();
-        found = def(contract_did).as<DefContract>().maybe_generic_args;
-        return unique;
-    });
-    return unique ? found : OptId<GenericArgIdSliceId>{};
+        if (stmt->type != AST_STMT_FN_PROTOTYPE || stmt->stmt.fn_prototype->name.len != 1) {
+            continue;
+        }
+        const ast_stmt_fn_decl_t* proto = stmt->stmt.fn_prototype;
+        const auto maybe_method
+            = look_up_local_variable(method_scope, symbol_id(proto->name.start[0]));
+        const auto maybe_func_did
+            = maybe_method.empty()
+                  ? OptId<DefId>{}
+                  : try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_method.as_id()));
+        if (maybe_func_did.empty() || !def(maybe_func_did.as_id()).holds<DefFunction>()) {
+            continue;
+        }
+        const DefFunction& method = def(maybe_func_did.as_id()).as<DefFunction>();
+
+        // the method's types in the prototype's order, a pack's share as a tuple, return last
+        const IdSlice<TypeId> method_params = contract_param_types(maybe_func_did.as_id());
+        llvm::SmallVector<TypeId> method_tids{};
+        for (HirSize i = 0; i < method_params.len(); ++i) {
+            method_tids.push_back(type_id(method_params.get(i)));
+        }
+        const size_t self_cnt = method.takes_self ? 1 : 0;
+        const auto proto_params = llvm::ArrayRef(proto->params.start, proto->params.len);
+        const bool proto_pack = !proto_params.empty() && proto_params.back()->pack;
+        if (method_tids.size() < self_cnt + proto_params.size() - (proto_pack ? 1 : 0)) {
+            continue;
+        }
+        llvm::SmallVector<OptId<TypeId>> tids_by_order{};
+        for (size_t i = 0; i < proto->params.len; ++i) {
+            if (!proto->params.start[i]->pack) {
+                tids_by_order.emplace_back(method_tids[self_cnt + i]);
+                continue;
+            }
+            llvm::SmallVector<TypeId> rest(method_tids.begin() + self_cnt + i, method_tids.end());
+            tids_by_order.push_back(TypeResolver{*this, def_visitor}.make_anon_struct_type(rest));
+        }
+        tids_by_order.emplace_back(method.return_type.has_value()
+                                       ? method.return_type.as_id()
+                                       : type_for_builtin(builtin_type::voidd));
+
+        llvm::SmallVector<DeductionStepId> steps{};
+        for (auto it = gen_params.begin(); it != gen_params.end(); ++it) {
+            const SymbolId sid = gen_param(it).name;
+            auto maybe_step = proto->params.len ? recursive_deduction_step_helper_for_params(
+                                                      DeductionStep{}, proto->params,
+                                                      proto->params.start[0]->type, sid)
+                                                : OptId<DeductionStepId>{};
+            if (maybe_step.empty() && proto->return_type) {
+                maybe_step = recursive_deduction_step_helper_for_params(
+                    DeductionStep{.order_idx = static_cast<HirSize>(proto->params.len)},
+                    ast_slice_of_params_t{}, proto->return_type, sid, true);
+            }
+            if (maybe_step.empty()) {
+                break;
+            }
+            steps.push_back(maybe_step.as_id());
+        }
+        if (steps.size() != gen_params.len()) {
+            continue;
+        }
+        const auto maybe_args = try_generic_args_from_deduction_guide(
+            *this, def_visitor, deduction_guides.emplace_and_get_id(freeze_id_vec(steps)),
+            tids_by_order);
+        const auto maybe_instance
+            = maybe_args.empty() ? OptId<DefId>{}
+                                 : try_generic_instantiation(def_visitor, generic_contract_did,
+                                                             maybe_args.as_id(), std::nullopt);
+        if (maybe_instance.has_value()
+            && def_visitor.type_has_or_gains_contract(self_tid, maybe_instance.as_id(), false)) {
+            return maybe_args;
+        }
+    }
+    return {};
 }
 
 /// returns nullptr if missed

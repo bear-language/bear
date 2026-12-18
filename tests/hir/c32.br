@@ -1,0 +1,29 @@
+// tests/hir/c32.br
+
+// static calls deduce struct generics thru contract bounds, the expected type, and deftypes
+
+struct Box<A, R> {
+    deftype FnPtr = *fn(A...) -> R;
+    i32 tag;
+    fn empty() -> Self => {.tag = 0}
+    fn from_ptr(FnPtr _f) -> Self => {.tag = 1}
+    fn wrap<F has(Callable<A, R>)>(F _f) -> Self => {.tag = 2}
+    fn borrow<F has(Callable<A, R>)>(&mut F _f) -> Self => {.tag = 3}
+}
+
+struct Declared has Callable<struct(i32), bool> { i32 n; mt mut invoke(i32 x) -> bool => x > self.n }
+struct Undeclared { i32 n; mt mut invoke(i32 x) -> bool => x > self.n }
+
+fn is_even(i32 x) -> bool => x % 2 == 0
+
+deftype Expected = Box<struct(i32), bool>;
+
+fn main() {
+    mut Declared d = {.n = 0};
+    compt bool _0 = @static_assert @same_type(typeof Box..from_ptr(is_even), Expected);
+    compt bool _1 = @static_assert @same_type(typeof Box..wrap(d), Expected);
+    compt bool _2 = @static_assert @same_type(typeof Box..borrow(&mut d), Expected);
+    compt bool _3 = @static_assert @same_type(typeof Box..wrap(Undeclared{.n = 1}), Expected);
+    Expected _4 = Box..empty();
+    var _5 = Box..wrap(5); // error, `i32` is not `Callable`
+}

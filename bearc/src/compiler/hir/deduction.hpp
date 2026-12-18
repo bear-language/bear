@@ -31,7 +31,7 @@ struct DeductionStep {
     static constexpr HirSize ARG_VALUE = HIR_SIZE_MAX - 2;
     /// sub_idx names a trailing `T...` function pointer param, which takes the rest of the params
     bool pack{false};
-    /// go through the type's declared instance of this generic contract, `sub_idx` picking its arg
+    /// go through the type's instance of this generic contract, `sub_idx` picking its arg
     OptId<DefId> contract{};
     /// the absent of next implies this is the terminal step
     OptId<DeductionStepId> next{};

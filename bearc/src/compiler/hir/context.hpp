@@ -1081,9 +1081,10 @@ class Context {
                                    bool self_is_generic = false,
                                    const GuideSurroundings* surroundings = nullptr);
 
-    /// generic args of the one instance of `generic_contract_did` that `tid` declares, if any
+    /// generic args of the one instance of `generic_contract_did` that `tid` has, else ones its
+    /// methods imply and that it then satisfies
     [[nodiscard]] OptId<GenericArgIdSliceId>
-    try_declared_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did);
+    try_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did);
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
@@ -1561,6 +1562,8 @@ class Context {
     [[nodiscard]] OptId<DeductionStepId>
     try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId sid,
                                    const GuideSurroundings& surroundings, GuideDeftypes deftypes);
+    [[nodiscard]] OptId<GenericArgIdSliceId>
+    try_infer_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did);
     /// copies `chain`, swapping its terminal step for `tail` at the same arg and depth
     [[nodiscard]] DeductionStepId splice_deduction_step(DeductionStepId chain, DeductionStep tail);
     [[nodiscard]] OptId<DeductionStepId>
