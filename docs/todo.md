@@ -4,8 +4,6 @@
 
 - [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
 
-- [ ] move all intrinsic files into one raw string to speed up compilation
-
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
 

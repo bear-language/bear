@@ -988,9 +988,7 @@ bool Context::is_intrinsic(DefId did) const {
 }
 
 void Context::register_intrinsic_files() {
-    const char* range_name = "intrinsic/range";
-    const char* range_src =
-        R"(
+    const char* intrinsic_src = R"(
 struct Range<T> {
     T start;
     T end;
@@ -998,11 +996,7 @@ struct Range<T> {
 mod std {
 use Range;
 }
-        )";
-    file_intrinsic(symbol_id(range_name), range_src);
-    const char* default_name = "intrinsic/default";
-    const char* default_src =
-        R"(
+
 contract Default {
     fn default() -> Self;
 }
@@ -1013,33 +1007,21 @@ use default_destruct;
 use struct_default;
 use Default;
 }
-        )";
-    file_intrinsic(symbol_id(default_name), default_src);
-    const char* copy_name = "intrinsic/copy";
-    const char* copy_src =
-        R"(
+
 contract Copy {
     mt copy() -> Self;
 }
 mod std {
 use Copy;
 }
-        )";
-    file_intrinsic(symbol_id(copy_name), copy_src);
-    const char* from_name = "intrinsic/from";
-    const char* from_src =
-        R"(
+
 contract From<T> {
     fn from(T val) -> Self;
 }
 mod std {
 use From;
 }
-        )";
-    file_intrinsic(symbol_id(from_name), from_src);
-    const char* destruct_name = "intrinsic/destruct";
-    const char* destruct_src =
-        R"(
+
 contract Destruct {
     mt mut destruct();
 }
@@ -1050,22 +1032,13 @@ mod std {
 use Destruct;
 use drop;
 }
-        )";
-    file_intrinsic(symbol_id(destruct_name), destruct_src);
-    const char* size_name = "intrinsic/size";
-    const char* size_src =
-        R"(
+
 deftype usize = u64;
 deftype isize = i64;
 mod std {
 use usize;
 use isize;
 }
-        )";
-    file_intrinsic(symbol_id(size_name), size_src);
-    const char* opt_name = "intrinsic/opt";
-    const char* opt_src =
-        R"(
 variant Opt<T> {
     Some(T t),
     None,
@@ -1094,12 +1067,7 @@ use Res;
 use Res..Ok;
 use Res..Err;
 }
-)";
-    file_intrinsic(symbol_id(opt_name), opt_src);
 
-    const char* iterator_name = "intrinsic/iterator";
-    const char* iterator_src =
-        R"(
 contract Iterator<T> {
     mt mut next() -> Opt<T>;
 }
@@ -1122,7 +1090,7 @@ use IterMut;
 use IntoIter;
 }
         )";
-    file_intrinsic(symbol_id(iterator_name), iterator_src);
+    file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);
 
     if (has_flag(CLI_FLAG_PARSE_ONLY)) {
         return;
