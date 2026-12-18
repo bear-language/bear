@@ -1089,6 +1089,12 @@ use Iter;
 use IterMut;
 use IntoIter;
 }
+contract Callable<A, R> {
+    mt mut invoke(A... args) -> R;
+}
+mod std {
+use Callable;
+}
         )";
     file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);
 

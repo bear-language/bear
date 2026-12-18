@@ -12,13 +12,9 @@ import "std/memory.br";
 
 mod std;
 
-contract Callable<A, R> {
-    mt mut invoke(A... args) -> R;
-}
-
 /// an owning, type-erased callable: 
 /// - can store either a boxed `F has Callable<A, R>` or a function pointer
-struct Function<A, R> has Destruct + Callable<A, R> {
+struct Fn<A, R> has Destruct + Callable<A, R> {
     compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
 
     deftype FnPtr = *fn(A...) -> R;
@@ -45,7 +41,7 @@ struct Function<A, R> has Destruct + Callable<A, R> {
 
 /// a non-owning, type-erased callable, copyable and without a destructor:
 /// - can refer to an `F has Callable<A, R>` that must outlive it, or hold a function pointer
-struct FunctionRef<A, R> has Callable<A, R> {
+struct FnRef<A, R> has Callable<A, R> {
     compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
 
     deftype FnPtr = *fn(A...) -> R;
@@ -85,5 +81,5 @@ variant ErasedRef<A, R> {
 
 } // mod internal
 
-deftype _ = Function<struct(), void>; // TODO: remove
-deftype _0 = FunctionRef<struct(), void>; // TODO: remove
+deftype _ = Fn<struct(), void>; // TODO: remove
+deftype _0 = FnRef<struct(), void>; // TODO: remove
