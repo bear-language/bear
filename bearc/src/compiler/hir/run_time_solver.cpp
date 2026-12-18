@@ -2246,6 +2246,11 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
     if (body.empty()) {
         return {};
     }
+    // closures are callables, so they can name its deftypes
+    if (const auto callable
+        = context.look_up_type(context.root_scope(), context.symbol_id<"Callable">())) {
+        (void)context.try_contract_gen_args(def_visitor, struct_tid, callable.as_id());
+    }
     return context.emplace_exec(ExecStructInit{.member_inits = {}, .struct_def_id = struct_did},
                                 span);
 }

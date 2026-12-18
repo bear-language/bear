@@ -2502,6 +2502,7 @@ OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
                                          ? look_up_type(curr_scope, sid)
                                          : look_up_local_type(curr_scope, sid);
                    maybe_type.has_value()) {
+            promote_mention_state_of(maybe_type.as_id(), Def::mention_state::used);
             const auto maybe_scope = try_scope_for_def(guard_hid_type(
                 scope, maybe_type.as_id(),
                 IdSlice<SymbolId>{id_slice.begin(), sidx.raw() + 1 - id_slice.begin().raw()},
