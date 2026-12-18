@@ -2125,7 +2125,8 @@ void Context::insert_expr_for_def(DefId did, const ast_expr_t* expr) {
 }
 
 [[nodiscard]] bool Context::is_struct_def(DefId def_id) const {
-    return def_ast_nodes.at(def_id)->type == AST_STMT_STRUCT_DEF;
+    const ast_stmt_t* node = def_ast_nodes.at(def_id);
+    return node ? node->type == AST_STMT_STRUCT_DEF : def(def_id).holds<DefStruct>();
 }
 
 [[nodiscard]] bool Context::is_contract_impl_def(DefId def_id) const {

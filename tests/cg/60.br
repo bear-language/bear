@@ -1,0 +1,39 @@
+// tests/cg/60.br
+
+// runtime closures lower to an anonymous struct's `invoke`
+
+import "std/function.br";
+
+struct P { i32 a; i32 b; }
+
+fn twice<T>(T x) -> T {
+    var id = |T y| => y;
+    return id(id(x));
+}
+
+fn apply<F has(Callable<struct(i32), i32>)>(mut F f, i32 x) -> i32 => f(x)
+
+fn main() -> i32 {
+    compt i32 k = 10;
+    var mk = |i32 a| -> P => {.a = a, .b = a * 2};
+    var pick = |bool c| {
+        if c { return k; }
+        return 2;
+    };
+    var outer = |i32 x| {
+        var inner = |i32 y| => y + 1;
+        return inner(x) * 2;
+    };
+    mut var boxed = std..Fn..new(|i32 x| => x * 3);
+    var r = std..FnRef..new(&mut boxed);
+
+    P p = mk(3);
+    mut i32 errs = 0;
+    if p.a + p.b != 9 { errs += 1; }
+    if pick(true) + pick(false) != 12 { errs += 2; }
+    if outer(4) != 10 { errs += 4; }
+    if twice(p.b) + twice(1 as i64) as i32 != 7 { errs += 8; }
+    if boxed.invoke(4) + r(1) != 15 { errs += 16; }
+    if apply(|i32 x| => x - 1, 43) != 42 { errs += 32; }
+    return errs;
+}

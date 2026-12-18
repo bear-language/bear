@@ -317,6 +317,7 @@ enum class diag_code : uint16_t {
     expression_always_evaluates_to,
     right_hand_side_is_never_evaluated,
     cannot_return_a_reference_to_a_local_variable,
+    closures_cannot_capture_runtime_variables_yet,
     for_loop_never_terminates_since_condition_is_always_true,
     suspicious_assignment_in_condition,
     result_of_expression_is_unused,

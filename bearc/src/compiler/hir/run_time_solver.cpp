@@ -283,6 +283,8 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         maybe_eid = handle_ternary_if(fid, lctx, expr, into_tid);
         break;
     case AST_EXPR_CLOSURE:
+        maybe_eid = handle_closure(fid, lctx, expr);
+        break;
     case AST_EXPR_BLOCK:
         diag_not_yet_implemented(Span{context, fid, expr});
         break;
@@ -589,17 +591,7 @@ void RuntimeSolver::ban_returning_ref_to_local(ExecId returnee_eid) {
         return;
     }
     const DefId did = maybe_did.as_id();
-    auto* const it = std::lower_bound(locals.begin(), locals.end(), did,
-                                      [](DefId a, DefId b) { return a.raw() < b.raw(); });
-    const bool is_local = it != locals.end() && *it == did;
-    bool is_param = false;
-    for (const auto param_didx : params) {
-        if (context.def_id(param_didx) == did) {
-            is_param = true;
-            break;
-        }
-    }
-    if (!is_local && !is_param) {
+    if (!owns(did)) {
         return;
     }
 
@@ -616,6 +608,15 @@ void RuntimeSolver::ban_returning_ref_to_local(ExecId returnee_eid) {
 OptId<ExecId> RuntimeSolver::handle_return(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                            const ast_stmt_t* stmt) {
     assert(stmt->type == AST_STMT_RETURN);
+
+    if (std::exchange(deducing_return, false) && stmt->stmt.return_stmt.expr) {
+        const auto maybe_value_eid = solve_expr(fid, lctx, stmt->stmt.return_stmt.expr);
+        if (maybe_value_eid.has_value()) {
+            deduce_return_type(maybe_value_eid.as_id());
+            ban_returning_ref_to_local(maybe_value_eid.as_id());
+        }
+        return push_return(block, lctx, maybe_value_eid, Span{context, fid, stmt});
+    }
 
     if (this->return_tid.has_value()) {
         if (!stmt->stmt.return_stmt.expr) {
@@ -1771,8 +1772,9 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_match(fid, lctx, expr, {});
     case AST_EXPR_TERNARY_IF:
         return handle_ternary_if(fid, lctx, expr, {});
-    case AST_EXPR_BLOCK:
     case AST_EXPR_CLOSURE:
+        return handle_closure(fid, lctx, expr);
+    case AST_EXPR_BLOCK:
         diag_not_yet_implemented(Span{context, fid, expr});
         break;
 
@@ -1795,7 +1797,10 @@ OptId<ExecId> RuntimeSolver::handle_any_id(FileId fid, LexicalCtx lctx, const as
     const auto maybe_eid = handle_any_id_impl<compt_or_runtime::runtime>(
         context, def_visitor, fid, lctx.scope, expr->expr.id.slice, {}, maybe_into_tid,
         keep_compt_variable);
-    if (!check_moved || maybe_eid.empty()) {
+    if (maybe_eid.empty() || (enclosing && is_capture(maybe_eid.as_id()))) {
+        return {};
+    }
+    if (!check_moved) {
         return maybe_eid;
     }
     const auto maybe_var = context.exec(maybe_eid.as_id()).try_as<ExecVariable>();
@@ -1816,6 +1821,41 @@ OptId<ExecId> RuntimeSolver::handle_any_id(FileId fid, LexicalCtx lctx, const as
                                            diag_type::note));
     });
     return {};
+}
+
+bool RuntimeSolver::owns(DefId did) const {
+    // locals are pushed as they're registered, so they're sorted
+    return std::binary_search(locals.begin(), locals.end(), did,
+                              [](DefId a, DefId b) { return a.raw() < b.raw(); })
+           || llvm::any_of(params,
+                           [&](auto param_didx) { return context.def_id(param_didx) == did; });
+}
+
+bool RuntimeSolver::is_capture(ExecId eid) {
+    const Exec* e = &context.exec(eid);
+    if (e->holds<ExecDeref>()) { // refs are auto-dereferenced
+        e = &context.exec(e->as<ExecDeref>().dereferenced);
+    }
+    if (!e->holds<ExecVariable>()) {
+        return false;
+    }
+    const DefId did = e->as<ExecVariable>().def_id;
+    const Def& def = context.def(did);
+    const RuntimeSolver* owner = enclosing;
+    while (owner && !owner->owns(did)) {
+        owner = owner->enclosing;
+    }
+    if (!owner || def.compt) {
+        return false;
+    }
+    DiagLinker dl{context};
+    dl.link(context.emplace_diagnostic(context.exec(eid).span,
+                                       diag_code::closures_cannot_capture_runtime_variables_yet,
+                                       diag_type::error));
+    dl.link(context.emplace_diagnostic_with_message_value(
+        def.span, diag_code::declared_here, diag_type::note,
+        DiagnosticSymbolBeforeMessage{.sid = def.name}));
+    return true;
 }
 
 OptId<ExecId> RuntimeSolver::handle_any_generic_id(FileId fid, LexicalCtx lctx,
@@ -2113,6 +2153,107 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                                           .branches = context.freeze_id_vec(branch_eids),
                                           .scrutinee_tmp = maybe_tmp_did,
                                           .result_tid = match_ctx.result_tid},
+                                span);
+}
+
+void RuntimeSolver::deduce_return_type(ExecId value_eid) {
+    return_tid = infer_type_from_exec(value_eid);
+    if (return_tid.has_value()) {
+        const Type& ty = context.type(return_tid.as_id());
+        if (ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::voidd) {
+            return_tid = {};
+        }
+    }
+}
+
+OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    assert(expr->type == AST_EXPR_CLOSURE);
+    const ast_expr_closure_t& closure = expr->expr.closure;
+    const Span span{context, fid, expr};
+
+    // an anonymous struct whose `invoke` method is the closure's body
+    const ScopeId methods_scope = context.make_small_scope(lctx.scope, span);
+    const DefId struct_did = context.register_compt_def(context.symbol_id<"closure">(), span, {},
+                                                        DefStruct{.scope = methods_scope});
+    llvm::SmallVector<DefId> no_members{};
+    context.register_ordered_defs(struct_did, no_members);
+    context.defs_to_scopes().insert(struct_did, methods_scope);
+    const TypeId struct_tid = context.emplace_type(TypeStruct{.def_id = struct_did}, span, false);
+
+    const SymbolId invoke_sid = context.symbol_id<"invoke">();
+    const DefId fn_did = context.register_def(invoke_sid, span, struct_did);
+    context.promote_mention_state_of(fn_did, Def::mention_state::used);
+    const ScopeId fn_scope = context.make_small_scope(methods_scope, span);
+    context.defs_to_scopes().insert(fn_did, fn_scope);
+    context.insert_variable(methods_scope, invoke_sid, fn_did);
+
+    const auto params_res = def_visitor.resolve_params(fid, lctx.scope, fn_did, closure.params);
+    if (params_res.poisoned) {
+        return {};
+    }
+    // `self` stays out of scope, so the body's `self` is the enclosing method's
+    const TypeId self_tid = context.emplace_ref(struct_tid, false, span);
+    const DefId self_did = context.register_def(context.symbol_id<"self">(), span, {},
+                                                DefVariable{.type_id = self_tid});
+    context.promote_mention_state_of(self_did, Def::mention_state::used);
+    llvm::SmallVector<DefId> param_dids{self_did};
+    llvm::SmallVector<TypeId> param_tids{self_tid};
+    for (const auto param_didx : params_res.params) {
+        const DefId did = context.def_id(param_didx);
+        const Def& param = context.def(did);
+        param_dids.push_back(did);
+        param_tids.push_back(param.as<DefVariable>().type_id);
+        context.insert_variable(fn_scope, param.name, did);
+    }
+
+    OptId<TypeId> return_tid{};
+    if (closure.has_explicit_return_type) {
+        return_tid
+            = TypeResolver{context, def_visitor}.resolve_type(fid, lctx.scope, closure.return_type);
+        if (return_tid.empty() || context.report_invalid_return_type(return_tid, false)) {
+            return {};
+        }
+    }
+    const IdSlice<DefId> params = context.freeze_id_vec(param_dids);
+    context.def(fn_did).set_value(DefFunction{.params = params,
+                                              .param_types = context.freeze_id_vec(param_tids),
+                                              .return_type = return_tid,
+                                              .body = {},
+                                              .maybe_generic_args = {},
+                                              .discardable = false,
+                                              .takes_self = true});
+    context.record_function_def(fn_did);
+
+    RuntimeSolver body_solver{context, def_visitor};
+    body_solver.enclosing = this;
+    body_solver.deducing_return = return_tid.empty();
+    body_solver.set_return_type(return_tid);
+    body_solver.set_params(params);
+    const LexicalCtx body_lctx{.scope = fn_scope, .map = context.make_persistent_move_map()};
+    OptId<ExecId> body{};
+    if (closure.body->type == AST_EXPR_BLOCK) {
+        const auto block = body_solver.solve_block(fid, body_lctx, closure.body->expr.block.stmts,
+                                                   Span{context, fid, closure.body}, true);
+        if (block.has_value()) {
+            body = body_solver.finish_fn_body(block.as_id(), body_lctx);
+        }
+    } else if (const auto value
+               = body_solver.solve_expr(fid, body_lctx, closure.body, return_tid)) {
+        if (return_tid.empty()) {
+            body_solver.deduce_return_type(value.as_id());
+        }
+        body_solver.ban_returning_ref_to_local(value.as_id());
+        body = body_solver.finish_fn_expr_body(value.as_id(), body_lctx, span);
+    }
+
+    DefFunction& fn = context.def(fn_did).as<DefFunction>();
+    fn.return_type = body_solver.return_tid;
+    fn.body = body;
+    fn.locals = context.freeze_id_vec(body_solver.get_locals());
+    if (body.empty()) {
+        return {};
+    }
+    return context.emplace_exec(ExecStructInit{.member_inits = {}, .struct_def_id = struct_did},
                                 span);
 }
 
@@ -4682,17 +4823,15 @@ OptId<ExecId> RuntimeSolver::solve_struct_for_in(FileId fid, LexicalCtx lctx,
     const auto maybe_fn = maybe_fn_did.has_value()
                               ? context.def(maybe_fn_did.as_id()).try_as<DefFunction>()
                               : std::nullopt;
-    if (!has_contract || !maybe_fn || maybe_fn->params.len() != 1
-        || maybe_fn->return_type.empty()
+    if (!has_contract || !maybe_fn || maybe_fn->params.len() != 1 || maybe_fn->return_type.empty()
         || !context.type(maybe_fn->return_type.as_id()).holds<TypeStruct>()) {
         diag_not_iterable(iterable_span, infer_type_from_exec(iterable_eid),
                           diag_code::for_in_iterates_over_iterators_arrays_slices_strs_and_ranges);
         return solve_non_iterable_for_in(fid, lctx, stmt);
     }
 
-    const auto maybe_self_eid = by_ref
-                                    ? try_checked_borrow(context, struct_eid, mut, iterable_span)
-                                    : consume(lctx, struct_eid);
+    const auto maybe_self_eid = by_ref ? try_checked_borrow(context, struct_eid, mut, iterable_span)
+                                       : consume(lctx, struct_eid);
     if (maybe_self_eid.empty()) {
         return {};
     }

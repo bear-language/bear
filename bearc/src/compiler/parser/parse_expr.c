@@ -1269,13 +1269,6 @@ ast_expr_t* parse_expr_allowing_block_exprs_with_yields(parser_t* p) {
     return parse_expr(p);
 }
 
-ast_expr_t* parse_expr_allowing_block_exprs_without_yields(parser_t* p) {
-    if (parser_peek_match(p, TOK_LBRACE)) {
-        return parse_expr_block_call(p, &parse_stmt);
-    }
-    return parse_expr(p);
-}
-
 ast_expr_t* parse_expr_match_branch(parser_t* p) {
     ast_expr_t* branch = parser_alloc_expr(p);
     branch->type = AST_EXPR_MATCH_BRANCH;
@@ -1359,7 +1352,7 @@ ast_expr_t* parse_expr_closure(parser_t* p) {
     p->yield_depth = 0;
     // allow '|thingie| => thing' syntax
     if (parser_match_token(p, TOK_EQ_ARROW)) {
-        cl->expr.closure.body = parse_expr_allowing_block_exprs_without_yields(p);
+        cl->expr.closure.body = parse_expr(p);
     } else {
         // {....}
         cl->expr.closure.body = parse_expr_block_call(p, &parse_stmt);

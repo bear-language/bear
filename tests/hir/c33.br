@@ -1,0 +1,42 @@
+// tests/hir/c33.br
+
+// runtime closures: deduced returns, call sugar, `Callable`, and no captures yet
+
+fn unit() { return; }
+
+fn apply<F has(Callable<struct(i32), i32>)>(mut F f, i32 x) -> i32 => f(x)
+
+struct M { i32 n; mt get() -> i32 => (|| => self.n)() } // error
+
+struct G<T> { static T zero = 0; }
+
+i32 global = 1;
+
+fn main() -> i32 {
+    compt i32 k = 2;
+    static i32 s = 3;
+    i32 outer = 1;
+    var lit = || => 5;
+    var none = || => unit();
+    var pick = |bool c| {
+        if c { return k; }
+        return 3;
+    };
+    compt bool _0 = @static_assert @same_type(typeof lit(), i32);
+    compt bool _1 = @static_assert @same_type(typeof none(), void);
+    compt bool _2 = @static_assert @same_type(typeof pick(true), i32);
+    var _statics = || => G..zero::<i64> as i32 + s + global; // instantiated mid-closure, fine
+
+    var _mismatch = |bool c| {
+        if c { return 1; }
+        return true; // error
+    };
+    var _void_first = |bool c| {
+        if c { return; }
+        return 2; // error
+    };
+    var _explicit = |i32 x| -> &i32 => &x; // error
+    var _captures = || => outer; // error
+    var _nested = |i32 x| => (|| => x)(); // error
+    return apply(|i32 x| => x - 1, lit()) + pick(false) + lit(1); // error
+}

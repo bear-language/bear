@@ -1749,8 +1749,9 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
 template <IsExprSolver Solver>
 [[nodiscard]] std::optional<FuncLookUp>
 try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
-                        const ast_expr_t* called, OptId<ExecId> maybe_callee_eid = std::nullopt) {
+                        const ast_expr_t* expr, OptId<ExecId> maybe_callee_eid = std::nullopt) {
     Context& context = solver.get_context();
+    const ast_expr_t* called = expr->expr.fn_call.left_expr;
     if (maybe_callee_eid.empty()) {
         maybe_callee_eid = solve_expr_helper(solver, fid, scope, maybe_move_map, called);
         if (maybe_callee_eid.empty()) {
@@ -1762,6 +1763,23 @@ try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
         return {}; // poisoned
     }
     if (!context.type(maybe_tid.as_id()).holds<TypeFnPtr>()) {
+        // `callee(args)` is `callee.invoke(args)`
+        const auto maybe_methods = context.try_scope_for_type(maybe_tid.as_id());
+        const auto maybe_invoke
+            = maybe_methods.has_value()
+                  ? context.look_up_local_variable(maybe_methods.as_id(),
+                                                   context.template symbol_id<"invoke">())
+                  : OptId<DefId>{};
+        if (maybe_invoke.has_value()) {
+            const DefId invoke_did = context.try_func_did(
+                solver.get_def_visitor().visit_and_resolve_if_needed(maybe_invoke.as_id()));
+            if (context.def(invoke_did).template holds_any_of<DefFunction, DefGenericFunction>()) {
+                return FuncLookUp{.maybe_solved_res
+                                  = solve_fn_call_impl(solver, fid, scope, maybe_move_map, expr,
+                                                       maybe_callee_eid, {}, invoke_did),
+                                  .solved_in_look_up = true};
+            }
+        }
         context.emplace_diagnostic(Span{context, fid, called}, diag_code::value_is_not_callable,
                                    diag_type::error,
                                    DiagnosticSubCode{.sub_code = diag_code::not_a_function});
@@ -1890,7 +1908,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                     = context.emplace_exec(ExecMemberAccess{.owner = maybe_self_val.as_id(),
                                                             .member = maybe_func_did.as_id()},
                                            Span{context, fid, called});
-                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called,
+                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
                                                callee_eid);
             } else {
                 context.emplace_diagnostic(
@@ -2026,7 +2044,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
             const Exec& e = context.exec(maybe_callable_eid.as_id());
             if (!e.holds<ExecFnPtr>()) {
                 if constexpr (!is_compt_eval) {
-                    return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called,
+                    return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
                                                    maybe_callable_eid);
                 }
                 context.emplace_diagnostic(
@@ -2045,7 +2063,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
             if (called_def.holds<DefGenericFunction>()) {
                 needs_generic_deduction = true;
             } else if (!is_compt_eval && called_def.holds<DefVariable>()) {
-                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called);
+                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr);
             } else {
                 if (called->type == AST_EXPR_ID && !expr->expr.fn_call.is_generic) {
                     const token_ptr_slice_t id_slice = called->expr.id.slice;

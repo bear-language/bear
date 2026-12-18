@@ -71,6 +71,10 @@ class RuntimeSolver {
         bool poisoned;
     };
     MatchCtx* current_match{};
+    /// a closure's return type comes from its first `return`
+    bool deducing_return{};
+    /// a closure body's solver point to the solver of the body around it
+    const RuntimeSolver* enclosing{};
 
     struct InProgressBlock {
         llvm::SmallVector<DefId> defs;
@@ -207,6 +211,10 @@ class RuntimeSolver {
     OptId<ExecId> handle_use(FileId fid, LexicalCtx lctx, const ast_stmt_t* stmt);
     [[nodiscard]] OptId<ExecId> handle_any_typed_expr(FileId fid, LexicalCtx lctx,
                                                       const ast_expr_t* expr);
+    /// whether this is a param or local of the body being solved
+    [[nodiscard]] bool owns(DefId did) const;
+    /// reports a closure using a runtime variable of an enclosing body
+    [[nodiscard]] bool is_capture(ExecId eid);
     [[nodiscard]] OptId<ExecId> handle_any_id(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                               bool check_moved = true,
                                               OptId<TypeId> maybe_into_tid = {},
@@ -322,6 +330,8 @@ class RuntimeSolver {
                                                OptId<TypeId> maybe_into_tid = {});
     [[nodiscard]] OptId<ExecId> handle_match(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                              OptId<TypeId> maybe_into_tid);
+    void deduce_return_type(ExecId value_eid);
+    [[nodiscard]] OptId<ExecId> handle_closure(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_ternary_if(FileId fid, LexicalCtx lctx,
                                                   const ast_expr_t* expr,
                                                   OptId<TypeId> maybe_into_tid);

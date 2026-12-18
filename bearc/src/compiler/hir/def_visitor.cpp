@@ -577,8 +577,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             if (return_tid.has_value()) {
                 context.report_if_c_abi_array(did, return_tid.as_id());
             }
-        } else if (return_tid.has_value()
-                   && context.type(return_tid.as_id()).holds<TypeBuiltin>()
+        } else if (return_tid.has_value() && context.type(return_tid.as_id()).holds<TypeBuiltin>()
                    && context.type(return_tid.as_id()).as<TypeBuiltin>().type
                           == builtin_type::voidd) {
             return_tid = {}; // like other functions, `-> void` means no return type
@@ -1075,7 +1074,8 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
             const ast_stmt_t* fn_node = context.def_ast_node(func_def);
             const Type& pack_ty = context.type(
                 context.try_decay(context.def(maybe_param.as_id()).as<DefVariable>().type_id));
-            if ((fn_node->type != AST_STMT_FN_DECL && !parent_is_contract(context.def(func_def)))
+            if (((!fn_node || fn_node->type != AST_STMT_FN_DECL)
+                 && !parent_is_contract(context.def(func_def)))
                 || context.def(func_def).abi == abi_lang::c) {
                 context.emplace_diagnostic(
                     span, diag_code::pack_params_are_not_allowed_in_prototypes_or_c_functions,
