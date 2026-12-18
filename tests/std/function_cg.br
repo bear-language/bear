@@ -1,0 +1,92 @@
+// tests/std/function_cg.br
+
+import "std/function.br";
+
+struct Adder {
+    i32 base;
+    mt mut invoke(i32 x, &i32 y) -> i32 => self.base + x + y
+}
+
+struct Counter {
+    *mut i32 hits;
+    mt mut invoke() { self.hits.* += 1; }
+}
+
+struct Ticket has Destruct {
+    *mut i32 drops;
+    mt mut destruct() { self.drops.* += 1; }
+}
+
+struct Holder {
+    Ticket t;
+    i32 id;
+    mt mut invoke() -> i32 => self.id
+}
+
+fn twice(i32 x) -> i32 => x * 2
+
+fn apply(std..FunctionRef<struct(i32), i32> f, i32 x) -> i32 => f.invoke(x)
+
+deftype IntFn = std..Function<struct(i32), i32>;
+var _0 = @static_assert @has_contract(IntFn, std..Callable<struct(i32), i32>);
+
+fn main() -> i32 {
+    use std..*;
+    i32 one = 1;
+    mut var add = Function..new::<struct(i32, &i32), i32>(Adder{.base = 30});
+    if add.invoke(5, &one) != 36 || add.invoke(0, &one) != 31 {
+        return 1;
+    }
+
+    mut var dbl = Function..from_fn_ptr(twice);
+    if dbl.invoke(21) != 42 {
+        return 2;
+    }
+
+    mut i32 hits = 0;
+    mut var cnt = Function..new::<struct(), void>(Counter{.hits = ^mut hits});
+    cnt.invoke();
+    cnt.invoke();
+    if hits != 2 {
+        return 3;
+    }
+
+    mut i32 drops = 0;
+    {
+        Holder holder = {.t = Ticket{.drops = ^mut drops}, .id = 7};
+        mut var h = Function..new::<struct(), i32>(holder);
+        if h.invoke() != 7 || drops != 0 {
+            return 4;
+        }
+    }
+    if drops != 1 {
+        return 5;
+    }
+
+    // a itself `Callable`, so can be wrapped
+    var inner = Function..from_fn_ptr(twice);
+    mut var outer = Function..new::<struct(i32), i32>(inner);
+    if outer.invoke(4) != 8 {
+        return 6;
+    }
+
+    // a borrows, so calls mutate the original and copies share it
+    mut Counter counter = {.hits = ^mut hits};
+    var cref = FunctionRef..new::<struct(), void>(&mut counter);
+    var cref_copy = cref;
+    cref.invoke();
+    cref_copy.invoke();
+    if hits != 4 {
+        return 7;
+    }
+
+    var dref = FunctionRef..from_fn_ptr(twice);
+    if apply(dref, 5) != 10 || apply(FunctionRef..new::<struct(i32), i32>(&mut dbl), 6) != 12 {
+        return 8;
+    }
+    if dref.invoke(1) != 2 {
+        return 9;
+    }
+
+    return 42;
+}

@@ -70,11 +70,11 @@ OptId<TypeId> try_type_for_type_def(Context& context, DefId did) {
 }
 
 template <typename F>
-void for_each_signature_pair(const Context& context, DefId ct_did, DefId fn_did, F&& f) {
+void for_each_signature_pair(Context& context, DefId ct_did, DefId fn_did, F&& f) {
     const auto sig = [&](DefId did) -> std::pair<IdSlice<TypeId>, OptId<TypeId>> {
         const Def& d = context.def(did);
         if (d.holds<DefFunction>()) {
-            return {d.as<DefFunction>().param_types, d.as<DefFunction>().return_type};
+            return {context.contract_param_types(did), d.as<DefFunction>().return_type};
         }
         if (d.holds<DefFunctionPrototype>()) {
             return {d.as<DefFunctionPrototype>().param_types,
@@ -577,6 +577,11 @@ DefId DefVisitor::resolve_def(DefId did) {
             if (return_tid.has_value()) {
                 context.report_if_c_abi_array(did, return_tid.as_id());
             }
+        } else if (return_tid.has_value()
+                   && context.type(return_tid.as_id()).holds<TypeBuiltin>()
+                   && context.type(return_tid.as_id()).as<TypeBuiltin>().type
+                          == builtin_type::voidd) {
+            return_tid = {}; // like other functions, `-> void` means no return type
         }
 
         if (parent_is_contract(def)) {

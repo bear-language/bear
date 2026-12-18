@@ -8,30 +8,82 @@
 
 // std/function.br
 
+import "std/memory.br";
+
 mod std;
 
-struct Function<A, R> {
-    compt var _ = @static_assert(@is_struct(A), "A must be a struct"); 
-    
-    deftype FnPtr = *fn(A...)->R;
-    
-    FnPtr f;
-    
-    fn new(FnPtr f) -> Self => {.f = f}
+contract Callable<A, R> {
+    mt mut invoke(A... args) -> R;
+}
 
-    mt invoke(A args) -> R => self.f(args...)
+/// an owning, type-erased callable: 
+/// - can store either a boxed `F has Callable<A, R>` or a function pointer
+struct Function<A, R> has Destruct + Callable<A, R> {
+    compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
 
-    /// returns the old stored function pointer
-    mt mut swap(FnPtr f) -> FnPtr {
-        var old = self.f;
-        self.f = f;
-        return old;
+    deftype FnPtr = *fn(A...) -> R;
+
+    hid *mut void functor;
+    hid *fn(*mut void, A) -> R call;
+    hid *fn(*mut void) discard;
+
+    fn new<F has(Callable<A, R>)>(F callable) -> Self {
+        *mut F functor = alloc();
+        @ptr_write(functor, callable);
+        return {.functor = functor as *mut void, .call = internal..call_erased::<F, A, R>,
+                .discard = internal..discard_erased::<F>};
+    }
+
+    fn from_fn_ptr(*fn(A...) -> R f) -> Self => new(internal..FnPtrCallable::<A, R>{.f = f})
+
+    mt mut invoke(A... args) -> R => self.call(self.functor, args)
+
+    mt mut destruct() {
+        self.discard(self.functor);
     }
 }
 
+/// a non-owning, type-erased callable, copyable and without a destructor:
+/// - can refer to an `F has Callable<A, R>` that must outlive it, or hold a function pointer
+struct FunctionRef<A, R> has Callable<A, R> {
+    compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
 
-deftype _ = Function<struct(i32, &i32), i32>; // TODO: remove
+    deftype FnPtr = *fn(A...) -> R;
 
-contract Callable<A, R>  {
-    mt mut invoke(A... args) -> R;
+    hid internal..ErasedRef<A, R> target;
+
+    fn new<F has(Callable<A, R>)>(&mut F callable) -> Self {
+        return {.target = internal..ErasedRef..Functor::<A, R>(^mut callable as *mut void,
+                                                               internal..call_erased::<F, A, R>)};
+    }
+
+    fn from_fn_ptr(*fn(A...) -> R f) -> Self => {.target = internal..ErasedRef..Pointer::<A, R>(f)}
+
+    mt invoke(A... args) -> R => match (self.target) {
+        Functor(*mut void functor, *fn(*mut void, A) -> R call) => call(functor, args),
+        Pointer(FnPtr f) => f(args...),
+    }
 }
+
+hid mod internal {
+struct FnPtrCallable<A, R> {
+    *fn(A...) -> R f;
+    mt mut invoke(A... args) -> R => self.f(args...)
+}
+
+fn call_erased<F, A, R>(*mut void functor, A args) -> R => (functor as *mut F)->invoke(args...)
+
+fn discard_erased<F>(*mut void functor) {
+    drop(@ptr_read(functor as *mut F));
+    dealloc(functor as *mut F);
+}
+
+variant ErasedRef<A, R> {
+    Functor(*mut void functor, *fn(*mut void, A) -> R call),
+    Pointer(*fn(A...) -> R f),
+}
+
+} // mod internal
+
+deftype _ = Function<struct(), void>; // TODO: remove
+deftype _0 = FunctionRef<struct(), void>; // TODO: remove

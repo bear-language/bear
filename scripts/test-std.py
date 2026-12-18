@@ -49,6 +49,8 @@ RUN_TESTS = [
     (["std/multiarrlist_cg.br"], 0),
     (["std/arena_cg.br"], 42),
     (["std/arena_cg.br", "-g"], 42),
+    (["std/function_cg.br"], 42),
+    (["std/function_cg.br", "-g"], 42),
     (["std/multiarrlist_cg.br", "-g"], 0),
 ]
 

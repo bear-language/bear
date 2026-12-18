@@ -15,6 +15,12 @@ var _1 = @static_assert !@has_contract(Adder, Callable<struct(i64, &i32), i32>);
 var _2 = @static_assert @has_contract(Nil, Callable<struct(), u8>);
 var _3 = @static_assert !@has_contract(Tupled, Callable<struct(i32, &i32), i32>);
 
+// an implementor's own pack is expanded too, and `-> void` means no return type
+struct Fwd { i32 base; mt mut invoke(struct(i32, &i32)... a) -> i32 => self.base + a.0 }
+struct Unit { i32 v; mt mut invoke() { var _ = self.v; } }
+var _4 = @static_assert @has_contract(Fwd, Callable<struct(i32, &i32), i32>);
+var _5 = @static_assert @has_contract(Unit, Callable<struct(), void>);
+
 struct Bad has Callable<struct(i32, bool), i32> { // oops, missing the `bool` param
     i32 v;
     mt mut invoke(i32 x) -> i32 => self.v + x

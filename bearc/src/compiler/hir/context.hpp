@@ -731,8 +731,10 @@ class Context {
     /// members), so contracts ignore it
     [[nodiscard]] TypeId without_binding_mut(TypeId param_tid);
     [[nodiscard]] OptId<DefId> try_associated_type(TypeId tid) const;
+    /// a `mt` receiver satisfies a contract's `mt mut` one, since it asks less of callers
+    [[nodiscard]] bool receiver_satisfies_contract(TypeId ct_tid, TypeId fn_tid, TypeId self_tid);
     [[nodiscard]] bool compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
-                                                  TypeId self_tid);
+                                                  TypeId self_tid, bool takes_self);
 
     // returns true on an invalid return type
     bool report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool is_compt);
@@ -1080,6 +1082,8 @@ class Context {
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
+    /// param types as contracts compare them, where a pack param contributes its tuple's members
+    [[nodiscard]] IdSlice<TypeId> contract_param_types(DefId func_did);
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericParamId> gen_params);
 

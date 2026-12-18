@@ -11,24 +11,19 @@
 import "std/cstd.br";
 import "std/posix.br";
 import "std/memory.br";
+import "std/function.br";
 
 mod std {
 
+hid deftype Job = Function<struct(), void>;
+
 hid mod internal {
-
-struct JobHeader {
-    *fn(*mut void) run;
-    *fn(*mut void) discard;
-}
-
-fn run_job(*mut void raw) {
-    *fn(*mut void) run = (raw as *mut JobHeader)->run;
-    run(raw);
-}
 
 export C {
     fn bear_std_thread_entry(*mut void raw) -> *mut void {
-        run_job(raw);
+        mut Job job = @ptr_read(raw as *mut Job);
+        dealloc(raw as *mut Job);
+        job.invoke();
         return null;
     }
 }
@@ -81,38 +76,29 @@ struct Mutex<T> has Destruct {
     }
 }
 
-hid struct Job<T, R> {
-    *fn(*mut void) run;
-    *fn(*mut void) discard;
+/// runs `f` once, writing its result to `result`
+/// - dropping it w/o ever running drops the args
+hid struct BoundCall<T, R> {
     *fn(T...) -> R f;
     *mut R result;
-    T args;
+    Opt::T args;
+
+    mt mut invoke() {
+        Opt::T taken = @ptr_read(^self.args);
+        @ptr_write(^mut self.args, None);
+        T args = taken.force();
+        @ptr_write(self.result, self.f(args...));
+    }
 }
 
-hid fn exec_job<T, R>(*mut void raw) {
-    *mut Job<T, R> job = raw as *mut Job<T, R>;
-    *fn(T...) -> R f = job->f;
-    *mut R result = job->result;
-    T args = @ptr_read(^job->args);
-    free(raw);
-    @ptr_write(result, f(args...));
-}
-
-hid fn discard_job<T, R>(*mut void raw) {
-    drop(@ptr_read(raw as *mut Job<T, R>));
-    free(raw);
-}
-
-hid fn new_job<T, R>(*mut R result, *fn(T...) -> R f, T args) -> *mut void {
-    *mut Job<T, R> job = alloc();
-    @ptr_write(job, Job::<T, R>{.run = exec_job::<T, R>, .discard = discard_job::<T, R>, .f = f,
-                                .result = result, .args = args});
-    return job as *mut void;
-}
+hid fn new_job<T, R>(*mut R result, *fn(T...) -> R f, T args) -> Job
+    => Job..new(BoundCall{.f = f, .result = result, .args = args})
 
 hid fn start_thread<T, R>(*mut R result, *fn(T...) -> R f, T args) -> CPthread {
+    *mut Job job = alloc();
+    @ptr_write(job, new_job(result, f, args));
     mut CPthread id = 0;
-    if pthread_create(^mut id, null, bear_std_thread_entry, new_job(result, f, args)) != 0 {
+    if pthread_create(^mut id, null, bear_std_thread_entry, job as *mut void) != 0 {
         @panic("std..spawn: pthread_create failed");
     }
     return id;
@@ -150,25 +136,25 @@ fn spawn_with<T, R>(*fn(T...) -> R f, T args) -> Thread<R> => spawn(f, args...)
 
 struct Future<R> has Destruct {
     hid *mut R result;
-    hid *mut void job;
+    hid Opt<Job> job;
     hid CPthread thread;
     hid bool joinable;
 
     fn ready(R value) -> Self {
         *mut R result = alloc();
         @ptr_write(result, value);
-        return {.result = result, .job = null, .thread = 0, .joinable = false};
+        return {.result = result, .job = None, .thread = 0, .joinable = false};
     }
 
     /// runs `f` on a new thread now
-    fn eager<T>(*fn(T...) -> R f, T ... args) -> Self {
+    fn eager::<T>(*fn(T...) -> R f, T ... args) -> Self {
         *mut R result = alloc();
-        return {.result = result, .job = null, .thread = start_thread(result, f, args),
+        return {.result = result, .job = None, .thread = start_thread(result, f, args),
                 .joinable = true};
     }
 
     /// runs `f` on the thread that first resolves the future
-    fn lazy<T>(*fn(T...) -> R f, T ... args) -> Self {
+    fn lazy::<T>(*fn(T...) -> R f, T ... args) -> Self {
         *mut R result = alloc();
         return {.result = result, .job = new_job(result, f, args), .thread = 0,
                 .joinable = false};
@@ -189,10 +175,11 @@ struct Future<R> has Destruct {
 
     hid mt mut resolve() {
         self.join_thread();
-        if self.job != null {
-            *mut void job = self.job;
-            self.job = null;
-            internal..run_job(job);
+        Opt::Job job = @ptr_read(^self.job);
+        @ptr_write(^mut self.job, None);
+        if job is Some(Job taken) {
+            mut Job run = taken;
+            run.invoke();
         }
     }
 
@@ -205,10 +192,9 @@ struct Future<R> has Destruct {
 
     mt mut destruct() {
         self.join_thread();
-        if self.job != null {
-            *fn(*mut void) discard = (self.job as *mut internal..JobHeader)->discard;
-            discard(self.job);
-        } else if self.result != null {
+        // an unrun job drops its own args, and the result was never written
+        &Opt::Job job = &self.job;
+        if job is None && self.result != null {
             drop(@ptr_read(self.result));
         }
         dealloc(self.result);

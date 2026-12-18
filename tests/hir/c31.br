@@ -1,0 +1,17 @@
+// tests/hir/c31.br
+
+// a `mt` method satisfies a contract's `mt mut` one, but not the reverse, and only for `self`
+
+contract Peek { mt peek() -> i32; }
+contract Poke { mt mut poke() -> i32; }
+contract Take { fn take(&mut i32 x) -> i32; }
+
+struct Reader { i32 v; mt peek() -> i32 => self.v  mt poke() -> i32 => self.v }
+struct Writer { i32 v; mt mut peek() -> i32 { self.v += 1; return self.v; } }
+struct Taker { fn take(&i32 x) -> i32 => x }
+
+var _0 = @static_assert @has_contract(Reader, Peek) && @has_contract(Reader, Poke);
+var _1 = @static_assert !@has_contract(Writer, Peek);
+var _2 = @static_assert !@has_contract(Taker, Take);
+
+fn main() -> i32 => 0

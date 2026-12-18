@@ -27,8 +27,8 @@
     - | Pointer: `mut`? `*` Type
     - | TypeOf: `typeof` Expression 
     - | Decay: `decay` Type
-    - | ParamsTypeOf: `params_type_of` FnPtrType, the parameter types as a tuple; parentheses may be elided
-    - | ReturnTypeOf: `return_type_of` FnPtrType, `void` if none; parentheses may be elided
+    - | ParamsTypeOf: `params_type_of` Type, parentheses may be elided
+    - | ReturnTypeOf: `return_type_of` Type, parentheses may be elided
     - | Anonymous Struct (aka Tuple): `struct` `(` Type(s) `)` 
     - | StructApplyGeneric: `struct_apply_generic` `(` ScopableIdentier `,` Type `)`
 

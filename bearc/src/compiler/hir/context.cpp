@@ -3247,7 +3247,19 @@ OptId<DefId> Context::try_associated_type(TypeId tid) const {
     return {};
 }
 
-bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2, TypeId self_tid) {
+bool Context::receiver_satisfies_contract(TypeId ct_tid, TypeId fn_tid, TypeId self_tid) {
+    const Type& ct_ty = type(ct_tid);
+    const Type& fn_ty = type(fn_tid);
+    if (!ct_ty.holds<TypeRef>() || !fn_ty.holds<TypeRef>() || !ref_is_mut(ct_ty)
+        || ref_is_mut(fn_ty)) {
+        return false;
+    }
+    return inferable_as_self(without_binding_mut(try_decay(ct_tid)),
+                             without_binding_mut(try_decay(fn_tid)), self_tid);
+}
+
+bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2, TypeId self_tid,
+                                         bool takes_self) {
     if (s1.len() != s2.len()) {
         return false;
     }
@@ -3261,7 +3273,8 @@ bool Context::compatible_contract_params(IdSlice<TypeId> s1, IdSlice<TypeId> s2,
         TypeId t2 = without_binding_mut(type_id(s2.get(i)));
         // the inferable_as use lets structs supply themselves as `Self` for contracts, since
         // contract forward a Self as a deftype to var
-        if (!inferable_as_self(t1, t2, self_tid)) {
+        if (!inferable_as_self(t1, t2, self_tid)
+            && !(takes_self && i == 0 && receiver_satisfies_contract(t1, t2, self_tid))) {
             return false;
         }
     }
@@ -3734,26 +3747,32 @@ bool Context::func_sigs_match_for_contract(DefId did1, DefId did2, TypeId self_t
     OptId<TypeId> return_tid2;
     bool discardable1{};
     bool discardable2{};
+    bool takes_self1{};
+    bool takes_self2{};
 
     if (def1.holds<DefFunction>()) {
-        param_tids1 = def1.as<DefFunction>().param_types;
+        param_tids1 = contract_param_types(did1);
         return_tid1 = def1.as<DefFunction>().return_type;
         discardable1 = def1.as<DefFunction>().discardable;
+        takes_self1 = def1.as<DefFunction>().takes_self;
     } else if (def1.holds<DefFunctionPrototype>()) {
         param_tids1 = def1.as<DefFunctionPrototype>().param_types;
         return_tid1 = def1.as<DefFunctionPrototype>().return_type;
         discardable1 = def1.as<DefFunctionPrototype>().discardable;
+        takes_self1 = def1.as<DefFunctionPrototype>().takes_self;
     } else {
         return false;
     }
     if (def2.holds<DefFunction>()) {
-        param_tids2 = def2.as<DefFunction>().param_types;
+        param_tids2 = contract_param_types(did2);
         return_tid2 = def2.as<DefFunction>().return_type;
         discardable2 = def2.as<DefFunction>().discardable;
+        takes_self2 = def2.as<DefFunction>().takes_self;
     } else if (def2.holds<DefFunctionPrototype>()) {
         param_tids2 = def2.as<DefFunctionPrototype>().param_types;
         return_tid2 = def2.as<DefFunctionPrototype>().return_type;
         discardable2 = def2.as<DefFunctionPrototype>().discardable;
+        takes_self2 = def2.as<DefFunctionPrototype>().takes_self;
     } else {
         return false;
     }
@@ -3784,7 +3803,8 @@ bool Context::func_sigs_match_for_contract(DefId did1, DefId did2, TypeId self_t
         return false;
     }
 
-    return compatible_contract_params(param_tids1, param_tids2, self_tid);
+    return compatible_contract_params(param_tids1, param_tids2, self_tid,
+                                      takes_self1 && takes_self2);
 }
 
 DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_proto_did,
@@ -3805,7 +3825,7 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
     bool fn_discarable{};
 
     if (contracts_def.holds<DefFunction>()) {
-        ct_param_tids = contracts_def.as<DefFunction>().param_types;
+        ct_param_tids = contract_param_types(contract_fn_proto_did);
         ct_return_tid = contracts_def.as<DefFunction>().return_type;
         ct_discardable = contracts_def.as<DefFunction>().discardable;
     } else if (contracts_def.holds<DefFunctionPrototype>()) {
@@ -3816,7 +3836,7 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
         return {};
     }
     if (fn_def.holds<DefFunction>()) {
-        fn_param_tids = fn_def.as<DefFunction>().param_types;
+        fn_param_tids = contract_param_types(function_did);
         fn_return_tid = fn_def.as<DefFunction>().return_type;
         fn_discarable = fn_def.as<DefFunction>().discardable;
     } else if (fn_def.holds<DefFunctionPrototype>()) {
@@ -3859,11 +3879,18 @@ DiagRange Context::report_function_disagreement_with_contract(DefId contract_fn_
                 .got_sid = symbol_id(std::to_string(fn_param_tids.len())),
             }));
     } else {
+        const auto takes_self = [](const Def& d) {
+            return d.holds<DefFunction>() ? d.as<DefFunction>().takes_self
+                                          : d.as<DefFunctionPrototype>().takes_self;
+        };
+        const bool both_take_self = takes_self(contracts_def) && takes_self(fn_def);
         for (HirSize i = 0; i < ct_param_tids.len(); ++i) {
             TypeId fn_tid = type_id(fn_param_tids.get(i));
             TypeId ct_tid = type_id(ct_param_tids.get(i));
             if (!inferable_as_self(without_binding_mut(fn_tid), without_binding_mut(ct_tid),
-                                   self_tid)) {
+                                   self_tid)
+                && !(both_take_self && i == 0
+                     && receiver_satisfies_contract(ct_tid, fn_tid, self_tid))) {
                 dlinker.link(emplace_diagnostic_with_message_value(
                     type(fn_tid).span, diag_code::only_message_value_is_meaningful, diag_type::note,
                     DiagnosticContractFnParamExpectedTyButGot{
@@ -4481,6 +4508,31 @@ void Context::put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_
         return std::nullopt;
     }
     return params.len - 1;
+}
+
+[[nodiscard]] IdSlice<TypeId> Context::contract_param_types(DefId func_did) {
+    const Def& d = def(func_did);
+    if (d.holds<DefFunctionPrototype>()) {
+        return d.as<DefFunctionPrototype>().param_types; // expanded when resolved
+    }
+    const DefFunction& fn = d.as<DefFunction>();
+    const auto maybe_pack = pack_param_index(func_did);
+    if (!maybe_pack.has_value()) {
+        return fn.param_types;
+    }
+    const HirSize pack_idx = maybe_pack.value() + (fn.takes_self ? 1 : 0);
+    const Type& pack_ty = type(try_decay(type_id(fn.param_types.get(pack_idx))));
+    if (!pack_ty.holds<TypeStruct>()) {
+        return fn.param_types; // poisoned
+    }
+    llvm::SmallVector<TypeId> tids{};
+    for (HirSize i = 0; i < pack_idx; ++i) {
+        tids.push_back(type_id(fn.param_types.get(i)));
+    }
+    for (const auto didx : def(pack_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members) {
+        tids.push_back(def(didx).as<DefVariable>().type_id);
+    }
+    return freeze_id_vec(tids);
 }
 
 [[nodiscard]] bool Context::param_binds_generic(DefId func_did, SymbolId param_name) {
