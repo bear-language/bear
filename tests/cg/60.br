@@ -13,6 +13,9 @@ fn twice<T>(T x) -> T {
 
 fn apply<F has(Callable<struct(i32), i32>)>(mut F f, i32 x) -> i32 => f(x)
 
+struct Count { i32 n; mt mut invoke(i32 x) { self.n += x; } }
+struct Holder { &mut Count by_ref; Count by_val; }
+
 fn main() -> i32 {
     compt i32 k = 10;
     var mk = |i32 a| -> P => {.a = a, .b = a * 2};
@@ -35,5 +38,10 @@ fn main() -> i32 {
     if twice(p.b) + twice(1 as i64) as i32 != 7 { errs += 8; }
     if boxed.invoke(4) + r(1) != 15 { errs += 16; }
     if apply(|i32 x| => x - 1, 43) != 42 { errs += 32; }
+    mut Count c = {.n = 1};
+    mut Holder h = {.by_ref = &mut c, .by_val = {.n = 10}};
+    h.by_ref(2);
+    h.by_val(5);
+    if c.n != 3 || h.by_val.n != 15 { errs += 64; } // callable fields aren't copied
     return errs;
 }

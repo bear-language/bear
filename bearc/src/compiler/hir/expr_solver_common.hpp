@@ -1361,6 +1361,18 @@ struct FuncLookUp {
     OptId<GenericArgIdSliceId> partial_gen_args{};
 };
 
+[[nodiscard]] inline ExecId auto_deref_member_access(Context& context, ExecId owner, DefId member,
+                                                     Span span) {
+    const ExecId access_eid
+        = context.emplace_exec(ExecMemberAccess{.owner = owner, .member = member}, span);
+    const Type& member_ty = context.type(context.def(member).as<DefVariable>().type_id);
+    if (!member_ty.holds<TypeRef>()) {
+        return access_eid;
+    }
+    return context.emplace_exec(
+        ExecDeref{.dereferenced = access_eid, .mut = context.ref_is_mut(member_ty)}, span);
+}
+
 [[nodiscard]] inline OptId<ExecId> try_checked_borrow(Context& context, ExecId inner_eid,
                                                       bool mut_borrow, Span span) {
     const Exec& inner = context.exec(inner_eid);
@@ -1765,22 +1777,12 @@ try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     }
     if (!context.type(maybe_tid.as_id()).holds<TypeFnPtr>()) {
         // `callee(args)` is `callee.invoke(args)`
-        const auto maybe_methods = context.try_scope_for_type(maybe_tid.as_id());
-        const auto maybe_invoke
-            = maybe_methods.has_value()
-                  ? context.look_up_local_variable(maybe_methods.as_id(),
-                                                   context.template symbol_id<"invoke">())
-                  : OptId<DefId>{};
-        if (maybe_invoke.has_value()) {
-            const DefId invoke_did = context.try_func_did(
-                solver.get_def_visitor().visit_and_resolve_if_needed(maybe_invoke.as_id()));
-            if (context.def(invoke_did).template holds_any_of<DefFunction, DefGenericFunction>()) {
-                return FuncLookUp{.maybe_solved_res = solve_fn_call_impl(
-                                      solver, fid, scope, maybe_move_map, expr, maybe_callee_eid,
-                                      {}, invoke_did,
-                                      context.symbol_id(Span{context, fid, called})),
-                                  .solved_in_look_up = true};
-            }
+        if (const auto maybe_invoke
+            = context.try_invoke_method(solver.get_def_visitor(), maybe_tid.as_id())) {
+            return FuncLookUp{.maybe_solved_res = solve_fn_call_impl(
+                                  solver, fid, scope, maybe_move_map, expr, maybe_callee_eid, {},
+                                  maybe_invoke, context.symbol_id(Span{context, fid, called})),
+                              .solved_in_look_up = true};
         }
         context.emplace_diagnostic(Span{context, fid, called}, diag_code::value_is_not_callable,
                                    diag_type::error,
@@ -1905,11 +1907,10 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
             if (func_def.holds<DefGenericFunction>()) {
                 needs_generic_deduction = true;
             } else if (!is_compt_eval && func_def.holds<DefVariable>() && !func_def.statik) {
-                // a function pointer field, called thru its runtime value
+                // a function pointer or callable field, called thru its runtime value
                 const ExecId callee_eid
-                    = context.emplace_exec(ExecMemberAccess{.owner = maybe_self_val.as_id(),
-                                                            .member = maybe_func_did.as_id()},
-                                           Span{context, fid, called});
+                    = auto_deref_member_access(context, maybe_self_val.as_id(),
+                                               maybe_func_did.as_id(), Span{context, fid, called});
                 return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
                                                callee_eid);
             } else {

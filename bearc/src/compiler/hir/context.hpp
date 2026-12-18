@@ -930,6 +930,9 @@ class Context {
     /// tries to get the type's actual scope, not its containing scope
     [[nodiscard]] OptId<ScopeId> try_scope_for_type(TypeId tid);
 
+    /// the method that calling a value of this type desugars to, if it has one
+    [[nodiscard]] OptId<DefId> try_invoke_method(DefVisitor& def_visitor, TypeId tid);
+
     /// checks if a (decayed) type matches a struct def
     [[nodiscard]] bool type_matches_struct_def(TypeId tid, DefId did);
 

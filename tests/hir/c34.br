@@ -1,0 +1,45 @@
+// tests/hir/c34.br
+
+// a lazy, rust-ish `map` adapter over any iterator, taking any callable
+
+struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
+    deftype R = return_type_of(typeof F..invoke);
+    I iter;
+    F f;
+
+    mt mut next() -> Opt<R> => match (self.iter.next()) {
+        Some(var x) => Some(self.f(x if compt @same_type(typeof x, decay typeof x) else &x)),
+        None => None,
+    }
+    mt map<G>(G g) -> Map<Self, G> => {.iter = self, .f = g}
+}
+
+struct ArrIter<T> has Iterator<&T> {
+    *T curr;
+    usize left;
+
+    mt mut next() -> Opt<&T> {
+        if self.left == 0 { return None; }
+        --self.left;
+        return Some(&(self.curr++).*);
+    }
+}
+
+struct ArrThingy<T> {
+    [4]T elems;
+    usize len;
+
+    mt iter() -> ArrIter<T> => {.curr = ^self.elems[0], .left = self.len}
+    mt map<F>(F f) -> Map<ArrIter<T>, F> => {.iter = self.iter(), .f = f}
+}
+
+struct Scale { i32 by; mt invoke(&i32 x) -> i32 => x * self.by }
+
+fn main() -> i32 {
+    ArrThingy<i32> arr = {.elems = [1, 2, 3, 4], .len = 3};
+    mut i32 sum = 0;
+    for var x in arr.map(|&i32 x| => x * 2) { sum += x; } // 12
+    for var x in arr.map((Scale{.by = 3})) { sum += x; } // 18
+    for var x in arr.map(|&i32 x| => x > 1).map(|bool b| => 5 if b else 1) { sum += x; } // 11
+    return sum;
+}

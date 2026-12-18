@@ -728,18 +728,6 @@ void RuntimeSolver::finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, s
         span);
 }
 
-[[nodiscard]] static ExecId auto_deref_member_access(Context& context, ExecId owner, DefId member,
-                                                     Span span) {
-    const ExecId access_eid
-        = context.emplace_exec(ExecMemberAccess{.owner = owner, .member = member}, span);
-    const Type& member_ty = context.type(context.def(member).as<DefVariable>().type_id);
-    if (!member_ty.holds<TypeRef>()) {
-        return access_eid;
-    }
-    return context.emplace_exec(
-        ExecDeref{.dereferenced = access_eid, .mut = context.ref_is_mut(member_ty)}, span);
-}
-
 [[nodiscard]] static ExecDeref member_read(Context& context, ExecId owner, DefId member,
                                            Span span) {
     const ExecId member_eid

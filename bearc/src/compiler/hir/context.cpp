@@ -2729,7 +2729,9 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
     }
     const Def& def = this->try_func_def(def_visitor.visit_as_dependent(maybe_did.as_id()));
     if (!def.holds<DefFunction>() && !def.holds<DefGenericFunction>()
-        && !(def.holds<DefVariable>() && type(def.as<DefVariable>().type_id).holds<TypeFnPtr>())) {
+        && !(def.holds<DefVariable>()
+             && (type(def.as<DefVariable>().type_id).holds<TypeFnPtr>()
+                 || try_invoke_method(def_visitor, def.as<DefVariable>().type_id).has_value()))) {
         auto d0 = emplace_diagnostic_with_message_value(
             id_span, diag_code::id_does_not_name_a_method_of, diag_type::error,
             DiagnosticSymbolAfterMessage{.sid = struct_name});
@@ -4376,6 +4378,19 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
         return scope_for_def(maybe_did.as_id());
     }
     return canon_tid_to_method_scope.at(type(decayed).canonical);
+}
+
+OptId<DefId> Context::try_invoke_method(DefVisitor& def_visitor, TypeId tid) {
+    const auto maybe_methods = try_scope_for_type(tid);
+    if (maybe_methods.empty()) {
+        return {};
+    }
+    const auto maybe_did = look_up_local_variable(maybe_methods.as_id(), symbol_id<"invoke">());
+    if (maybe_did.empty()) {
+        return {};
+    }
+    const DefId did = try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_did.as_id()));
+    return def(did).holds_any_of<DefFunction, DefGenericFunction>() ? did : OptId<DefId>{};
 }
 
 OptId<DefId> Context::try_nominal_def_for_type(TypeId tid) const {
