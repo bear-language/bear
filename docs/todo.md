@@ -33,10 +33,10 @@
 #### function body resolution / runtime eval:
 
 - [ ] closures / `Callable`
-    - [ ] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
+    - [x] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
+    - [x] closures are `Callable`
+    - [x] `Callable` sugar via `SomeCallable()` automatically desugaring to `SomeCallable.invoke()`
     - [ ] eventually, move each capture in unless explicit `&foo` borrow
-    - [ ] closures are `Callable`
-    - [ ] `Callable` sugar via `SomeCallable()` automatically desugaring to `SomeCallable.invoke()`
     - [ ] deduce return type like how yield types get deduced
 
 - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
