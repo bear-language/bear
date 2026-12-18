@@ -1,0 +1,60 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/type.br
+
+mod std;
+
+fn is_builtin::<T>() -> bool => match(@type_id(T)) {
+    @type_id(u8)   |
+    @type_id(i8)   |
+    @type_id(u16)  |
+    @type_id(i16)  | 
+    @type_id(u32)  |
+    @type_id(i32)  |
+    @type_id(u64)  |
+    @type_id(i64)  |
+    @type_id(str)  |
+    @type_id(char) |
+    @type_id(bool) |
+    @type_id(f32)  |
+    @type_id(f64)  => true,
+    else => false,
+}
+
+fn is_numeric::<T>() -> bool => match(@type_id(T)) {
+    @type_id(u8)   |
+    @type_id(i8)   |
+    @type_id(u16)  |
+    @type_id(i16)  | 
+    @type_id(u32)  |
+    @type_id(i32)  |
+    @type_id(u64)  |
+    @type_id(i64)  |
+    @type_id(f32)  |
+    @type_id(f64)  => true,
+    else => false,
+}
+
+fn is_integral::<T>() -> bool => match(@type_id(T)) {
+    @type_id(u8)   |
+    @type_id(i8)   |
+    @type_id(u16)  |
+    @type_id(i16)  | 
+    @type_id(u32)  |
+    @type_id(i32)  |
+    @type_id(u64)  |
+    @type_id(i64)  => true,
+    else => false,
+}
+
+fn is_float::<T>() -> bool => match(@type_id(T)) {
+    @type_id(f32)  |
+    @type_id(f64)  => true,
+    else => false,
+}

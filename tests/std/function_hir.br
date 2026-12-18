@@ -1,0 +1,35 @@
+// tests/std/function_hir.br
+
+import "std/function.br";
+import "std/type.br";
+
+fn thrice::<T>(T a) -> T => a * 3 if compt !@err(!std..is_numeric::<T>(), "`T` aka `" + @type_to_str(decay T) + "` is not a numeric") else a
+
+fn main() { 
+    use std..*;
+
+    compt var thrice_i32 = thrice::i32; 
+    
+    var do_thrice = FnRef..from_fn_ptr(thrice_i32);
+
+    if (do_thrice.invoke(123) != 123 * 3) {
+        @panic("shucks!");
+    }
+
+    compt var _whoops = thrice::<typeof do_thrice>; // oops, thrice's check fails
+
+    mut var do_thrice_wrapped = Fn..new(do_thrice);
+
+    if (do_thrice.invoke(42) != do_thrice_wrapped.invoke(42)) {
+        @panic("shucks alive!");
+    }
+
+    var _ = Fn..from_fn_ptr(do_thrice_wrapped); // oops, can't deduce for `Fn`
+
+    var _ = Fn..from_fn_ptr::<struct(i32), i32>(do_thrice_wrapped); // oops, cannot conv
+
+    var obscenely_wrapped_thrice = Fn..new(Fn..new(Fn..new(Fn..new(do_thrice_wrapped))));
+
+    var _ = @static_assert(@has_contract(typeof obscenely_wrapped_thrice, Callable<struct(i32), i32>));
+    var _ = @static_assert(@has_contract(typeof do_thrice_wrapped, Callable<struct(i32), i32>));
+}

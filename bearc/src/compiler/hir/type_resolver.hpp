@@ -356,6 +356,7 @@ class TypeResolver {
 
         const ast_expr_t* expr = type->type.type_of.of_expr;
 
+        const Span typeof_span{context, fid, type->first, type->last};
         if (expr->type == AST_EXPR_ID) {
             auto sid = context.symbol_slice(expr->expr.id.slice);
             Span span{context, fid, expr->first, expr->last};
@@ -366,7 +367,9 @@ class TypeResolver {
             }
             const Def& def = context.def(def_visitor.visit_as_dependent(maybe_did.as_id()));
             if (def.holds<DefVariable>()) {
-                return def.as<DefVariable>().type_id;
+                // keeps the binding's `mut`, but takes this span
+                const Type& var_ty = context.type(def.as<DefVariable>().type_id);
+                return context.emplace_type(var_ty.value, typeof_span, var_ty.mut);
             }
         }
 
@@ -385,8 +388,7 @@ class TypeResolver {
         }
 
         // make new type as to update span
-        return context.emplace_type(context.type(maybe_tid.as_id()).value,
-                                    Span(context, fid, type->first, type->last),
+        return context.emplace_type(context.type(maybe_tid.as_id()).value, typeof_span,
                                     type->type.type_of.mut);
     }
 
@@ -420,8 +422,12 @@ class TypeResolver {
         const TypeFnPtr fn_ptr = ty.as<TypeFnPtr>();
         const Span span{context, fid, type_node->first, type_node->last};
         if (type_node->type.fn_ptr_part.part == AST_FN_PTR_PART_RETURN) {
-            return fn_ptr.return_type.has_value() ? fn_ptr.return_type.as_id()
-                                                  : context.type_for_builtin(builtin_type::voidd);
+            const TypeId ret_tid = fn_ptr.return_type.has_value()
+                                       ? fn_ptr.return_type.as_id()
+                                       : context.type_for_builtin(builtin_type::voidd);
+            // make new type as to update span
+            return context.emplace_type(context.type(ret_tid).value, span,
+                                        context.type(ret_tid).mut);
         }
         llvm::SmallVector<TypeId> param_tids{};
         for (HirSize i = 0; i < fn_ptr.param_types.len(); ++i) {
