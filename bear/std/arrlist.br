@@ -11,6 +11,7 @@
 import "std/cstd.br";
 import "std/math.br";
 import "std/memory.br";
+import "std/type.br";
 
 
 mod std {
@@ -35,6 +36,9 @@ fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
 struct ArrList<T>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
+    compt var _ = @err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
+                                      + ("*mut " if is_mut_ref::<T>() else "*") + @type_to_str(decay T) + "`");
+
     hid *mut T elems;
     hid usize sz;
     hid usize cap;
@@ -69,6 +73,14 @@ struct ArrList<T>
         list.realloc(max(N, list.cap));
         @ptr_write(list.elems as *mut [N]T, arr);
         list.sz = N;
+        return list;
+    }
+
+    fn from_iter<I has(Iterator<T>)>(mut I iter) -> Self {
+        mut ArrList<T> list = new();
+        for var elem in iter {
+            list.push(elem);
+        }
         return list;
     }
 

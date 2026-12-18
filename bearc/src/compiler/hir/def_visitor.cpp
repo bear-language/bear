@@ -1518,7 +1518,18 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
         }
     }
 
-    if (cooked && diag) {
+    if (!cooked) {
+        // the type can now name what the contract's deftypes alias, unless it has its own
+        const IdSlice<DefId> members = context.ordered_defs_for(contract_did);
+        for (auto didx = members.begin(); didx != members.end(); ++didx) {
+            const DefId did = context.def_id(didx);
+            const ast_stmt_t* node = context.def_ast_node(did);
+            if (node->type == AST_STMT_DEFTYPE && node->stmt.deftype.aliased_type_expr
+                && context.look_up_local_type(scope, context.def(did).name).empty()) {
+                context.insert_type(scope, context.def(did).name, did);
+            }
+        }
+    } else if (diag) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_def.span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = contract_def.name}));

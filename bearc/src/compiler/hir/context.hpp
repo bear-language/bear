@@ -1075,14 +1075,18 @@ class Context {
     void put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_id);
 
     /// trys to build a deduction guide for a function
+    /// - if `thru_return_type`, generic params the args don't give come from the return type, whose
+    ///   expected type is then given after the args' types
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_function(const ast_stmt_fn_decl_t* stmt,
-                                     IdSlice<GenericParamId> gen_params);
+                                     IdSlice<GenericParamId> gen_params,
+                                     bool thru_return_type = false);
 
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_params(ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params,
                                    bool self_is_generic = false,
-                                   const GuideSurroundings* surroundings = nullptr);
+                                   const GuideSurroundings* surroundings = nullptr,
+                                   const ast_type_t* return_type = nullptr);
 
     /// generic args of the one instance of `generic_contract_did` that `tid` has, else ones its
     /// methods imply and that it then satisfies

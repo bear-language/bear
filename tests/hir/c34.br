@@ -41,5 +41,6 @@ fn main() -> i32 {
     for var x in arr.map(|&i32 x| => x * 2) { sum += x; } // 12
     for var x in arr.map((Scale{.by = 3})) { sum += x; } // 18
     for var x in arr.map(|&i32 x| => x > 1).map(|bool b| => 5 if b else 1) { sum += x; } // 11
+    for var x in arr.map(|&i32 x| { mut i32 y = x; y += 1; return y; }) { sum += x; } // 9, returns `i32`, not `mut i32`
     return sum;
 }

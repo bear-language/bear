@@ -58,3 +58,8 @@ fn is_float::<T>() -> bool => match(@type_id(T)) {
     @type_id(f64)  => true,
     else => false,
 }
+
+/// `&` or `&mut`
+fn is_ref::<T>() -> bool => !@same_type(T, decay T)
+
+fn is_mut_ref::<T>() -> bool => @same_type(T, &mut decay T)

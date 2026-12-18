@@ -1361,6 +1361,16 @@ struct FuncLookUp {
     OptId<GenericArgIdSliceId> partial_gen_args{};
 };
 
+[[nodiscard]] inline ExecId auto_deref_ref(Context& context, ExecId eid, Span span) {
+    const auto maybe_tid = context.infer_type_from_exec(eid);
+    if (maybe_tid.empty() || !context.type(maybe_tid.as_id()).holds<TypeRef>()) {
+        return eid;
+    }
+    return context.emplace_exec(
+        ExecDeref{.dereferenced = eid, .mut = context.ref_is_mut(context.type(maybe_tid.as_id()))},
+        span);
+}
+
 [[nodiscard]] inline ExecId auto_deref_member_access(Context& context, ExecId owner, DefId member,
                                                      Span span) {
     const ExecId access_eid
@@ -2352,14 +2362,19 @@ template <IsExprSolver Solver>
         llvm::SmallVector<OptId<ExecId>> solved_args(total_args);
         OptId<GenericArgIdSliceId> maybe_gen_args{};
 
-        if (const auto maybe_usable_into_tid = usable_into_tid(context, maybe_into_tid);
-            maybe_usable_into_tid.has_value() && is_fn_decl && !deduced_params.is_empty()
+        const auto maybe_usable_into_tid = usable_into_tid(context, maybe_into_tid);
+        if (maybe_usable_into_tid.has_value() && is_fn_decl && !deduced_params.is_empty()
             && context.def(func_did).holds<DefGenericFunction>()) {
             if (const auto maybe_ret_guide = context.try_deduction_guide_for_type(
                     gen_fn_node->stmt.fn_decl->return_type, deduced_params)) {
                 const OptId<TypeId> into_tids[] = {maybe_usable_into_tid};
                 maybe_gen_args = try_generic_args_from_deduction_guide(
                     context, solver.get_def_visitor(), maybe_ret_guide.as_id(), into_tids);
+            }
+            // neither the args nor the expected type give everything, so try both
+            if (maybe_gen_args.empty() && maybe_deduction_guide.empty()) {
+                maybe_deduction_guide = context.try_deduction_guide_for_function(
+                    gen_fn_node->stmt.fn_decl, deduced_params, true);
             }
         }
 
@@ -2400,6 +2415,10 @@ template <IsExprSolver Solver>
                 tids_by_param.push_back(solved_args[p].has_value()
                                             ? solver.infer_type_from_exec(solved_args[p].as_id())
                                             : OptId<TypeId>{});
+            }
+            if (is_fn_decl) {
+                tids_by_param.resize(gen_fn_node->stmt.fn_decl->params.len);
+                tids_by_param.push_back(maybe_usable_into_tid);
             }
             maybe_gen_args = try_generic_args_from_deduction_guide(
                 context, solver.get_def_visitor(), maybe_deduction_guide.as_id(), tids_by_param,
@@ -2445,8 +2464,9 @@ template <IsExprSolver Solver>
         if (maybe_gen_args.empty()) {
             if (const auto& gen_fn_def = context.def(func_did);
                 gen_fn_def.holds<DefGenericFunction>()
-                && check_too_many_args(exprs.len, gen_fn_def.as<DefGenericFunction>().param_cnt,
-                                       maybe_self_val, fid, expr, exprs)) {
+                && check_too_many_args(
+                    exprs.len, gen_fn_def.as<DefGenericFunction>().param_cnt + implicit_self_offset,
+                    maybe_self_val, fid, expr, exprs)) {
                 return {};
             }
 
@@ -2534,6 +2554,18 @@ template <IsExprSolver Solver>
         issue |= check_too_many_args(total_arg_cnt, params.len(), maybe_self_val, fid, expr, exprs);
     }
 
+    // the receiver must fit its param like any other arg, besides being borrowed for a ref
+    if (maybe_self_val.has_value() && !issue && params.len() != 0) {
+        const auto maybe_checked = check_solved_exec_against<Solver>(
+            context, auto_deref_ref(context, out_args[0], context.exec(out_args[0]).span),
+            context.try_decay(context.def(params.get(0)).as<DefVariable>().type_id));
+        if (maybe_checked.empty()) {
+            issue = true;
+        } else {
+            out_args[0] = maybe_checked.as_id();
+        }
+    }
+
     if constexpr (!std::same_as<Solver, ComptExprSolver>) {
         if (maybe_self_val.has_value() && !issue && params.len() != 0) {
             const Type& self_param_ty
@@ -2615,17 +2647,6 @@ template <IsExprSolver Solver>
     return true;
 }
 
-[[nodiscard]] inline ExecId auto_deref_ref_call(Context& context, ExecId call_eid, Span span) {
-    const auto maybe_tid = context.infer_type_from_exec(call_eid);
-    if (maybe_tid.empty() || !context.type(maybe_tid.as_id()).holds<TypeRef>()) {
-        return call_eid;
-    }
-    return context.emplace_exec(
-        ExecDeref{.dereferenced = call_eid,
-                  .mut = context.ref_is_mut(context.type(maybe_tid.as_id()))},
-        span);
-}
-
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_indirect_fn_call_impl(Solver& solver, FileId fid, ScopeId scope,
                                                         OptId<MoveMapId> maybe_move_map,
@@ -2680,7 +2701,7 @@ template <IsExprSolver Solver>
     if constexpr (std::same_as<Solver, ComptExprSolver>) {
         return call_eid;
     } else {
-        return auto_deref_ref_call(context, call_eid, span);
+        return auto_deref_ref(context, call_eid, span);
     }
 }
 
@@ -2878,7 +2899,7 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     } else {
         const ExecId callee_eid = emplace_fn_ptr_exec(
             context, func_did, Span{context, fid, expr->expr.fn_call.left_expr});
-        return auto_deref_ref_call(
+        return auto_deref_ref(
             context,
             context.emplace_exec(
                 ExecFnCall{.callee = callee_eid, .args = context.freeze_id_vec(arg_vec)}, span),

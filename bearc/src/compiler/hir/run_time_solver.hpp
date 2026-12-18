@@ -361,7 +361,8 @@ class RuntimeSolver {
     [[nodiscard]] OptId<ExecId> handle_inc_dec(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                                unary_op op, bool post);
     [[nodiscard]] OptId<ExecId> handle_binary_expr(FileId fid, LexicalCtx lctx,
-                                                   const ast_expr_t* expr);
+                                                   const ast_expr_t* expr,
+                                                   OptId<TypeId> maybe_into_tid = {});
 
     [[nodiscard]] OptId<ExecId> handle_assign(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_is(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
@@ -378,7 +379,7 @@ class RuntimeSolver {
                                                            const ast_expr_t* range_expr);
 
     [[nodiscard]] OptId<ExecId> handle_access(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
-                                              access_op op);
+                                              access_op op, OptId<TypeId> maybe_into_tid);
     [[nodiscard]] OptId<ExecId> scale_ptr_offset(TypeId ptr_tid, ExecId offset_eid);
     [[nodiscard]] bool guard_compt_rhs_operand(builtin_type lhs_bt, binary_op op, ExecId rhs_eid);
     [[nodiscard]] OptId<ExecId> solve_binary_exec(ExecId lhs_eid, binary_op op, ExecId rhs_eid,

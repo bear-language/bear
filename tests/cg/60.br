@@ -42,6 +42,7 @@ fn main() -> i32 {
     mut Holder h = {.by_ref = &mut c, .by_val = {.n = 10}};
     h.by_ref(2);
     h.by_val(5);
-    if c.n != 3 || h.by_val.n != 15 { errs += 64; } // callable fields aren't copied
+    (&mut c).invoke(1); // explicitly borrowed receiver
+    if c.n != 4 || h.by_val.n != 15 { errs += 64; } // callable fields aren't copied
     return errs;
 }

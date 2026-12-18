@@ -268,7 +268,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         maybe_eid = handle_panic(fid, lctx, expr, into_tid);
         break;
     case AST_EXPR_BINARY:
-        maybe_eid = handle_binary_expr(fid, lctx, expr);
+        maybe_eid = handle_binary_expr(fid, lctx, expr, into_tid);
         break;
     case AST_EXPR_SUBSCRIPT:
         maybe_eid = handle_subscript(fid, lctx, expr);
@@ -2153,6 +2153,8 @@ void RuntimeSolver::deduce_return_type(ExecId value_eid) {
         const Type& ty = context.type(return_tid.as_id());
         if (ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::voidd) {
             return_tid = {};
+        } else { // returning a `mut` place doesn't return a `mut` value
+            return_tid = context.emplace_type(ty.value, ty.span, false);
         }
     }
 }
@@ -2850,8 +2852,8 @@ OptId<ExecId> RuntimeSolver::handle_inc_dec(FileId fid, LexicalCtx lctx, const a
         Span{context, fid, expr});
 }
 
-OptId<ExecId> RuntimeSolver::handle_binary_expr(FileId fid, LexicalCtx lctx,
-                                                const ast_expr_t* expr) {
+OptId<ExecId> RuntimeSolver::handle_binary_expr(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
+                                                OptId<TypeId> maybe_into_tid) {
     assert(expr->type == AST_EXPR_BINARY);
 
     ComptBinaryOp maybe_bin_op{expr->expr.binary.op};
@@ -2863,7 +2865,7 @@ OptId<ExecId> RuntimeSolver::handle_binary_expr(FileId fid, LexicalCtx lctx,
         return handle_assign(fid, lctx, expr);
     }
     if (maybe_bin_op.holds<access_op>()) {
-        return handle_access(fid, lctx, expr, maybe_bin_op.as<access_op>());
+        return handle_access(fid, lctx, expr, maybe_bin_op.as<access_op>(), maybe_into_tid);
     }
     if (maybe_bin_op.holds<binary_op>()) {
         return handle_arithmetic_logical_or_bool_binary(fid, lctx, expr,
@@ -3415,7 +3417,7 @@ OptId<ExecId> RuntimeSolver::handle_str_slice_subscript(FileId fid, LexicalCtx l
 }
 
 OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
-                                           access_op op) {
+                                           access_op op, OptId<TypeId> maybe_into_tid) {
     assert(expr->type == AST_EXPR_BINARY);
 
     OptId<ExecId> maybe_lhs = solve_place(fid, lctx, expr->expr.binary.lhs);
@@ -3567,7 +3569,8 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
     }
 
     if (rhs_expr->type == AST_EXPR_FN_CALL) {
-        return solve_fn_call_impl(*this, fid, lctx.scope, lctx.map, rhs_expr, lhs_eid);
+        return solve_fn_call_impl(*this, fid, lctx.scope, lctx.map, rhs_expr, lhs_eid,
+                                  maybe_into_tid);
     }
 
     if (lhs_has_len && rhs_expr->type == AST_EXPR_ID

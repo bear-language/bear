@@ -1069,6 +1069,7 @@ use Res..Err;
 }
 
 contract Iterator<T> {
+    deftype Held = T;
     mt mut next() -> Opt<T>;
 }
 contract Iter<T> requires @has_contract(I, Iterator<&T>) {
@@ -1090,6 +1091,8 @@ use IterMut;
 use IntoIter;
 }
 contract Callable<A, R> {
+    deftype ParamsType = A;
+    deftype ReturnType = R;
     mt mut invoke(A... args) -> R;
 }
 mod std {
@@ -4573,10 +4576,10 @@ void Context::put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_
     return false;
 }
 
-[[nodiscard]] OptId<DeductionGuideId>
-Context::try_deduction_guide_for_function(const ast_stmt_fn_decl_t* stmt,
-                                          IdSlice<GenericParamId> gen_params) {
-    return try_deduction_guide_for_params(stmt->params, gen_params);
+[[nodiscard]] OptId<DeductionGuideId> Context::try_deduction_guide_for_function(
+    const ast_stmt_fn_decl_t* stmt, IdSlice<GenericParamId> gen_params, bool thru_return_type) {
+    return try_deduction_guide_for_params(stmt->params, gen_params, false, nullptr,
+                                          thru_return_type ? stmt->return_type : nullptr);
 }
 
 [[nodiscard]] const ast_stmt_t* Context::find_generic_variant_field_decl(DefId generic_variant_did,
@@ -4638,10 +4641,9 @@ Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericPar
     return deduction_guides.emplace_and_get_id(freeze_id_vec(deduction_steps));
 }
 
-[[nodiscard]] OptId<DeductionGuideId>
-Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
-                                        IdSlice<GenericParamId> gen_params, bool self_is_generic,
-                                        const GuideSurroundings* surroundings) {
+[[nodiscard]] OptId<DeductionGuideId> Context::try_deduction_guide_for_params(
+    ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params, bool self_is_generic,
+    const GuideSurroundings* surroundings, const ast_type_t* return_type) {
     if (!params.len) {
         return {};
     }
@@ -4687,6 +4689,11 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
             self_is_generic ? gen_params : IdSlice<GenericParamId>{}, deftypes);
         if (maybe_ded_step.empty() && surroundings) {
             maybe_ded_step = try_deduction_step_thru_bounds(params, sid, *surroundings, deftypes);
+        }
+        if (maybe_ded_step.empty() && return_type) {
+            maybe_ded_step = recursive_deduction_step_helper_for_params(
+                DeductionStep{.order_idx = static_cast<HirSize>(params.len)},
+                ast_slice_of_params_t{}, return_type, sid, true);
         }
         if (maybe_ded_step.empty()) {
             return {};
