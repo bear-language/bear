@@ -1040,7 +1040,7 @@ use usize;
 use isize;
 }
 variant Opt<T> {
-    Some(T t),
+    implicit Some(T t),
     None,
 
     fn force(Self self) -> T => match(self) {

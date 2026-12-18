@@ -17,19 +17,19 @@ mod std {
 
 hid mod internal {
 
-struct ThreadRun {
+struct JobHeader {
     *fn(*mut void) run;
     *fn(*mut void) discard;
 }
 
-fn run_start(*mut void raw) {
-    *fn(*mut void) run = (raw as *mut ThreadRun)->run;
+fn run_job(*mut void raw) {
+    *fn(*mut void) run = (raw as *mut JobHeader)->run;
     run(raw);
 }
 
 export C {
     fn bear_std_thread_entry(*mut void raw) -> *mut void {
-        run_start(raw);
+        run_job(raw);
         return null;
     }
 }
@@ -82,7 +82,7 @@ struct Mutex<T> has Destruct {
     }
 }
 
-hid struct ThreadStart<T, R> {
+hid struct Job<T, R> {
     *fn(*mut void) run;
     *fn(*mut void) discard;
     *fn(T...) -> R f;
@@ -90,30 +90,30 @@ hid struct ThreadStart<T, R> {
     T args;
 }
 
-hid fn run_thread<T, R>(*mut void raw) {
-    *mut ThreadStart<T, R> start = raw as *mut ThreadStart<T, R>;
-    *fn(T...) -> R f = start->f;
-    *mut R result = start->result;
-    T args = @ptr_read(^start->args);
+hid fn exec_job<T, R>(*mut void raw) {
+    *mut Job<T, R> job = raw as *mut Job<T, R>;
+    *fn(T...) -> R f = job->f;
+    *mut R result = job->result;
+    T args = @ptr_read(^job->args);
     free(raw);
     @ptr_write(result, f(args...));
 }
 
-hid fn discard_start<T, R>(*mut void raw) {
-    drop(@ptr_read(raw as *mut ThreadStart<T, R>));
+hid fn discard_job<T, R>(*mut void raw) {
+    drop(@ptr_read(raw as *mut Job<T, R>));
     free(raw);
 }
 
-hid fn new_start<T, R>(*mut R result, *fn(T...) -> R f, T args) -> *mut void {
-    *mut ThreadStart<T, R> start = alloc();
-    @ptr_write(start, ThreadStart::<T, R>{.run = run_thread::<T, R>, .discard = discard_start::<T, R>, .f = f, .result = result,
-                                          .args = args});
-    return start as *mut void;
+hid fn new_job<T, R>(*mut R result, *fn(T...) -> R f, T args) -> *mut void {
+    *mut Job<T, R> job = alloc();
+    @ptr_write(job, Job::<T, R>{.run = exec_job::<T, R>, .discard = discard_job::<T, R>, .f = f,
+                                .result = result, .args = args});
+    return job as *mut void;
 }
 
 hid fn start_thread<T, R>(*mut R result, *fn(T...) -> R f, T args) -> CPthread {
     mut CPthread id = 0;
-    if pthread_create(^mut id, null, bear_std_thread_entry, new_start(result, f, args)) != 0 {
+    if pthread_create(^mut id, null, bear_std_thread_entry, new_job(result, f, args)) != 0 {
         @panic("std..spawn: pthread_create failed");
     }
     return id;
@@ -150,7 +150,6 @@ fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
 fn spawn_with<T, R>(*fn(T...) -> R f, T args) -> Thread<R> => spawn(f, args...)
 
 struct Future<R> has Destruct {
-    // TODO: hold the result inline in an Opt<R> once variants are lowered
     hid *mut R result;
     hid *mut void job;
     hid CPthread thread;
@@ -162,15 +161,17 @@ struct Future<R> has Destruct {
         return {.result = result, .job = null, .thread = 0, .joinable = false};
     }
 
+    /// runs `f` on a new thread now
     fn eager<T>(*fn(T...) -> R f, T ... args) -> Self {
         *mut R result = alloc();
         return {.result = result, .job = null, .thread = start_thread(result, f, args),
                 .joinable = true};
     }
 
+    /// runs `f` on the thread that first resolves the future
     fn lazy<T>(*fn(T...) -> R f, T ... args) -> Self {
         *mut R result = alloc();
-        return {.result = result, .job = new_start(result, f, args), .thread = 0,
+        return {.result = result, .job = new_job(result, f, args), .thread = 0,
                 .joinable = false};
     }
 
@@ -192,7 +193,7 @@ struct Future<R> has Destruct {
         if self.job != null {
             *mut void job = self.job;
             self.job = null;
-            internal..run_start(job);
+            internal..run_job(job);
         }
     }
 
@@ -206,7 +207,7 @@ struct Future<R> has Destruct {
     mt mut destruct() {
         self.join_thread();
         if self.job != null {
-            *fn(*mut void) discard = (self.job as *mut internal..ThreadRun)->discard;
+            *fn(*mut void) discard = (self.job as *mut internal..JobHeader)->discard;
             discard(self.job);
         } else if self.result != null {
             drop(@ptr_read(self.result));

@@ -83,16 +83,16 @@ struct MultiArrList<T> has Default + Destruct {
     }
 
     // TODO: drop the `T: Default` requirement
-    mt mut pop() -> T {
+    mt mut pop() -> Opt<T> {
         if self.len == 0 {
-            @panic("std..MultiArrList: tried to `pop` an empty MultiArrList");
+            return None;
         }
         --self.len;
         mut T out;
         for compt var f in 0...N {
             out.(f) = @ptr_read(col::<f>(self.bytes, self.cap) + self.len);
         }
-        return out;
+        return Some(out);
     }
 
     mt at(usize idx) -> T {

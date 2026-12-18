@@ -106,13 +106,12 @@ struct ArrList<T>
         self.sz++;
     }
 
-    mt mut pop() -> T {
+    mt mut pop() -> Opt<T> {
         if self.sz == 0 {
-            // TODO return a none optional instead when variants are lowered
-            @panic("std..ArrList: tried to `pop` an empty ArrList");
+            return None;
         }
         --self.sz;
-        return @ptr_read(self.elems + self.sz);
+        return Some(@ptr_read(self.elems + self.sz));
     }
 
     mt mut at(usize i) -> &mut T {

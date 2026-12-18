@@ -39,7 +39,7 @@ fn main() -> i32 {
     if sum(&mut squares) != 328350 {
         return 3;
     }
-    if squares.pop() != 9801 || squares.size() != 99 {
+    if squares.pop().force() != 9801 || squares.size() != 99 {
         return 4;
     }
     squares.at(0) = -1;
@@ -70,7 +70,7 @@ fn main() -> i32 {
         for var id in 0...3 {
             queue.push(Ticket{.id = id, .drops = ^mut drops});
         }
-        Ticket last = queue.pop();
+        Ticket last = queue.pop().force();
         if last.id != 2 || drops != 0 {
             return 7;
         }
@@ -93,7 +93,7 @@ fn main() -> i32 {
 
     mut ArrList<i32> evens = ArrList..from_arr([0, 2, 4, 6, 8, 10]);
     evens.push(12);
-    if evens.size() != 7 || evens.at(5) != 10 || evens.pop() != 12 {
+    if evens.size() != 7 || evens.at(5) != 10 || evens.pop().force() != 12 {
         return 13;
     }
     mut ArrList<i32> odds = ArrList..from_arr([1, 3, 5]);
@@ -119,7 +119,7 @@ fn main() -> i32 {
             Ticket{.id = 6, .drops = ^mut drops},
         ];
         mut ArrList<Ticket> inferred = ArrList..from_arr(batch);
-        Ticket last = inferred.pop();
+        Ticket last = inferred.pop().force();
         if last.id != 6 || inferred.size() != 2 || drops != 0 {
             return 19;
         }

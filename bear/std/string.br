@@ -169,14 +169,14 @@ struct String has Default + Destruct
         self.chars[self.sz] = NUL;
     }
 
-    mt mut pop() -> char {
+    mt mut pop() -> Opt<char> {
         if self.sz == 0 {
-            @panic("std..String: tried to `pop` an empty String");
+            return None;
         }
         --self.sz;
         char c = self.chars[self.sz];
         self.chars[self.sz] = NUL;
-        return c;
+        return Some(c);
     }
 
     mt mut at(usize i) -> &mut char {

@@ -27,7 +27,7 @@ fn main() -> i32 {
     if !s.equals_str("bear-lang") || strlen(s.cstr()) != 9 || s.cstr()[9] != '\0' {
         return 2;
     }
-    if s.pop() != 'g' || !s.equals_str("bear-lan") || strlen(s.cstr()) != 8 {
+    if s.pop().force() != 'g' || !s.equals_str("bear-lan") || strlen(s.cstr()) != 8 {
         return 3;
     }
     s.at(0) = 'B';

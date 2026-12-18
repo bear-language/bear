@@ -35,8 +35,8 @@ fn main() {
     }
 
     while !mar.is_empty() {
-        var a = mar.pop();
-        var b = ar.pop();
+        var a = mar.pop().force();
+        var b = ar.pop().force();
         for compt var j in 0...@members_of(Ty).len {
             if a.(j) != b.(j) {
                 @panic("shucks!");
