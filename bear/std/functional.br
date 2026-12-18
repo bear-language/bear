@@ -1,0 +1,38 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+
+// std/functional.br
+
+import "std/type.br";
+
+mod std;
+
+/// lazily calls `f` on each item of `iter`
+struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
+    deftype ReturnTy = return_type_of(typeof F..invoke);
+
+    hid I iter;
+    hid F f;
+
+    fn new(I iter, F f) -> Self => {.iter = iter, .f = f}
+
+    mt mut next() -> Opt<ReturnTy> => match (self.iter.next()) {
+        Some(var x) => Some(self.f(&mut x if compt is_mut_ref::<typeof x>()
+                                   else &x if compt is_ref::<typeof x>() else x)),
+        None => None,
+    }
+}
+
+/// `iter.map(f)`, where `iter` is an `Iterator` and `f` is a `Callable`
+fn map<I, F>(I iter, F f) -> Map<I, F> => Map..new(iter, f)
+
+/// `iter.collect()`, where `C` has a static `from_iter`
+fn collect<C, I>(I iter) -> C => C..from_iter(iter) 
+        if compt !@err(!@defined(C..from_iter), "`C` aka `" + @type_to_str(decay  C) + "` does not have from_iter") 
+        else @panic

@@ -1,0 +1,45 @@
+// tests/hir/c35.br
+
+// deducing from the args and the expected type together, contract deftypes on implementors, and
+// receivers fitting their param
+
+struct Two<A, B> { A a; B b; }
+struct M { i32 n; mt to<C, I>(I i) -> C => self.n + i }
+
+fn conv<C, I>(I i) -> C => i
+fn flipped<I, C>(I i) -> C => i
+fn two<A, B, X>(X x, B b) -> Two<A, B> => {.a = x, .b = b}
+
+struct Once<T> has Iterator<T> { T t; mt mut next() -> Opt<T> => self.t }
+struct Own has Iterator<i32> { deftype Held = bool; i32 n; mt mut next() -> Opt<i32> => self.n }
+struct Not { i32 n; mt mut next() -> Opt<i32> => self.n }
+deftype OnceU8 = Once<u8>;
+
+fn held<I>(I _i) -> Opt<I..Held> => None
+
+struct Outer { i32 n; mt next() -> i32 => self.n.next() } // error, `n` isn't an `Outer`
+fn read(&M m) -> i32 => m.n
+fn wide(i64 x) -> i64 => x
+
+fn main() -> i32 {
+    i32 x = 7;
+    i32 _0 = conv(x);
+    i32 _1 = flipped(x);
+    i32 _2 = x.conv();
+    Two<i64, i32> _3 = two(1 as i64, x);
+    M m = {.n = 1};
+    i32 _4 = m.to(x);
+    var _5 = conv(x); // error, nothing gives `C`
+    var _6 = m.to(x); // error, same
+
+    compt bool _7 = @static_assert @same_type(OnceU8..Held, u8);
+    compt bool _8 = @static_assert @same_type(typeof held(Once{.t = x}), Opt<i32>);
+    compt bool _9 = @static_assert @same_type(Own..Held, bool); // keeps its own
+    compt bool _10 = @static_assert @same_type(Not..Held, i32); // error, not an `Iterator`
+
+    i32 _11 = m.read() + (&m).read();
+    i64 _12 = 5.wide();
+    var _13 = x.read(); // error, not an `M`
+    var _14 = x.wide(); // error, `i32` to `i64`, same as `wide(x)`
+    return conv(x);
+}
