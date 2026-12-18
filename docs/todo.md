@@ -37,13 +37,7 @@
     - [ ] eventually, move each capture in unless explicit `&foo` borrow
     - [ ] closures are `Callable`
     - [ ] `Callable` sugar via `SomeCallable()` automatically desugaring to `SomeCallable.invoke()`
-    - [ ] eventually, can just be sugar over (value semantics could get tricky here, try things out):
-```bear
-struct Closure<T, R, var F> {
-    T args;
-    mt mut invoke() -> R => F(self.args...)
-}
-```
+    - [ ] deduce return type like how yield types get deduced
 
 - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
