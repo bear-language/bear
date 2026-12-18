@@ -32,9 +32,11 @@
 
 #### function body resolution / runtime eval:
 
-- [ ] closures 
+- [ ] closures / `Callable`
     - [ ] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
     - [ ] eventually, move each capture in unless explicit `&foo` borrow
+    - [ ] closures are `Callable`
+    - [ ] `Callable` sugar via `SomeCallable()` automatically desugaring to `SomeCallable.invoke()`
     - [ ] eventually, can just be sugar over (value semantics could get tricky here, try things out):
 ```bear
 struct Closure<T, R, var F> {
