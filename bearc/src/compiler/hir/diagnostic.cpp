@@ -1256,8 +1256,10 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
                        str += ansi_reset();
                    },
                    [&](DiagnosticSymButGotSym d) {
-                       str += "function `";
+                       str += d.callable ? "callable `" : "function `";
+                       str += accent_color_for_type(type);
                        str += ctx.symbol_id_to_cstr(d.leading);
+                       str += ansi_bold_reset();
                        str += "` ";
                        str += message_for_code(code);
                        str += ' ';
@@ -1515,7 +1517,9 @@ static auto fields(const DiagnosticTypeAndType& d) { return std::tie(d.lhs_tid, 
 static auto fields(const DiagnosticTypeAndTypeForBinaryOp& d) {
     return std::tie(d.lhs_tid, d.rhs_tid, d.op);
 }
-static auto fields(const DiagnosticSymButGotSym& d) { return std::tie(d.leading, d.sid1, d.sid2); }
+static auto fields(const DiagnosticSymButGotSym& d) {
+    return std::tie(d.leading, d.sid1, d.sid2, d.callable);
+}
 static auto fields(const DiagnosticComptStackOverflow& d) { return std::tie(d.function_sid); }
 static auto fields(const DiagnosticIdxOutOfBounds& d) { return std::tie(d.idx_sid, d.length_sid); }
 static auto fields(const DiagnosticStructMemberSymBeforeMsg& d) { return std::tie(d.mem_sid); }

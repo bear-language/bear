@@ -1648,7 +1648,8 @@ template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
 solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
                    const ast_expr_t* expr, OptId<ExecId> maybe_self_val = std::nullopt,
-                   OptId<TypeId> maybe_into_tid = {}, OptId<DefId> maybe_known_func_did = {});
+                   OptId<TypeId> maybe_into_tid = {}, OptId<DefId> maybe_known_func_did = {},
+                   OptId<SymbolId> maybe_callable_sid = {});
 
 template <IsExprSolver Solver>
 [[nodiscard]] std::optional<OptId<ExecId>>
@@ -1774,9 +1775,10 @@ try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
             const DefId invoke_did = context.try_func_did(
                 solver.get_def_visitor().visit_and_resolve_if_needed(maybe_invoke.as_id()));
             if (context.def(invoke_did).template holds_any_of<DefFunction, DefGenericFunction>()) {
-                return FuncLookUp{.maybe_solved_res
-                                  = solve_fn_call_impl(solver, fid, scope, maybe_move_map, expr,
-                                                       maybe_callee_eid, {}, invoke_did),
+                return FuncLookUp{.maybe_solved_res = solve_fn_call_impl(
+                                      solver, fid, scope, maybe_move_map, expr, maybe_callee_eid,
+                                      {}, invoke_did,
+                                      context.symbol_id(Span{context, fid, called})),
                                   .solved_in_look_up = true};
             }
         }
@@ -2190,8 +2192,12 @@ template <IsExprSolver Solver>
     Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
     const ast_expr_t* expr, OptId<ExecId> maybe_self_val, DefId& func_did,
     const bool needs_generic_deduction, llvm::SmallVectorImpl<ExecId>& out_args,
-    OptId<TypeId> maybe_into_tid = {}, OptId<GenericArgIdSliceId> maybe_partial_gen_args = {}) {
+    OptId<TypeId> maybe_into_tid = {}, OptId<GenericArgIdSliceId> maybe_partial_gen_args = {},
+    OptId<SymbolId> maybe_callable_sid = {}) {
     Context& context = solver.get_context();
+    // a sugared `invoke` call goes by its callee's name
+    const SymbolId fn_sid
+        = maybe_callable_sid.has_value() ? maybe_callable_sid.as_id() : context.def(func_did).name;
 
     if (maybe_self_val.has_value()) {
         out_args.push_back(maybe_self_val.as_id());
@@ -2269,8 +2275,9 @@ template <IsExprSolver Solver>
     IdSlice<DefId> params{};
 
     const auto check_too_many_args =
-        [&context](HirSize arg_cnt, HirSize param_cnt, DefId func_did, OptId<ExecId> maybe_self_val,
-                   FileId fid, const ast_expr_t* expr, ast_slice_of_exprs_t exprs) {
+        [&context, fn_sid, maybe_callable_sid](HirSize arg_cnt, HirSize param_cnt,
+                                               OptId<ExecId> maybe_self_val, FileId fid,
+                                               const ast_expr_t* expr, ast_slice_of_exprs_t exprs) {
             auto adjusted_param_len = param_cnt - (maybe_self_val.has_value() ? 1 : 0);
 
             if (arg_cnt != adjusted_param_len) {
@@ -2287,9 +2294,10 @@ template <IsExprSolver Solver>
 
                     context.emplace_diagnostic_with_message_value(
                         span_of_interest, diag_code::expected, diag_type::error,
-                        DiagnosticSymButGotSym{.leading = context.def(func_did).name,
+                        DiagnosticSymButGotSym{.leading = fn_sid,
                                                .sid1 = params_len_sym_id,
-                                               .sid2 = args_len_sym_id});
+                                               .sid2 = args_len_sym_id,
+                                               .callable = maybe_callable_sid.has_value()});
                 } else if (maybe_self_val.has_value()) {
                     context.emplace_diagnostic(
                         Span{context, fid, expr},
@@ -2298,7 +2306,7 @@ template <IsExprSolver Solver>
                 } else {
                     context.emplace_diagnostic_with_message_value(
                         Span{context, fid, expr}, diag_code::takes_no_arguments, diag_type::error,
-                        DiagnosticSymbolBeforeMessage{.sid = context.def(func_did).name});
+                        DiagnosticSymbolBeforeMessage{.sid = fn_sid});
                 }
                 return true;
             }
@@ -2437,16 +2445,16 @@ template <IsExprSolver Solver>
             if (const auto& gen_fn_def = context.def(func_did);
                 gen_fn_def.holds<DefGenericFunction>()
                 && check_too_many_args(exprs.len, gen_fn_def.as<DefGenericFunction>().param_cnt,
-                                       func_did, maybe_self_val, fid, expr, exprs)) {
+                                       maybe_self_val, fid, expr, exprs)) {
                 return {};
             }
 
             const auto d0 = context.emplace_diagnostic_with_message_value(
                 Span{context, fid, expr}, diag_code::cannot_deduce_generic_paramters_for_function,
-                diag_type::error, DiagnosticSymbolAfterMessage{.sid = context.def(func_did).name});
+                diag_type::error, DiagnosticSymbolAfterMessage{.sid = fn_sid});
             const auto d1 = context.emplace_diagnostic_with_message_value(
                 context.name_span_for_def(func_did), diag_code::declared_here_as_generic,
-                diag_type::note, DiagnosticSymbolBeforeMessage{.sid = context.def(func_did).name});
+                diag_type::note, DiagnosticSymbolBeforeMessage{.sid = fn_sid});
             context.link_diagnostic(d0, d1);
             return {};
         }
@@ -2522,8 +2530,7 @@ template <IsExprSolver Solver>
         = context.def(func_did).as<DefFunction>().variadic
           && total_arg_cnt + (maybe_self_val.has_value() ? 1 : 0) >= params.len();
     if (!variadic_has_enough_args) {
-        issue |= check_too_many_args(total_arg_cnt, params.len(), func_did, maybe_self_val, fid,
-                                     expr, exprs);
+        issue |= check_too_many_args(total_arg_cnt, params.len(), maybe_self_val, fid, expr, exprs);
     }
 
     if constexpr (!std::same_as<Solver, ComptExprSolver>) {
@@ -2566,7 +2573,7 @@ template <IsExprSolver Solver>
         if (context.diagnostic_count() > prior_diag_cnt) {
             auto d = context.emplace_diagnostic_with_message_value(
                 context.name_span_for_def(func_did), diag_code::declared_here, diag_type::note,
-                DiagnosticSymbolBeforeMessage{.sid = context.def(func_did).name});
+                DiagnosticSymbolBeforeMessage{.sid = fn_sid});
             context.force_link_diagnostic(d);
         }
     }
@@ -2790,7 +2797,8 @@ template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
 solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
                    const ast_expr_t* expr, OptId<ExecId> maybe_self_val,
-                   OptId<TypeId> maybe_into_tid, OptId<DefId> maybe_known_func_did) {
+                   OptId<TypeId> maybe_into_tid, OptId<DefId> maybe_known_func_did,
+                   OptId<SymbolId> maybe_callable_sid) {
     assert(expr->type == AST_EXPR_FN_CALL);
 
     Context& context = solver.get_context();
@@ -2850,7 +2858,7 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
             if (!try_fn_args_from_expr_and_preliminary_function_def_id_impl(
                     compt_solver, fid, scope, {}, expr, maybe_self_val, /*&*/ func_did,
                     look_up_res->needs_generic_deduction, /*&*/ arg_vec, maybe_into_tid,
-                    look_up_res->partial_gen_args)) {
+                    look_up_res->partial_gen_args, maybe_callable_sid)) {
                 return {};
             }
             return compt_solver.try_compt_fn_call(func_did, arg_vec, prior_diag_cnt, span);
@@ -2860,7 +2868,7 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     if (!try_fn_args_from_expr_and_preliminary_function_def_id_impl(
             solver, fid, scope, maybe_move_map, expr, maybe_self_val, /*&*/ func_did,
             look_up_res->needs_generic_deduction, /*&*/ arg_vec, maybe_into_tid,
-            look_up_res->partial_gen_args)) {
+            look_up_res->partial_gen_args, maybe_callable_sid)) {
         return {};
     }
 

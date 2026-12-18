@@ -445,6 +445,7 @@ struct DiagnosticSymButGotSym {
     SymbolId leading;
     SymbolId sid1;
     SymbolId sid2;
+    bool callable{false};
 };
 
 struct DiagnosticComptStackOverflow {

@@ -1841,11 +1841,14 @@ bool RuntimeSolver::is_capture(ExecId eid) {
     }
     const DefId did = e->as<ExecVariable>().def_id;
     const Def& def = context.def(did);
+    if (def.compt) {
+        return false;
+    }
     const RuntimeSolver* owner = enclosing;
     while (owner && !owner->owns(did)) {
         owner = owner->enclosing;
     }
-    if (!owner || def.compt) {
+    if (!owner) {
         return false;
     }
     DiagLinker dl{context};
