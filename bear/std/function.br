@@ -1,0 +1,37 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/function.br
+
+mod std;
+
+struct Function<A, R> {
+    compt var _ = @static_assert(@is_struct(A), "A must be a struct"); 
+    
+    deftype FnPtr = *fn(A...)->R;
+    
+    FnPtr f;
+    
+    fn new(FnPtr f) -> Self => {.f = f}
+
+    mt invoke(A args) -> R => self.f(args...)
+
+    /// returns the old stored function pointer
+    mt mut swap(FnPtr f) -> FnPtr {
+        var old = self.f;
+        self.f = f;
+        return old;
+    }
+}
+
+
+deftype _ = Function<struct(i32, &i32), i32>; // TODO: remove
+
+contract Callable<A, R>  {
+    mt mut invoke(A... args) -> R;
+}

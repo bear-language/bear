@@ -1,0 +1,26 @@
+// tests/hir/c30.br
+
+// a contract's pack param matches an implementor's expanded params
+
+mod test {
+
+contract Callable<A, R> { mt mut invoke(A... args) -> R; }
+
+struct Adder { i32 base; mt mut invoke(i32 x, &i32 y) -> i32 => self.base + x + y }
+struct Nil { u8 v; mt mut invoke() -> u8 => self.v }
+struct Tupled { i32 base; mt mut invoke(struct(i32, &i32) t) -> i32 => self.base + t.0 }
+
+var _0 = @static_assert @has_contract(Adder, Callable<struct(i32, &i32), i32>);
+var _1 = @static_assert !@has_contract(Adder, Callable<struct(i64, &i32), i32>);
+var _2 = @static_assert @has_contract(Nil, Callable<struct(), u8>);
+var _3 = @static_assert !@has_contract(Tupled, Callable<struct(i32, &i32), i32>);
+
+struct Bad has Callable<struct(i32, bool), i32> { // oops, missing the `bool` param
+    i32 v;
+    mt mut invoke(i32 x) -> i32 => self.v + x
+}
+extern { fn ext(struct(i32)... args); } // oops, only contracts take pack prototypes
+
+fn main() -> i32 => 0
+
+}

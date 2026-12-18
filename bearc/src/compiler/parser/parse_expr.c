@@ -482,6 +482,11 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
         return parse_expr_static_assert(p);
     case TOK_INFERABLE_AS:
         return parse_expr_inferable_as(p);
+    case TOK_IS_STRUCT:
+    case TOK_IS_UNION:
+    case TOK_IS_VARIANT:
+    case TOK_IS_FN_PTR:
+        return parse_expr_type_kind_query(p);
     case TOK_TYPE_TO_STR:
         return parse_expr_type_to_str(p);
     case TOK_DEFINED:
@@ -639,6 +644,40 @@ ast_expr_t* parse_expr_has_contract(parser_t* p) {
     }
 
     ex->first = tts_tkn;
+    ex->last = parser_prev(p);
+    return ex;
+}
+
+ast_expr_t* parse_expr_type_kind_query(parser_t* p) {
+    ast_expr_t* ex = parser_alloc_expr(p);
+    ex->type = AST_EXPR_TYPE_KIND_QUERY;
+
+    token_t* kw_tkn = parser_eat(p);
+    switch (kw_tkn->type) {
+    case TOK_IS_STRUCT:
+        ex->expr.type_kind_query.kind = AST_TYPE_KIND_STRUCT;
+        break;
+    case TOK_IS_UNION:
+        ex->expr.type_kind_query.kind = AST_TYPE_KIND_UNION;
+        break;
+    case TOK_IS_VARIANT:
+        ex->expr.type_kind_query.kind = AST_TYPE_KIND_VARIANT;
+        break;
+    case TOK_IS_FN_PTR:
+        ex->expr.type_kind_query.kind = AST_TYPE_KIND_FN_PTR;
+        break;
+    default:
+        assert(false && "not a type kind query token");
+        return parser_sync_expr(p);
+    }
+
+    token_t* lparen = parser_match_token(p, TOK_LPAREN);
+    ex->expr.type_kind_query.type = parse_type(p);
+    if (lparen) {
+        parser_expect_token(p, TOK_RPAREN);
+    }
+
+    ex->first = kw_tkn;
     ex->last = parser_prev(p);
     return ex;
 }

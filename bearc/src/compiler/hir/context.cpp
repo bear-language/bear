@@ -127,7 +127,7 @@ Context::Context(const bearc_args_t& args, instances instances,
       id_map_arena{DEFAULT_ID_MAP_ARENA_CAP},
       symbol_id_to_file_id_map{id_map_arena, DEFAULT_SYM_TO_FILE_ID_MAP_CAP},
       file_asts{DEFAULT_FILE_AST_VEC_CAP}, intrinsic_files_set_arena(SMALL_ARENA_CAP),
-      intrinsic_files{intrinsic_files_set_arena, 0x20}, importer_to_importees{DEFAULT_FILE_VEC_CAP},
+      intrinsic_files{intrinsic_files_set_arena, 0x2}, importer_to_importees{DEFAULT_FILE_VEC_CAP},
       importee_to_importers{DEFAULT_FILE_VEC_CAP}, file_to_diagnostics{EXPECTED_HIGH_NUM_IMPORTS},
       file_to_generic_inst_cnts{EXPECTED_HIGH_NUM_IMPORTS}, scope_arena{DEFAULT_SCOPE_ARENA_CAP},
       scopes{DEFAULT_SCOPE_VEC_CAP},
@@ -2721,7 +2721,8 @@ Context::look_up_member_var_guarding_hid(DefId struct_did, SymbolId symbol_id, S
         return std::nullopt;
     }
     const Def& def = this->try_func_def(def_visitor.visit_as_dependent(maybe_did.as_id()));
-    if (!def.holds<DefFunction>() && !def.holds<DefGenericFunction>()) {
+    if (!def.holds<DefFunction>() && !def.holds<DefGenericFunction>()
+        && !(def.holds<DefVariable>() && type(def.as<DefVariable>().type_id).holds<TypeFnPtr>())) {
         auto d0 = emplace_diagnostic_with_message_value(
             id_span, diag_code::id_does_not_name_a_method_of, diag_type::error,
             DiagnosticSymbolAfterMessage{.sid = struct_name});
@@ -4738,6 +4739,7 @@ Context::try_deduction_guide_for_params(ast_slice_of_params_t params,
     case AST_TYPE_SLICE:
     case AST_TYPE_TYPEOF:
     case AST_TYPE_DECAY:
+    case AST_TYPE_FN_PTR_PART:
     case AST_TYPE_INVALID:
         break;
     }
@@ -4930,6 +4932,7 @@ Context::recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice
     case AST_TYPE_SLICE:
     case AST_TYPE_TYPEOF:
     case AST_TYPE_DECAY:
+    case AST_TYPE_FN_PTR_PART:
     case AST_TYPE_INVALID:
         break;
     }

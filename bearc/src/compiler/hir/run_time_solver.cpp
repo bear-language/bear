@@ -203,6 +203,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_DEFINED:
     case AST_EXPR_HAS_CONTRACT:
     case AST_EXPR_INFERABLE_AS:
+    case AST_EXPR_TYPE_KIND_QUERY:
     case AST_EXPR_DIAGNOSTIC:
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_STATICS_OF:
@@ -1715,6 +1716,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     case AST_EXPR_DEFINED:
     case AST_EXPR_HAS_CONTRACT:
     case AST_EXPR_INFERABLE_AS:
+    case AST_EXPR_TYPE_KIND_QUERY:
     case AST_EXPR_DIAGNOSTIC:
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_STATICS_OF:
@@ -3490,7 +3492,7 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
         auto d1 = context.emplace_diagnostic(
             lhs_exec.span, diag_code::value_is_of_type, diag_type::note,
             DiagnosticTypeAfterMessage{.tid = lhs_tid},
-            DiagnosticSubCode{.sub_code = diag_code::is_not_a_struct});
+            DiagnosticSubCode{.sub_code = diag_code::not_a_struct});
         context.link_diagnostic(d0, d1);
         return {};
     }

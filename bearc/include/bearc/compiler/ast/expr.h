@@ -53,6 +53,7 @@ typedef enum ast_expr_type {
     AST_EXPR_DEFINED,
     AST_EXPR_HAS_CONTRACT,
     AST_EXPR_INFERABLE_AS,
+    AST_EXPR_TYPE_KIND_QUERY,
     AST_EXPR_DIAGNOSTIC,
 
     AST_EXPR_MEMBERS_OF,
@@ -289,6 +290,19 @@ typedef struct ast_expr_has_contract {
     bool all_members;
 } ast_expr_has_contract_t;
 
+typedef enum ast_type_kind_e {
+    AST_TYPE_KIND_STRUCT,
+    AST_TYPE_KIND_UNION,
+    AST_TYPE_KIND_VARIANT,
+    AST_TYPE_KIND_FN_PTR,
+} ast_type_kind_e;
+
+/// `@is_struct`, `@is_union`, `@is_variant` or `@is_fn_ptr`
+typedef struct ast_expr_type_kind_query {
+    ast_type_t* type;
+    ast_type_kind_e kind;
+} ast_expr_type_kind_query_t;
+
 typedef struct ast_expr_generic_id {
     token_ptr_slice_t slice;
     ast_slice_of_generic_args_t args;
@@ -339,6 +353,7 @@ typedef union ast_expr_u {
     ast_expr_two_types_t same_type;
     ast_expr_defined_t defined;
     ast_expr_has_contract_t has_contract;
+    ast_expr_type_kind_query_t type_kind_query;
     ast_expr_diagnostic_t diagnostic;
     ast_expr_type_t members_of;
     ast_expr_type_t statics_of;

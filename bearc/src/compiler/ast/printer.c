@@ -282,6 +282,14 @@ static void print_type(ast_type_t* type) {
         print_closing_delim_from_type(TOK_RPAREN);
         print_closing_green_brace();
         break;
+    case AST_TYPE_FN_PTR_PART:
+        print_title(type->type.fn_ptr_part.part == AST_FN_PTR_PART_PARAMS ? "params_type_of"
+                                                                          : "return_type_of");
+        print_opening_delim_from_type(TOK_LPAREN);
+        print_type(type->type.fn_ptr_part.fn_ptr);
+        print_closing_delim_from_type(TOK_RPAREN);
+        print_closing_green_brace();
+        break;
     case AST_TYPE_ANON_STRUCT:
         print_title("anonymous struct");
         print_delineator_from_type(TOK_STRUCT);
@@ -692,6 +700,20 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_delineator_from_type(TOK_RPAREN);
         print_closing_green_brace();
         break;
+    case AST_EXPR_TYPE_KIND_QUERY: {
+        static const char* const names[] = {
+            [AST_TYPE_KIND_STRUCT] = "@is_struct",
+            [AST_TYPE_KIND_UNION] = "@is_union",
+            [AST_TYPE_KIND_VARIANT] = "@is_variant",
+            [AST_TYPE_KIND_FN_PTR] = "@is_fn_ptr",
+        };
+        print_title(names[expr.expr.type_kind_query.kind]);
+        print_opening_delim_from_type(TOK_LPAREN);
+        print_type(expr.expr.type_kind_query.type);
+        print_closing_delim_from_type(TOK_LPAREN);
+        print_closing_green_brace();
+        break;
+    }
     case AST_EXPR_INFERABLE_AS:
         print_title("@inferable_as");
         print_opening_delim_from_type(TOK_LPAREN);

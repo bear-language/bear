@@ -270,6 +270,9 @@ class ComptExprSolver {
     [[nodiscard]] OptId<ExecId> handle_has_contract(FileId fid, ScopeId scope,
                                                     const ast_expr_t* expr);
 
+    [[nodiscard]] OptId<ExecId> handle_type_kind_query(FileId fid, ScopeId scope,
+                                                       const ast_expr_t* expr);
+
     [[nodiscard]] OptId<ExecId> solve_is(FileId fid, ScopeId scope, ExecId eid,
                                          const ast_expr_t* pattern_expr);
 

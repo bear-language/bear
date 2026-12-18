@@ -117,6 +117,8 @@ typedef enum token_type {
     TOK_TYPEOF,
     TOK_MOVE,
     TOK_DECAY,                // decay
+    TOK_PARAMS_TYPE_OF,       // params_type_of
+    TOK_RETURN_TYPE_OF,       // return_type_of
     TOK_STRUCT_APPLY_GENERIC, // struct_apply_generic
     TOK_AS,
     TOK_IS, // for variant decomp
@@ -130,6 +132,10 @@ typedef enum token_type {
     TOK_HAS_CONTRACT,        // @has_contract
     TOK_ALL_MEMBERS_HAVE_CONTRACT, // @all_members_have_contract
     TOK_INFERABLE_AS,        // @inferable_as
+    TOK_IS_STRUCT,           // @is_struct
+    TOK_IS_UNION,            // @is_union
+    TOK_IS_VARIANT,          // @is_variant
+    TOK_IS_FN_PTR,           // @is_fn_ptr
     TOK_ERR,                 // @err
     TOK_WARN,                // @warn
     TOK_NOTE,                // @note

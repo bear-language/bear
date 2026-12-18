@@ -66,6 +66,7 @@ class DefVisitor {
     /// whether a pending `use` stmt's path can currently be found, and (for wildcards) whether its
     /// source scope has no pending uses into it
     [[nodiscard]] bool use_is_ready(DefId use_did, const std::vector<DefId>& pending);
+    [[nodiscard]] bool parent_is_contract(const Def& def);
     [[nodiscard]] OptId<DefId> try_instance_for_contract_fn(DefId generic_fn_did, DefId ct_func_did,
                                                             Span request_span);
     /// try to satisfy a contract for `self_tid` with the functions in `scope`, where `owner_did` is

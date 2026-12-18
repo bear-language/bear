@@ -256,6 +256,10 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
         inner = parse_type_decay(p);
     }
 
+    else if (parser_peek_match(p, TOK_PARAMS_TYPE_OF) || parser_peek_match(p, TOK_RETURN_TYPE_OF)) {
+        inner = parse_type_fn_ptr_part(p);
+    }
+
     else if (parser_peek_match(p, TOK_STRUCT)) {
         inner = parse_type_anon_struct(p);
     }
@@ -380,6 +384,26 @@ ast_type_t* parse_type_decay(parser_t* p) {
     outer->first = d_tok;
     outer->last = parser_prev(p);
     if (!valid) {
+        outer->tag = AST_TYPE_INVALID;
+    }
+    return outer;
+}
+
+ast_type_t* parse_type_fn_ptr_part(parser_t* p) {
+    ast_type_t* outer = parser_alloc_type(p);
+    outer->tag = AST_TYPE_FN_PTR_PART;
+    outer->canonical_base = outer; // not deducible through
+    token_t* kw_tok = parser_eat(p);
+    outer->type.fn_ptr_part.part
+        = kw_tok->type == TOK_PARAMS_TYPE_OF ? AST_FN_PTR_PART_PARAMS : AST_FN_PTR_PART_RETURN;
+    token_t* lparen = parser_match_token(p, TOK_LPAREN);
+    outer->type.fn_ptr_part.fn_ptr = parse_type(p);
+    if (lparen) {
+        parser_expect_token(p, TOK_RPAREN);
+    }
+    outer->first = kw_tok;
+    outer->last = parser_prev(p);
+    if (outer->type.fn_ptr_part.fn_ptr->tag == AST_TYPE_INVALID) {
         outer->tag = AST_TYPE_INVALID;
     }
     return outer;

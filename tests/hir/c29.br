@@ -1,0 +1,19 @@
+// tests/hir/c29.br
+
+// @is_fn_ptr, params_type_of and return_type_of
+
+deftype F = *fn(i32, &bool) -> u8;
+deftype V = *fn();
+
+var _0 = @static_assert @is_fn_ptr(F) && @is_fn_ptr V && !@is_fn_ptr(i32) && !@is_fn_ptr(&F);
+var _1 = @static_assert @same_type(params_type_of(F), struct(i32, &bool));
+var _2 = @static_assert @same_type(params_type_of(V), struct()) && @same_type(return_type_of V, void);
+
+fn call(F f) -> return_type_of(F) {
+    params_type_of(F) args = (1, &true);
+    return f(args...);
+}
+
+var _3 = @same_type(return_type_of(i32), void); // oops, not a function pointer
+
+fn main() -> i32 => 0

@@ -517,7 +517,7 @@ handle_struct_or_union_init_impl(Solver& solver, FileId fid, ScopeId scope,
                 }
             } else {
                 auto d0 = context.emplace_diagnostic_with_message_value(
-                    Span{context, fid, id_slice}, diag_code::is_not_a_struct, diag_type::error,
+                    Span{context, fid, id_slice}, diag_code::not_a_struct, diag_type::error,
                     DiagnosticIdentifierBeforeMessage{.sid_slice = sid_slice});
                 auto d1 = context.emplace_diagnostic(def.span, diag_code::declared_here,
                                                      diag_type::note);
@@ -654,8 +654,8 @@ solve_union_init(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> may
 /// `implicit` variant fields: wraps `eid` into the sole `implicit` field of `into_tid`'s variant
 /// whose member it is assignable to. returns empty when no field (or more than one) fits
 template <typename Consume = std::identity>
-[[nodiscard]] OptId<ExecId> try_implicit_variant_wrap(Context& context, ExecId eid,
-                                                      TypeId into_tid, Consume&& consume = {}) {
+[[nodiscard]] OptId<ExecId> try_implicit_variant_wrap(Context& context, ExecId eid, TypeId into_tid,
+                                                      Consume&& consume = {}) {
     const Type& into_ty = context.type(into_tid);
     if (!into_ty.holds<TypeVariant>()) {
         return {};
@@ -1869,6 +1869,14 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
         if (!func_def.holds<DefFunction>()) {
             if (func_def.holds<DefGenericFunction>()) {
                 needs_generic_deduction = true;
+            } else if (!is_compt_eval && func_def.holds<DefVariable>() && !func_def.statik) {
+                // a function pointer field, called thru its runtime value
+                const ExecId callee_eid = context.emplace_exec(
+                    ExecMemberAccess{.owner = maybe_self_val.as_id(),
+                                     .member = maybe_func_did.as_id()},
+                    Span{context, fid, called});
+                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, called,
+                                               callee_eid);
             } else {
                 context.emplace_diagnostic(
                     Span{context, fid, called}, diag_code::value_is_not_callable, diag_type::error,

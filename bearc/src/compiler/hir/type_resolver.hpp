@@ -403,6 +403,33 @@ class TypeResolver {
         return decay_type(maybe_tid.as_id(), Span{context, fid, type_node->first, type_node->last});
     }
 
+    OptId<TypeId> type_fn_ptr_part(FileId fid, ScopeId scope, const ast_type_t* type_node) {
+        assert(type_node->tag == AST_TYPE_FN_PTR_PART);
+        const auto maybe_tid = resolve_type(fid, scope, type_node->type.fn_ptr_part.fn_ptr);
+        if (maybe_tid.empty()) {
+            return std::nullopt; // poisoned
+        }
+        const Type& ty = context.type(maybe_tid.as_id());
+        if (!ty.holds<TypeFnPtr>()) {
+            const ast_type_t* inner = type_node->type.fn_ptr_part.fn_ptr;
+            context.emplace_diagnostic_with_message_value(
+                Span{context, fid, inner->first, inner->last}, diag_code::expected_a_fn_ptr_type,
+                diag_type::error, DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()});
+            return std::nullopt;
+        }
+        const TypeFnPtr fn_ptr = ty.as<TypeFnPtr>();
+        const Span span{context, fid, type_node->first, type_node->last};
+        if (type_node->type.fn_ptr_part.part == AST_FN_PTR_PART_RETURN) {
+            return fn_ptr.return_type.has_value() ? fn_ptr.return_type.as_id()
+                                                  : context.type_for_builtin(builtin_type::voidd);
+        }
+        llvm::SmallVector<TypeId> param_tids{};
+        for (HirSize i = 0; i < fn_ptr.param_types.len(); ++i) {
+            param_tids.push_back(context.type_id(fn_ptr.param_types.get(i)));
+        }
+        return make_anon_struct_type(param_tids, false, span);
+    }
+
     // aka tuple
     [[nodiscard]] OptId<TypeId> type_anon_struct(FileId fid, ScopeId scope, const ast_type_t* type,
                                                  bool need_layout_info) {
@@ -553,7 +580,7 @@ class TypeResolver {
         const Type& struct_ty = context.type(struct_tid);
         if (!struct_ty.holds<TypeStruct>()) {
             context.emplace_diagnostic_with_message_value(
-                struct_ty.span, diag_code::is_not_a_struct, diag_type::error,
+                struct_ty.span, diag_code::not_a_struct, diag_type::error,
                 DiagnosticTypeBeforeMessage{.tid = struct_tid});
             return {};
         }
@@ -630,6 +657,8 @@ class TypeResolver {
 
         case AST_TYPE_DECAY:
             return type_decay(fid, scope, type);
+        case AST_TYPE_FN_PTR_PART:
+            return type_fn_ptr_part(fid, scope, type);
         case AST_TYPE_ANON_STRUCT:
             return type_anon_struct(fid, scope, type, need_layout_info);
         case AST_TYPE_STRUCT_APPLY_GENERIC:

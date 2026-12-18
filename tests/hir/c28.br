@@ -1,0 +1,16 @@
+// tests/hir/c28.br
+
+// @is_struct, @is_union and @is_variant 
+
+struct S { i32 a; }
+union U { i32 a; f32 b; }
+variant V { A(i32 a), B }
+deftype Alias = S;
+
+var _0 = @static_assert @is_struct(S) && @is_struct(Alias) && !@is_struct(&S) && !@is_struct(*S);
+var _1 = @static_assert @is_union(U) && !@is_union(S) && !@is_union(i32);
+var _2 = @static_assert @is_variant(V) && @is_variant Opt<i32> && !@is_variant(&V);
+var _3 = @static_assert @is_struct(V); // oops, a variant isn't a struct
+var _4 = @is_union(Missing); // oops
+
+fn main() -> i32 => 0

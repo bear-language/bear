@@ -123,6 +123,10 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "@all_members_have_contract",
                     TOK_ALL_MEMBERS_HAVE_CONTRACT);
     strimap_emplace(&string_to_token_map, "@inferable_as", TOK_INFERABLE_AS);
+    strimap_emplace(&string_to_token_map, "@is_struct", TOK_IS_STRUCT);
+    strimap_emplace(&string_to_token_map, "@is_union", TOK_IS_UNION);
+    strimap_emplace(&string_to_token_map, "@is_variant", TOK_IS_VARIANT);
+    strimap_emplace(&string_to_token_map, "@is_fn_ptr", TOK_IS_FN_PTR);
 
     strimap_emplace(&string_to_token_map, "@err", TOK_ERR);
     strimap_emplace(&string_to_token_map, "@warn", TOK_WARN);
@@ -144,6 +148,8 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "@debug", TOK_DEBUG);
 
     strimap_emplace(&string_to_token_map, "decay", TOK_DECAY);
+    strimap_emplace(&string_to_token_map, "params_type_of", TOK_PARAMS_TYPE_OF);
+    strimap_emplace(&string_to_token_map, "return_type_of", TOK_RETURN_TYPE_OF);
     strimap_emplace(&string_to_token_map, "struct_apply_generic", TOK_STRUCT_APPLY_GENERIC);
 
     strimap_emplace(&string_to_token_map, "deftype", TOK_DEFTYPE);
@@ -325,6 +331,8 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_AS] = "as",
     [TOK_IS] = "is",
     [TOK_DECAY] = "decay",
+    [TOK_PARAMS_TYPE_OF] = "params_type_of",
+    [TOK_RETURN_TYPE_OF] = "return_type_of",
     [TOK_STRUCT_APPLY_GENERIC] = "struct_apply_generic",
     [TOK_STATIC_ASSERT] = "@static_assert",
     [TOK_SAME_TYPE] = "@same_type",
@@ -333,6 +341,10 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_HAS_CONTRACT] = "@has_contract",
     [TOK_ALL_MEMBERS_HAVE_CONTRACT] = "@all_members_have_contract",
     [TOK_INFERABLE_AS] = "@inferable_as",
+    [TOK_IS_STRUCT] = "@is_struct",
+    [TOK_IS_UNION] = "@is_union",
+    [TOK_IS_VARIANT] = "@is_variant",
+    [TOK_IS_FN_PTR] = "@is_fn_ptr",
     [TOK_ERR] = "@err",
     [TOK_WARN] = "@warn",
     [TOK_NOTE] = "@note",

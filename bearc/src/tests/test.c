@@ -483,7 +483,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b97", 20);
     ASSERT_EQ_ERR("hir/b98", 16);
     ASSERT_EQ_ERR("hir/b99", 13);
-    ASSERT_EQ_ERR("hir/c00", 27);
+    ASSERT_EQ_ERR("hir/c00", 26);
     ASSERT_EQ_ERR("hir/c01", 28);
     ASSERT_EQ_ERR("hir/c02", 61);
     ASSERT_EQ_ERR("hir/c03", 16);
@@ -511,6 +511,9 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c25", 10);
     ASSERT_EQ_ERR("hir/c26", 18);
     ASSERT_EQ_ERR("hir/c27", 13);
+    ASSERT_EQ_ERR("hir/c28", 2);
+    ASSERT_EQ_ERR("hir/c29", 1);
+    ASSERT_EQ_ERR("hir/c30", 5);
 
     return TEST_RESULT;
 }

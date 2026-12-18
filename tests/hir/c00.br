@@ -5,7 +5,7 @@
 fn bad_elem(i32 ... xs) -> i32 => 0; // error: not a tuple type
 fn not_last<T>(T ... xs, i32 y) -> i32 => y; // error: pack must be last
 contract Show {
-    fn show(struct(i32) ... xs); // error: no packs in prototypes
+    fn show(struct(i32) ... xs); // fine, contract packs match expanded params
 }
 fn first_of<T>(i32 a, T ... rest) -> i32 => a;
 fn pair_sum(struct(i32, i32) ... p) -> i32 => p.0 + p.1;

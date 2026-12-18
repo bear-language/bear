@@ -99,8 +99,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "compt generic struct initialization is not yet availible";
     case diag_code::this_feature_is_planned:
         return "this feature is planned";
-    case diag_code::is_not_a_struct:
-        return "is not a struct";
+    case diag_code::not_a_struct:
+        return "not a struct";
     case diag_code::declared_here:
         return "declared here";
     case diag_code::struct_field_not_initialized:
@@ -201,6 +201,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
                "not possible";
     case diag_code::value_is_not_a_pointer:
         return "value is not a pointer";
+    case diag_code::expected_a_fn_ptr_type:
+        return "expected a function pointer type, but got";
     case diag_code::id_does_not_name_a_method_of:
         return "identifer does not name a method of";
     case diag_code::value_is_not_callable:

@@ -27,6 +27,8 @@
     - | Pointer: `mut`? `*` Type
     - | TypeOf: `typeof` Expression 
     - | Decay: `decay` Type
+    - | ParamsTypeOf: `params_type_of` FnPtrType, the parameter types as a tuple; parentheses may be elided
+    - | ReturnTypeOf: `return_type_of` FnPtrType, `void` if none; parentheses may be elided
     - | Anonymous Struct (aka Tuple): `struct` `(` Type(s) `)` 
     - | StructApplyGeneric: `struct_apply_generic` `(` ScopableIdentier `,` Type `)`
 
@@ -71,6 +73,7 @@
         - `@has_contract` `(` Identifier, Identifer `)`
         - `@all_members_have_contract` `(` Identifier, Identifer `)`
         - `@inferable_as` `(` Type, Type `)`
+        - `@is_struct` | `@is_union` | `@is_variant` | `@is_fn_ptr` `(` Type `)`, parentheses may be elided
         - `@err` | `@warn` | `@note` | `@help` `(` Expression \[`,` Expression]? `)`, parentheses may be elided
         - `@members_of` Type
         - `@statics_of` Type 
@@ -92,6 +95,7 @@
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
     - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]?  `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
         - PackParameter: Type `...` Identifier
+            - not allowed in prototypes except a contract's, where Type (a tuple) matches an implementor's expanded params
     - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
         - *StructHasClause*: `has` `(` \[`!`? Contract\] `+`? \[`!`? Contract\](s) `)`

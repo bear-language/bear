@@ -70,6 +70,7 @@ struct DefGenericFunction {
 
 struct DefFunctionPrototype {
     IdSlice<DefId> params;
+    /// a pack param contributes its tuple's members, so this can be longer than `params`
     IdSlice<TypeId> param_types;
     OptId<TypeId> return_type;
     bool takes_self{};

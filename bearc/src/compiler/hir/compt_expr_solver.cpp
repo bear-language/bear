@@ -338,6 +338,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_DEFINED:
     case AST_EXPR_HAS_CONTRACT:
     case AST_EXPR_INFERABLE_AS:
+    case AST_EXPR_TYPE_KIND_QUERY:
     case AST_EXPR_DIAGNOSTIC:
     case AST_EXPR_STRUCT_MEMBER_INIT:
     case AST_EXPR_VARIANT_DECOMP:
@@ -582,6 +583,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     }
     case AST_EXPR_HAS_CONTRACT:
         return guard_type_mismatch(handle_has_contract(fid, scope, expr));
+    case AST_EXPR_TYPE_KIND_QUERY:
+        return guard_type_mismatch(handle_type_kind_query(fid, scope, expr));
     case AST_EXPR_STRUCT_INIT:
         if (into_builtin.has_value()) {
             context.emplace_diagnostic_with_message_value(
@@ -1028,6 +1031,9 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         break;
     case AST_EXPR_HAS_CONTRACT:
         maybe_eid = handle_has_contract(fid, scope, expr);
+        break;
+    case AST_EXPR_TYPE_KIND_QUERY:
+        maybe_eid = handle_type_kind_query(fid, scope, expr);
         break;
     case AST_EXPR_DEFINED:
         maybe_eid = handle_defined(fid, scope, expr);
@@ -1877,6 +1883,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_HAS_CONTRACT:
     case AST_EXPR_INFERABLE_AS:
+    case AST_EXPR_TYPE_KIND_QUERY:
     case AST_EXPR_DIAGNOSTIC:
     case AST_EXPR_STATIC_ASSERT:
     case AST_EXPR_ALIGNOF:
@@ -1972,6 +1979,34 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
 
     return context.emplace_exec(ExecComptConstant{infas_type_bool_val},
                                 Span{context, fid, infas_expr->first, infas_expr->last}, true);
+}
+
+[[nodiscard]] OptId<ExecId> ComptExprSolver::handle_type_kind_query(FileId fid, ScopeId scope,
+                                                                    const ast_expr_t* expr) {
+    assert(expr->type == AST_EXPR_TYPE_KIND_QUERY);
+    const auto maybe_tid = resolve_type(fid, scope, expr->expr.type_kind_query.type);
+    if (maybe_tid.empty()) {
+        return std::nullopt; // poisoned
+    }
+
+    const Type& ty = context.type(maybe_tid.as_id());
+    bool is_kind = false;
+    switch (expr->expr.type_kind_query.kind) {
+    case AST_TYPE_KIND_STRUCT:
+        is_kind = ty.holds<TypeStruct>();
+        break;
+    case AST_TYPE_KIND_UNION:
+        is_kind = ty.holds<TypeUnion>();
+        break;
+    case AST_TYPE_KIND_VARIANT:
+        is_kind = ty.holds<TypeVariant>();
+        break;
+    case AST_TYPE_KIND_FN_PTR:
+        is_kind = ty.holds<TypeFnPtr>();
+        break;
+    }
+
+    return context.emplace_exec(ExecComptConstant{is_kind}, Span{context, fid, expr}, true);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_type_to_str(FileId fid, ScopeId scope,
@@ -2177,12 +2212,12 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
                 auto d1 = context.emplace_diagnostic(
                     lhs_exec.span, diag_code::value_is_of_type, diag_type::note,
                     DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()},
-                    DiagnosticSubCode{.sub_code = diag_code::is_not_a_struct});
+                    DiagnosticSubCode{.sub_code = diag_code::not_a_struct});
                 context.link_diagnostic(d0, d1);
             } else {
                 auto d1 = context.emplace_diagnostic(
                     lhs_exec.span, diag_code::value_not_a_struct, diag_type::note,
-                    DiagnosticSubCode{.sub_code = diag_code::is_not_a_struct});
+                    DiagnosticSubCode{.sub_code = diag_code::not_a_struct});
 
                 context.link_diagnostic(d0, d1);
             }

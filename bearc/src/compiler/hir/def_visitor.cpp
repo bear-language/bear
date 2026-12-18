@@ -530,19 +530,12 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const bool func_is_runtime = !context.def(did).compt;
 
-        auto parent_is_contract = [this](const Def& def) -> bool {
-            if (def.parent.empty()) {
-                return false;
-            }
-            if (context.def(visit_and_resolve_if_needed(def.parent.as_id())).holds<DefContract>()) {
-                return true;
-            }
-            return false;
-        };
-
         const Def& def = context.def(did);
 
-        for (auto didx = params.begin(); didx != params.end(); didx++) {
+        // contract packs match an implementor's expanded params, so store the tuple's members
+        const HirSize self_offset = maybe_self_type.has_value() ? 1 : 0;
+        HirSize param_idx = 0;
+        for (auto didx = params.begin(); didx != params.end(); didx++, param_idx++) {
             Def& param_def = context.def(didx);
             assert(param_def.holds<DefVariable>());
 
@@ -559,7 +552,17 @@ DefId DefVisitor::resolve_def(DefId did) {
             }
             context.promote_mention_state_of(context.def_id(didx), Def::mention_state::used);
             param_def.as<DefVariable>().allow_needless_mut = true;
-            type_vec.push_back(param_def.as<DefVariable>().type_id);
+            const TypeId param_tid = param_def.as<DefVariable>().type_id;
+            const Type& pack_ty = context.type(context.try_decay(param_tid));
+            if (param_idx >= self_offset && fn_decl.params.start[param_idx - self_offset]->pack
+                && pack_ty.holds<TypeStruct>() && pack_ty.as<TypeStruct>().anonymous) {
+                for (const auto member_didx :
+                     context.def(pack_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members) {
+                    type_vec.push_back(context.def(member_didx).as<DefVariable>().type_id);
+                }
+                continue;
+            }
+            type_vec.push_back(param_tid);
         }
 
         auto param_types = context.freeze_id_vec(type_vec);
@@ -1023,6 +1026,11 @@ OptId<DefId> DefVisitor::resolve_param(FileId fid, ScopeId scope, const ast_para
     return resolve_param(tid, name, span);
 }
 
+bool DefVisitor::parent_is_contract(const Def& def) {
+    return def.parent.has_value()
+           && context.def(visit_and_resolve_if_needed(def.parent.as_id())).holds<DefContract>();
+}
+
 OptId<DefId> DefVisitor::resolve_param(TypeId tid, SymbolId name, Span span) {
     return context.register_def(name, span, {},
                                 DefVariable{.type_id = tid, .compt_value = std::nullopt});
@@ -1062,7 +1070,8 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
             const ast_stmt_t* fn_node = context.def_ast_node(func_def);
             const Type& pack_ty = context.type(
                 context.try_decay(context.def(maybe_param.as_id()).as<DefVariable>().type_id));
-            if (fn_node->type != AST_STMT_FN_DECL || context.def(func_def).abi == abi_lang::c) {
+            if ((fn_node->type != AST_STMT_FN_DECL && !parent_is_contract(context.def(func_def)))
+                || context.def(func_def).abi == abi_lang::c) {
                 context.emplace_diagnostic(
                     span, diag_code::pack_params_are_not_allowed_in_prototypes_or_c_functions,
                     diag_type::error);
