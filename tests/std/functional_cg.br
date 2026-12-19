@@ -67,15 +67,13 @@ fn main() -> i32 {
     mut ArrList::*i32 d = ArrList..with(^arr[0], ^arr[1], ^arr[2], ^arr[3]);
     d.push_with(^arr[4], ^arr[5]);
 
-    typeof(d) e = d.map(|i32 x| => 7 * x).collect();
+    mut ArrList::i32 e = d.into_iter().map(|*i32 x| => 7 * x.*).collect();
 
     mut var accum = 0;
 
     for var i in 0...arr.len {
-        accum += e.at(i as u64).*;
+        accum += e.at(i as u64);
     }
-
-    // TODO: broken
 
     return accum;
 }

@@ -120,7 +120,9 @@ struct ArrList<T>
                 self.push(elem);
             }
         } else {
-            var _ = @static_assert(false, "cannot push onto a " + @type_to_str(decay Self)
+            var _ = val;
+            &var _ = &self;
+            var _ = @err("cannot push onto a " + @type_to_str(decay Self)
                                           + " from a value of type " + @type_to_str(decay P));
         }
     }

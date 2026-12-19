@@ -3786,6 +3786,7 @@ OptId<ExecId> RuntimeSolver::handle_arithmetic_logical_or_bool_binary(FileId fid
     }
 
     if (context.exec(lhs.as_id()).compt && context.exec(rhs.as_id()).compt) {
+        lhs = literal_range_start_as_end(context, expr, op, lhs.as_id(), rhs.as_id());
         return ComptExprSolver{def_visitor}.solve_binary_compt_exec(lhs.as_id(), op, rhs.as_id(),
                                                                     Span{context, fid, expr});
     }

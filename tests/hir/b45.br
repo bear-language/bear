@@ -78,6 +78,16 @@ fn iterators(&mut DesIt mit, &DesIt it) {
     }
 }
 
+// a literal start takes its end's type
+fn range_types(usize n) {
+    compt usize N = 4;
+    for var i in 0...n { compt bool _a = @static_assert @same_type(typeof i, usize); }
+    for var i in 0...N { compt bool _a = @static_assert @same_type(typeof i, usize); }
+    for var i in N...=6 { compt bool _a = @static_assert @same_type(typeof i, usize); }
+    for var i in 0...6 { compt bool _a = @static_assert @same_type(typeof i, i32); }
+    for i32 i in 0...N { compt bool _a = @static_assert @same_type(typeof i, i32); }
+}
+
 fn poisoned_member() {
     Holder _ = Holder{};
 }

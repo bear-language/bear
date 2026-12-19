@@ -321,7 +321,8 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_IN_COMPT:
         return context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
     case AST_EXPR_DEBUG:
-        return context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr});
+        return context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()},
+                                          Span{context, fid, expr});
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
@@ -660,7 +661,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
         return guard_type_mismatch(
             context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
     case AST_EXPR_DEBUG:
-        return guard_type_mismatch(context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
+        return guard_type_mismatch(context.emplace_compt_exec(
+            ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -1078,7 +1080,8 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr});
         break;
     case AST_EXPR_DEBUG:
-        maybe_eid = context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr});
+        maybe_eid = context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()},
+                                               Span{context, fid, expr});
         break;
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
@@ -1541,7 +1544,9 @@ void ComptExprSolver::guard_try_converge_types(ExecConst& lhs_val, binary_op op,
     }
 
     return context.emplace_compt_exec(
-        ExecRange{.start = lhs_eid, .end = rhs_eid, .inclusive = op == binary_op::range_inclusive},
+        ExecRange{.start = context.emplace_compt_exec(lhs_val, lhs.span),
+                  .end = context.emplace_compt_exec(rhs_val, rhs.span),
+                  .inclusive = op == binary_op::range_inclusive},
         range_span);
 }
 
@@ -1861,7 +1866,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
         return guard_exec_type(
             context.emplace_compt_exec(ExecComptConstant{true}, Span{context, fid, expr}));
     case AST_EXPR_DEBUG:
-        return guard_exec_type(context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
+        return guard_exec_type(context.emplace_compt_exec(
+            ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -2315,6 +2321,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         if (cooked) {
             return std::nullopt; // already poisoned
         }
+        lhs = literal_range_start_as_end(context, expr, op, lhs.as_id(), rhs.as_id());
         // get res of binary op like +, -, etc.
         return solve_binary_compt_exec(lhs.as_id(), op, rhs.as_id(), Span{context, fid, expr});
     }

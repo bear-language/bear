@@ -85,6 +85,22 @@ try_instance_from_into_type(Context& context, DefId generic_did, OptId<TypeId> m
     return instance_did;
 }
 
+/// the start of a compt range, where an integer literal takes the end's type, as it would if the
+/// end weren't compt
+[[nodiscard]] static inline ExecId literal_range_start_as_end(Context& ctx, const ast_expr_t* expr,
+                                                              binary_op op, ExecId start,
+                                                              ExecId end) {
+    const ast_expr_t* start_expr = expr->expr.binary.lhs;
+    if ((op != binary_op::range_exclusive && op != binary_op::range_inclusive)
+        || start_expr->type != AST_EXPR_LITERAL
+        || start_expr->expr.literal.tkn->type != TOK_UINT_LIT
+        || !ctx.exec(end).holds<ExecConst>()) {
+        return start;
+    }
+    const auto end_tid = ctx.type_for_builtin(ctx.exec(end).as<ExecConst>().type_builtin());
+    return ctx.try_convert_to(start, end_tid).get_or(start);
+}
+
 [[nodiscard]] static inline std::optional<hir::ExecConst>
 solve_expr_literal(Context& ctx, FileId fid, const ast_expr_t* expr) {
     assert(expr->type == AST_EXPR_LITERAL);
