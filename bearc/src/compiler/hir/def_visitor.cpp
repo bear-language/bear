@@ -478,7 +478,10 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         // its own checks come first, since if one fails then the rest would only cascade
         const auto static_defs = context.static_defs_for(did);
-        if (any_member_check_fails(static_defs)) {
+        context.set_resol_state_of(did, Def::resol_state::resolved); // they can use `Self`
+        const bool check_failed = any_member_check_fails(static_defs);
+        context.set_resol_state_of(did, Def::resol_state::in_progress);
+        if (check_failed) {
             context.mark_member_check_failed(did);
             break;
         }

@@ -14,10 +14,12 @@ import "std/type.br";
 mod std;
 
 /// lazily calls `f` on each item of `iter`
-struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
+struct Map<I, F> has Iterator<ReturnTy> {
+    // falls back so that `_CALL_CHECK` can report it
+    deftype ReturnTy = return_type_of(typeof(F..invoke if compt @defined(F..invoke) else no_invoke));
 
-    deftype ReturnTy = return_type_of(typeof F..invoke);
-
+    hid compt var _CALL_CHECK = @err(!@defined(F..invoke),
+                       "`F` must be a `Callable`, but got: `" + @type_to_str(decay F) + "`");
     hid compt var _ITER_CHECK = @err(!@defined(I..Held),
                        "`I` must be an `Iterator`, but got: `" + @type_to_str(decay I) + "`");
     hid compt var _HELD_CHECK = @err(!takes_held::<I, F>(),
@@ -35,6 +37,8 @@ struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
         None => None,
     }
 }
+
+hid fn no_invoke() -> i32 => 0
 
 /// whether `F` takes just what `I` holds, where a `&mut` may be taken as a `&`
 hid fn takes_held::<I, F>() -> bool =>
