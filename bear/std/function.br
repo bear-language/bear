@@ -80,6 +80,3 @@ variant ErasedRef<A, R> {
 }
 
 } // mod internal
-
-deftype _ = Fn<struct(), void>; // TODO: remove
-deftype _0 = FnRef<struct(), void>; // TODO: remove
