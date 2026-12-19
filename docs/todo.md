@@ -10,6 +10,8 @@
 
 - [ ] `@todo` has the same behavior as panic w/ different messages
 
+- [ ] tests: add std tests to fuzz, fix test-perf `no usable hir samples`
+
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
 
