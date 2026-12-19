@@ -8,7 +8,9 @@
 
 - [ ] `@todo` has the same behavior as panic w/ different messages
 
-- [ ] tests: add std tests to fuzz, fix test-perf `no usable hir samples`
+- [ ] tests: 
+    - [ ] add std tests to fuzz, probably also cg tests 
+    - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
 - [ ] add `[val; N]` syntax for initializing arrays
 
