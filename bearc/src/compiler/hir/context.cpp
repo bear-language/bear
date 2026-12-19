@@ -1012,14 +1012,22 @@ mod std {
 use default_destruct;
 use struct_default;
 use Default;
+// what a struct gets when `{}` is legal for it
+hid struct ImplicitDefault { compt var default = std..struct_default::Self; }
 }
-
-contract Copy {
-    mt copy() -> Self;
-}
-mod std {
-use Copy;
-}
+contract Default for u8 { fn default() -> Self => 0 }
+contract Default for i8 { fn default() -> Self => 0 }
+contract Default for u16 { fn default() -> Self => 0 }
+contract Default for i16 { fn default() -> Self => 0 }
+contract Default for u32 { fn default() -> Self => 0 }
+contract Default for i32 { fn default() -> Self => 0 }
+contract Default for u64 { fn default() -> Self => 0 }
+contract Default for i64 { fn default() -> Self => 0 }
+contract Default for f32 { fn default() -> Self => 0.0 }
+contract Default for f64 { fn default() -> Self => 0.0 }
+contract Default for char { fn default() -> Self => '\0' }
+contract Default for bool { fn default() -> Self => false }
+contract Default for str { fn default() -> Self => "" }
 
 contract From<T> {
     fn from(T val) -> Self;
@@ -1034,9 +1042,11 @@ contract Destruct {
 fn drop<T>(T t) { 
     var _ = t; 
 }
+contract Copy requires !@has_contract(Self, Destruct);
 mod std {
 use Destruct;
 use drop;
+use Copy;
 }
 
 deftype usize = u64;
@@ -1104,6 +1114,12 @@ contract Callable<A, R> {
 mod std {
 use Callable;
 }
+contract Plus {
+    mt plus(&Self other) -> Self;
+}
+mod std {
+    use Plus;
+}
         )";
     file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);
 
@@ -1115,6 +1131,27 @@ use Callable;
             FileAstVisitor{*this, id}.register_top_level_declarations();
         }
     }
+    implicit_default = look_up_scoped_variable_bypassing_visibility(
+        root_scope(),
+        freeze_id_vec(llvm::SmallVector<SymbolId, 3>{
+            symbol_id<"std">(), symbol_id<"ImplicitDefault">(), symbol_id<"default">()}));
+}
+
+void Context::register_implicit_default(DefId struct_did, ScopeId scope) {
+    const SymbolId name = symbol_id<"default">();
+    if (implicit_default.empty() || look_up_local_variable(scope, name).has_value()) {
+        return;
+    }
+    const DefId did
+        = register_top_level_def(name, true, true, true, false, def(implicit_default.as_id()).span,
+                                 def_ast_node(implicit_default.as_id()), struct_did);
+    promote_mention_state_of(did, Def::mention_state::used);
+    insert_variable(scope, name, did);
+}
+
+bool Context::is_implicit_default(DefId did) const {
+    return implicit_default.has_value()
+           && def_ast_node(did) == def_ast_node(implicit_default.as_id());
 }
 
 FileId Context::file(std::filesystem::path& path, bool no_warn) {
@@ -4329,30 +4366,11 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
     const auto maybe_fn_did = look_up_variable(scope, symbol_id<"default">());
 
     if (maybe_fn_did.empty()) {
-        // `{}`, when every member has an initializer
-        const DefId struct_did = named_struct ? type(tid).as<TypeStruct>().def_id : DefId{};
-        if (const auto maybe_struct
-            = named_struct ? def(struct_did).try_as<DefStruct>() : std::nullopt) {
-            const IdSlice<DefId> members = maybe_struct->ordered_members;
-            llvm::SmallVector<ExecId> member_inits{};
-            for (const auto didx : members) {
-                const auto maybe_var = def(didx).try_as<DefVariable>();
-                if (!maybe_var || maybe_var->compt_value.empty()) {
-                    break;
-                }
-                member_inits.push_back(maybe_var->compt_value.as_id());
-            }
-            if (member_inits.size() == members.len()) {
-                return emplace_exec(ExecStructInit{.member_inits = freeze_id_vec(member_inits),
-                                                   .struct_def_id = struct_did},
-                                    span, true);
-            }
-        }
         report_problem();
         return {};
     }
 
-    const auto fn_did = def_visitor.visit_and_resolve_if_needed(maybe_fn_did.as_id());
+    const auto fn_did = try_func_did(def_visitor.visit_and_resolve_if_needed(maybe_fn_did.as_id()));
 
     if (!def(fn_did).holds<DefFunction>()) {
         return {};
@@ -4935,8 +4953,10 @@ Context::try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId s
     return deduction_steps.emplace_and_get_id(step);
 }
 
-[[nodiscard]] OptId<GenericArgIdSliceId>
-Context::try_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did) {
+[[nodiscard]] OptId<GenericArgIdSliceId> Context::try_contract_gen_args(DefVisitor& def_visitor,
+                                                                        TypeId tid,
+                                                                        DefId generic_contract_did,
+                                                                        bool any) {
     (void)resolve_pending_impls_of(def_visitor, generic_contract_did);
     const TypeId canon_tid = try_decay(tid);
     const auto maybe_nominal_did = try_nominal_def_for_type(canon_tid);
@@ -4956,7 +4976,7 @@ Context::try_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generi
             return unique;
         });
     }
-    if (!unique) {
+    if (!unique && !any) {
         return {};
     }
     return found.has_value()
@@ -5606,11 +5626,9 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
     }
 
     DiagLinker dl{*this};
-    bool bad_kind = false;
-    auto validate_arg
-        = [this, &dl, &def_visitor, &bad_kind](GenericArgId aid, GenericParamId pid) -> bool {
+    auto validate_arg = [this, &dl, &def_visitor](GenericArgId aid, GenericParamId pid) -> bool {
         Ovld vs{
-            [this, pid, &dl, &def_visitor, &bad_kind](TypeId tid) -> bool {
+            [this, pid, &dl, &def_visitor](TypeId tid) -> bool {
                 GenericParam param = gen_param(pid);
                 if (param.holds<GenericParamVariable>()) {
                     dl.link(emplace_diagnostic(
@@ -5622,7 +5640,6 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                     dl.link(emplace_diagnostic_with_message_value(
                         param.span, diag_code::declared_here, diag_type::note,
                         DiagnosticSymbolBeforeMessage{.sid = param.name}));
-                    bad_kind = true;
                     return false;
                 }
                 if (param.holds<GenericParamType>()) {
@@ -5638,7 +5655,9 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                                     .tid = tid,
                                     .sid = def(contract_did).name,
                                     .maybe_gen_args
-                                    = def(contract_did).as<DefContract>().maybe_generic_args}));
+                                    = def(contract_did).holds<DefContract>()
+                                          ? def(contract_did).as<DefContract>().maybe_generic_args
+                                          : OptId<GenericArgIdSliceId>{}}));
                             cooked = true;
                         }
                     }
@@ -5658,7 +5677,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                 }
                 return false; // fallback (unreachable)
             },
-            [this, pid, &dl, &bad_kind](ExecId eid) -> bool {
+            [this, pid, &dl](ExecId eid) -> bool {
                 GenericParam param = gen_param(pid);
                 if (param.holds<GenericParamVariable>()) {
                     OptId<TypeId> maybe_tid = infer_type_from_exec(eid);
@@ -5672,7 +5691,6 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                         dl.link(emplace_diagnostic_with_message_value(
                             param.span, diag_code::declared_here, diag_type::note,
                             DiagnosticSymbolBeforeMessage{.sid = param.name}));
-                        bad_kind = true;
                         return false;
                     }
                     if (!type_inferable_as(maybe_tid.as_id(), expected_tid)
@@ -5686,7 +5704,6 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                             param.span, diag_code::declared_here, diag_type::note,
                             DiagnosticSymbolBeforeMessage{.sid = param.name}));
 
-                        bad_kind = true;
                         return false;
                     }
                     return true;
@@ -5699,7 +5716,6 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                         param.span, diag_code::declared_here, diag_type::note,
                         DiagnosticSymbolBeforeMessage{.sid = param.name}));
 
-                    bad_kind = true;
                     return false;
                 }
                 return false; // fallback (unreachable)
@@ -5716,7 +5732,7 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
             def(did).span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = def(did).name}));
     }
-    return !bad_kind;
+    return !cooked;
 }
 
 [[nodiscard]] OptId<DefId> Context::try_instantiate_def_on_scoped_lookup_if_needed(

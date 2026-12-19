@@ -25,6 +25,12 @@ struct Checked has Iterator<i32> {
 fn held<I>(I _i) -> Opt<I..Held> => None
 fn returned<F>(F _f) -> Opt<F..ReturnType> => None
 
+// bare, so any instance will do
+fn call<F has(Callable)>(mut F f) -> F..ReturnType => f(1)
+struct Implied { i32 n; mt invoke(i32 a) -> i32 => a + self.n }
+contract Tag<T> { mt tag() -> i32; }
+struct Both has Tag<i32> + Tag<u8> { i32 n; mt tag() -> i32 => self.n }
+
 struct Outer { i32 n; mt next() -> i32 => self.n.next() } // error, `n` isn't an `Outer`
 fn read(&M m) -> i32 => m.n
 fn wide(i64 x) -> i64 => x
@@ -50,5 +56,10 @@ fn main() -> i32 {
     i64 _12 = 5.wide();
     var _13 = x.read(); // error, not an `M`
     var _14 = x.wide(); // error, `i32` to `i64`, same as `wide(x)`
+
+    i32 _16 = call(|i32 y| => y) + call(Implied{.n = 1});
+    compt bool _17 = @static_assert(@has_contract(Once<u8>, Iterator) && @has_contract(Both, Tag)
+                                    && !@has_contract(Not, Callable));
+    var _18 = call(x); // error, not a `Callable`, shouldn't cascade
     return conv(x);
 }

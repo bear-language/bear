@@ -2598,8 +2598,12 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
             return {}; // poisoned
         }
         sid_slice = context.symbol_slice(has_ctr.contract->expr.generic_id.slice);
+        const HirSize prior_diag_cnt = context.diagnostic_count();
         maybe_did = context.look_up_scoped_type_generic(
             def_visitor, scope, sid_slice, contract_id_span, maybe_generic_args.as_id());
+        if (maybe_did.empty() && context.diagnostic_count() != prior_diag_cnt) {
+            return {}; // found, but bad args
+        }
     }
 
     if (maybe_did.empty()) {
@@ -2621,7 +2625,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         }
         did = maybe_inst->as_id();
     }
-    if (!context.def(did).holds<DefContract>()) {
+    if (!context.def(did).holds_any_of<DefContract, DefGenericContract>()) {
         context.report_invalid_contract(did, sid_slice, contract_id_span);
         return {};
     }

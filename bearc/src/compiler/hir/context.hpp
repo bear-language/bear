@@ -941,6 +941,9 @@ class Context {
     [[nodiscard]] OptId<DefId> try_nominal_def_for_type(TypeId tid) const;
     /// the resolved intrinsic `Destruct` contract
     [[nodiscard]] OptId<DefId> destruct_contract_did();
+    /// gives a struct a `default` (resolved once it's used) unless it has its own
+    void register_implicit_default(DefId struct_did, ScopeId scope);
+    [[nodiscard]] bool is_implicit_default(DefId did) const;
 
     [[nodiscard]] OptId<DefId> try_def_for_exec(ExecId eid) const;
 
@@ -1097,9 +1100,11 @@ class Context {
                                    const ast_type_t* return_type = nullptr);
 
     /// generic args of the one instance of `generic_contract_did` that `tid` has, else ones its
-    /// methods imply and that it then satisfies
-    [[nodiscard]] OptId<GenericArgIdSliceId>
-    try_contract_gen_args(DefVisitor& def_visitor, TypeId tid, DefId generic_contract_did);
+    /// methods imply and that it then satisfies; `any` takes one of them when there's several
+    [[nodiscard]] OptId<GenericArgIdSliceId> try_contract_gen_args(DefVisitor& def_visitor,
+                                                                   TypeId tid,
+                                                                   DefId generic_contract_did,
+                                                                   bool any = false);
 
     [[nodiscard]] bool param_binds_generic(DefId func_did, SymbolId param_name);
     [[nodiscard]] std::optional<HirSize> pack_param_index(DefId func_did);
@@ -1327,6 +1332,7 @@ class Context {
     BackedInlineIdSet<DefId> poisoned_aggregates;
     BackedInlineIdSet<DefId> failed_member_checks;
     bool resolving_contract_impls = false;
+    OptId<DefId> implicit_default{};
     [[nodiscard]] bool struct_has_registered_contract(DefId struct_did, DefId contract_did);
     [[nodiscard]] bool type_has_registered_contract(TypeId tid, DefId contract_did);
     /// resolves the pending impls that could give a type `contract_did`, returns if any were

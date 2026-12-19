@@ -117,7 +117,7 @@ void DefVisitor::resolve_top_level_definitions() {
     }
     auto last_top_level = context.end_def_id();
     for (auto d = context.begin_def_id(); d != last_top_level; d++) {
-        if (!context.parent_failed_member_check(d)) {
+        if (!context.parent_failed_member_check(d) && !context.is_implicit_default(d)) {
             visit_as_independent(d);
         }
     }
@@ -1555,14 +1555,19 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
 }
 
 bool DefVisitor::type_has_or_gains_contract(TypeId tid, DefId contract_did, bool diag) {
+    if (context.def(contract_did).holds<DefGenericContract>()) { // bare, so any instance will do
+        return context.try_contract_gen_args(*this, tid, contract_did, true).has_value();
+    }
     if (context.type_has_contract(*this, tid, contract_did)) {
         return true;
     }
     const TypeId self_tid = context.with_mut(context.try_decay(tid), false);
-    // `Destruct` changes semantics, so it's never gained implicitly
-    if (contract_did == context.destruct_contract_did()
-        || TypeTransformer<TypeContainsVar>{context}(self_tid)) {
+    if (TypeTransformer<TypeContainsVar>{context}(self_tid)) {
         return false;
+    }
+    // only had thru what it holds, since having the method alone isn't enough
+    if (contract_did == context.destruct_contract_did()) {
+        return !context.type_is_copyable(self_tid);
     }
     const auto maybe_nominal_did = context.try_nominal_def_for_type(self_tid);
     if (maybe_nominal_did.has_value()) {
@@ -1803,8 +1808,12 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
             if (maybe_generic_args.empty()) {
                 return {};
             }
+            const HirSize prior_diag_cnt = context.diagnostic_count();
             maybe_did = context.look_up_scoped_type_generic(*this, scope, sid_slice, span,
                                                             maybe_generic_args.as_id());
+            if (maybe_did.empty() && context.diagnostic_count() != prior_diag_cnt) {
+                return {}; // found, but bad args
+            }
         }
         if (maybe_did.empty()) {
             const Span id_span{context, fid,
@@ -1822,7 +1831,8 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
             }
             maybe_did = maybe_inst.value();
         }
-        if (!context.def(visit_and_resolve_if_needed(maybe_did.as_id())).holds<DefContract>()) {
+        if (!context.def(visit_and_resolve_if_needed(maybe_did.as_id()))
+                 .holds_any_of<DefContract, DefGenericContract>()) {
             context.report_invalid_contract(maybe_did.as_id(), sid_slice, span);
             return {};
         }
@@ -1883,8 +1893,12 @@ static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* co
             return {};
         }
         sid_slice = context.symbol_slice(contract->expr.generic_id.slice);
+        const HirSize prior_diag_cnt = context.diagnostic_count();
         maybe_contract_did = context.look_up_scoped_type_generic(*this, scope, sid_slice, ctr_span,
                                                                  maybe_gen_args.as_id());
+        if (maybe_contract_did.empty() && context.diagnostic_count() != prior_diag_cnt) {
+            return {}; // found, but bad args
+        }
     }
     if (maybe_contract_did.empty()) {
         dlinker.link(context.report_use_of_undeclared(scope, scope_kind::type, sid_slice, ctr_span,
@@ -2027,7 +2041,8 @@ void DefVisitor::resolve_contract_impl(DefId did, const ast_stmt_contract_impl_t
     for (const auto didx : context.static_defs_for(did)) {
         const DefId fn_did = context.def_id(didx);
         const SymbolId fn_name = context.def(fn_did).name;
-        if (const auto maybe_prev = context.scope(method_scope).already_defines_variable(fn_name)) {
+        if (const auto maybe_prev = context.scope(method_scope).already_defines_variable(fn_name);
+            maybe_prev && !context.is_implicit_default(maybe_prev.as_id())) {
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 context.name_span_for_def(fn_did), diag_code::redefined_symbol_colon,
                 diag_type::error, DiagnosticSymbolAfterMessage{.sid = fn_name}));

@@ -268,9 +268,9 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/a10", 8);
     ASSERT_EQ_ERR("hir/a11", 21);
     ASSERT_EQ_ERR("hir/a12", 10);
-    ASSERT_EQ_ERR("hir/a13", 16);
-    ASSERT_EQ_ERR("hir/a14", 16);
-    ASSERT_EQ_ERR("hir/a15", 25);
+    ASSERT_EQ_ERR("hir/a13", 14);
+    ASSERT_EQ_ERR("hir/a14", 14);
+    ASSERT_EQ_ERR("hir/a15", 26);
     char* args_a16[] = {"bearc", "tests/hir/a16.br", "-s", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args_a16, 1);
     char* args_a17[] = {"bearc", "tests/hir/a17.br", "-s", "--check", "--lib"};
@@ -288,7 +288,7 @@ br_test_result_t test_hir(void) {
     char* args_a23[] = {"bearc", "tests/hir/a23.br", "-s", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args_a23, 4);
     char* args_a24[] = {"bearc", "tests/hir/a24.br", "-s", "--check", "--lib"};
-    ASSERT_EQ_ERR_FROM_ARGS(args_a24, 24);
+    ASSERT_EQ_ERR_FROM_ARGS(args_a24, 21);
     char* args_a25[] = {"bearc", "tests/hir/a25.br", "-s", "--check", "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args_a25, 3);
     char* args_a26[] = {"bearc", "tests/hir/a26.br", "-s", "--check", "--lib"};
@@ -510,7 +510,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c24", 13);
     ASSERT_EQ_ERR("hir/c25", 10);
     ASSERT_EQ_ERR("hir/c26", 18);
-    ASSERT_EQ_ERR("hir/c27", 13);
+    ASSERT_EQ_ERR("hir/c27", 10);
     ASSERT_EQ_ERR("hir/c28", 2);
     ASSERT_EQ_ERR("hir/c29", 1);
     ASSERT_EQ_ERR("hir/c30", 5);
@@ -518,7 +518,8 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c32", 2);
     ASSERT_EQ_ERR("hir/c33", 13);
     ASSERT_EQ_ERR("hir/c34", 0);
-    ASSERT_EQ_ERR("hir/c35", 11);
+    ASSERT_EQ_ERR("hir/c35", 14);
+    ASSERT_EQ_ERR("hir/c36", 4);
 
     return TEST_RESULT;
 }

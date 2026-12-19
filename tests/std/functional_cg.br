@@ -16,7 +16,7 @@ struct Ticket has Destruct {
 // only implies `Callable`
 struct AddN { i32 n; mt invoke(i32 x) -> i32 => x + self.n }
 
-fn sum<I has(Iterator<i32>)>(mut I iter) -> i32 {
+fn my_sum<I has(Iterator<i32>)>(mut I iter) -> i32 {
     mut i32 total = 0;
     for var x in iter { total += x; }
     return total;
@@ -26,26 +26,27 @@ fn main() -> i32 {
     use std..ArrList;
     use std..map;
     use std..collect;
+    use std..sum;
 
     ArrList<i32> nums = ArrList..from::<i32>([1, 2, 3]);
 
     // each kind of item: refs, then values
-    if sum(nums.iter().map(|&i32 x| => x * 2).map(|i32 x| => x + 1)) != 15 { return 1; }
-    if sum(nums.into_iter().map(|i32 x| => x * 3)) != 18 { return 2; }
+    if my_sum(nums.iter().map(|&i32 x| => x * 2).map(|i32 x| => x + 1)) != 15 { return 1; }
+    if my_sum(nums.into_iter().map(|i32 x| => x * 3)) != 18 { return 2; }
 
     mut ArrList<i32> bumped = ArrList..from::<i32>([1, 2, 3]);
-    if sum(bumped.iter_mut().map(|&mut i32 x| { x += 1; return x; })) != 9 { return 3; }
-    if sum(bumped.iter_mut().map(|&i32 x| => x)) != 9 { return 8; } // `&mut` taken as `&`
-    if sum(bumped.into_iter().map((AddN{.n = 1}))) != 12 { return 9; }
+    if my_sum(bumped.iter_mut().map(|&mut i32 x| { x += 1; return x; })) != 9 { return 3; }
+    if my_sum(bumped.iter_mut().map(|&i32 x| => x)) != 9 { return 8; } // `&mut` taken as `&`
+    if my_sum(bumped.into_iter().map((AddN{.n = 1}))) != 12 { return 9; }
     bumped = ArrList..from::<i32>([2, 3, 4]);
     mut var times_ten = std..Fn..new(|&i32 x| => x * 10);
-    if sum(bumped.iter().map(std..FnRef..new(&mut times_ten))) != 90 { return 4; }
+    if my_sum(bumped.iter().map(std..FnRef..new(&mut times_ten))) != 90 { return 4; }
 
     // the container comes from the expected type, explicitly, or from `from_iter`
     ArrList<i32> a = bumped.iter().map(|&i32 x| => x).collect();
     var b = bumped.iter().map(|&i32 x| => x).collect::<ArrList<i32>>();
     var c = ArrList..from_iter(bumped.iter().map(|&i32 x| => x));
-    if a.size() != 3 || sum(a.into_iter()) + sum(b.into_iter()) + sum(c.into_iter()) != 27 {
+    if a.size() != 3 || my_sum(a.into_iter()) + my_sum(b.into_iter()) + my_sum(c.into_iter()) != 27 {
         return 5;
     }
 
@@ -74,6 +75,8 @@ fn main() -> i32 {
     for var i in 0...arr.len {
         accum += e.at(i);
     }
+
+    var x = e.iter().sum();
 
     return accum;
 }

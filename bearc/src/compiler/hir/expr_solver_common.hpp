@@ -2483,6 +2483,9 @@ template <IsExprSolver Solver>
                 && check_too_many_args(
                     exprs.len, gen_fn_def.as<DefGenericFunction>().param_cnt + implicit_self_offset,
                     maybe_self_val, fid, expr, exprs)) {
+                context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
+                    context.name_span_for_def(func_did), diag_code::declared_here, diag_type::note,
+                    DiagnosticSymbolBeforeMessage{.sid = fn_sid}));
                 return {};
             }
 

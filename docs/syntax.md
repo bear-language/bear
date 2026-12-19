@@ -103,7 +103,7 @@
     - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` `;` | `{` BodyStatement(s) `}`
     - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: `implicit`? Identifier \[`(` \[Type Identifier?\](s) `)`\]?, `implicit` requires exactly one member; unnamed members are named by their index
-    - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `{` \[MethodPrototype | AssociatedType\](s) `}`
+    - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `;` | `{` \[MethodPrototype | AssociatedType\](s) `}`
         - *AssociatedType*: `deftype` Identifier `;`
     - | *ContractImplementation*: `contract` `!`? \[ScopableIdentier | Generic\] `for` Type `;` | `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`
     - | *UnionDeclaration*: Visibility `union` Identifier `{` MemberVariableDeclaration(s) `}`

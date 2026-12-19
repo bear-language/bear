@@ -1267,9 +1267,14 @@ ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
         stmt->stmt.contract_decl.requires_expr = parse_expr_before_opening_brace(p);
     }
 
-    parser_expect_token(p, TOK_LBRACE);
-    stmt->stmt.contract_decl.fields = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_contract_item);
-    parser_expect_token(p, TOK_RBRACE);
+    if (parser_match_token(p, TOK_SEMICOLON)) {
+        stmt->stmt.contract_decl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
+    } else {
+        parser_expect_token(p, TOK_LBRACE);
+        stmt->stmt.contract_decl.fields
+            = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_contract_item);
+        parser_expect_token(p, TOK_RBRACE);
+    }
     stmt->first = contract_tkn;
     stmt->last = parser_prev(p);
     return stmt;

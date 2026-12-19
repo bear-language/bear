@@ -27,6 +27,7 @@ struct Bar has ToOpt<Bar> + Default {
 }
 
 struct Foo has ToOpt<Foo> {
+    i32 val;
     compt var to_opt = to_opt_impl::Bar; // oops (should've put Foo)
 }
 

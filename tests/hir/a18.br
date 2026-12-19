@@ -1,5 +1,7 @@
 // tests/hir/a18.br
 
+mod test {
+
 contract Ctr<T has Other> {}
 
 contract Other {}
@@ -132,3 +134,5 @@ var _14 = @static_assert I..equal(ij, I..new(20));
 compt var k = I..plus(I..new(i.val + 20), j);
 
 var _15 = @static_assert I..equal(ij, k); // oops
+
+} // mod test;

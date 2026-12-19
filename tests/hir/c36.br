@@ -1,0 +1,37 @@
+// tests/hir/c36.br
+
+// `Default`, `Destruct`, and `Copy` are had by whatever acts like it
+
+struct Plain { i32 x; }
+struct Inits { i32 x = 4; } // `{}` is legal, so `default` is implied
+struct Says has Default { i32 x = 5; }
+struct Gen<T> { i32 x = 6; T t = T..default(); }
+
+// its own replaces the implied one, wherever it's written
+struct Own { i32 x = 0; fn default() -> Self => {.x = 9} }
+struct Out { i32 x = 0; }
+fn Out..default() -> Out => {.x = 11}
+struct Impl { i32 x = 0; }
+contract Default for Impl { fn default() -> Self => {.x = 13} }
+
+struct Handle has Destruct { i32 x; mt mut destruct() { self.x = 0; } }
+struct Holds { Handle r; }
+variant MayHold { Nothing, Held(Holds h) }
+struct OnlyMethod { i32 x; mt mut destruct() { self.x = 0; } }
+struct Bad has Copy { Handle r; } // error, holds a `Destruct`
+
+compt fn has_default<T>() -> bool => @has_contract(T, Default) && !@has_contract(T, Destruct)
+compt fn moves<T>() -> bool => @has_contract(T, Destruct) && !@has_contract(T, Copy)
+compt fn copies<T>() -> bool => @has_contract(T, Copy) && !@has_contract(T, Destruct)
+
+var _0 = @static_assert(has_default::<i32>() && has_default::<f64>() && has_default::<str>());
+var _1 = @static_assert(has_default::<Inits>() && has_default::<Says>() && has_default::<Gen<u8>>());
+var _2 = @static_assert(!@has_contract(Plain, Default));
+var _3 = @static_assert(i32..default() == 0 && Inits..default().x == 4 && Gen..default::<u8>().x == 6);
+var _4 = @static_assert(Own..default().x + Out..default().x + Impl..default().x == 33);
+var _5 = @static_assert(moves::<Handle>() && moves::<Holds>() && moves::<MayHold>() && moves::<struct(i32, Handle)>());
+var _6 = @static_assert(copies::<Plain>() && copies::<i32>() && copies::<*Handle>() && copies::<OnlyMethod>());
+
+fn main() {
+    Plain _p; // error, not `Default`
+}

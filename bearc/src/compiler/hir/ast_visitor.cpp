@@ -334,7 +334,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
 
     // redefintion guard, only care if it's not for the same stmt (basically meaning this is a
     // generic instatiation)
-    if (already_defined.has_value()) {
+    if (already_defined.has_value() && !context.is_implicit_default(already_defined.as_id())) {
         currently_instatiating_a_specialized_generic
             = gen_state.inst_state == gen_instatiation_state::instantiating;
         if (context.def_ast_node(already_defined.as_id()) != stmt) {
@@ -508,6 +508,14 @@ void FileAstVisitor::register_top_level_stmts_registering_ordered_members(
     // try register static defs
     if (!static_def_vec.empty()) {
         context.register_static_defs(parent_def, static_def_vec);
+    }
+    // `{}` is legal when every member has an initializer
+    if (context.def_ast_node(parent_def)->type == AST_STMT_STRUCT_DEF
+        && !gen_state.not_instantiating_but_in_generic()
+        && std::ranges::all_of(ordered_def_vec, [this](DefId did) {
+               return context.def_ast_node(did)->type == AST_STMT_VAR_INIT_DECL;
+           })) {
+        context.register_implicit_default(parent_def, scope);
     }
 }
 TopLevelInfo FileAstVisitor::top_level_info_for(const ast_stmt_t* stmt) {
