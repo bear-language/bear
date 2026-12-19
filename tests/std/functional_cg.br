@@ -78,5 +78,9 @@ fn main() -> i32 {
 
     var x = e.iter().sum();
 
+    if (x != 42) {
+        @panic("shucks alive!");
+    }
+
     return accum;
 }

@@ -573,7 +573,7 @@ OptId<ExecId> compt_value_of(CodeGen& cg, const ExecVariable& var) {
     if (!def.compt || !def.holds<DefVariable>()) {
         return {};
     }
-    return def.as<DefVariable>().compt_value;
+    return def.as<DefVariable>().compt_value.as_opt();
 }
 
 std::optional<Place> lower_deref_place(CodeGen& cg, ExecId eid, const ExecDeref& deref) {
@@ -1239,7 +1239,8 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
             end = offset + dl.getTypeAllocSize(c->getType());
         };
         for (HirSize i = 0; i < field_init.member_inits.len(); ++i) {
-            llvm::Constant* member = lower_constant(cg, ctx.exec_id(field_init.member_inits.get(i)));
+            llvm::Constant* member
+                = lower_constant(cg, ctx.exec_id(field_init.member_inits.get(i)));
             if (!member) {
                 return nullptr;
             }
@@ -1342,7 +1343,7 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         globals[did.raw()] = global;
         return global;
     }
-    if (var.compt_value.empty()) {
+    if (!var.compt_value.has_value()) {
         cg.report_unsupported_def(did, "statics without a constant initializer");
         return nullptr;
     }
@@ -1574,7 +1575,8 @@ llvm::Value* lower_variant_init(CodeGen& cg, ExecId eid, const ExecVariantInit& 
         if (!member) {
             return nullptr;
         }
-        store_value(cg, member, Place{.addr = byte_offset(cg, slot, offsets[i]), .type = member_ty});
+        store_value(cg, member,
+                    Place{.addr = byte_offset(cg, slot, offsets[i]), .type = member_ty});
     }
     cg.get_builder().CreateStore(
         llvm::ConstantInt::get(variant->discrim_ty, init.active_member_idx),
@@ -1596,10 +1598,11 @@ llvm::Value* lower_pattern_test(CodeGen& cg, llvm::Value* subject, std::optional
         if (!end) {
             return nullptr;
         }
-        const auto above_start = cmp_predicate(binary_op::greater_than_or_equal, is_float, is_signed);
-        const auto below_end = cmp_predicate(range.inclusive ? binary_op::less_than_or_equal
-                                                             : binary_op::less_than,
-                                             is_float, is_signed);
+        const auto above_start
+            = cmp_predicate(binary_op::greater_than_or_equal, is_float, is_signed);
+        const auto below_end
+            = cmp_predicate(range.inclusive ? binary_op::less_than_or_equal : binary_op::less_than,
+                            is_float, is_signed);
         return b.CreateAnd(b.CreateCmp(above_start, subject, start),
                            b.CreateCmp(below_end, subject, end));
     }
@@ -1700,10 +1703,10 @@ llvm::Value* lower_match(CodeGen& cg, ExecId eid, const ExecMatch& match) {
                 = ctx.exec(ctx.exec_id(match.branches.get(i))).as<ExecMatchBranch>();
             for (const auto pidx : branch.patterns) {
                 const ExecId pattern = ctx.exec_id(pidx);
-                auto* value = ctx.exec(pattern).holds<ExecRange>()
-                                  ? nullptr
-                                  : llvm::dyn_cast_or_null<llvm::ConstantInt>(
-                                        lower_value(cg, pattern));
+                auto* value
+                    = ctx.exec(pattern).holds<ExecRange>()
+                          ? nullptr
+                          : llvm::dyn_cast_or_null<llvm::ConstantInt>(lower_value(cg, pattern));
                 if (!value) {
                     return false;
                 }
@@ -1728,7 +1731,6 @@ llvm::Value* lower_match(CodeGen& cg, ExecId eid, const ExecMatch& match) {
     } else if (!lower_match_tests(cg, match, subject, subject_bt, arm_bbs, else_bb)) {
         return nullptr;
     }
-
 
     // arms: every arm ends by yielding to `end_bb` or by leaving the match some other way
     cg.get_fn_state().matches.push_back(&targets);

@@ -6,6 +6,7 @@ struct Inits { i32 x = 4; i32 y = 1; }
 struct Gen<T> { i32 x = 6; T t = T..default(); }
 struct Own { i32 x = 0; fn default() -> Self => {.x = 9} }
 struct Impl { i32 x = 0; }
+variant Vari { A, B(i32 x), fn default() -> Self => Vari..B(7) }
 contract Default for Impl { fn default() -> Self => {.x = 13} }
 
 fn make<T has(Default)>() -> T => T..default()
@@ -19,5 +20,7 @@ fn main() -> i32 {
     if a.x + a.y + b.x + b.t as i32 + c.x + d.x != 33 { return 1; }
     if make::<Inits>().x + make::<Own>().x + make::<Impl>().x + make::<i32>() != 26 { return 2; }
     if declare::<Inits>().x + declare::<Own>().x + declare::<Impl>().x + declare::<i32>() != 26 { return 3; }
+    Vari e;
+    if match (e) { A => 0, B(i32 x) => x } != 7 { return 4; }
     return 0;
 }

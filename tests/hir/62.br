@@ -16,7 +16,7 @@ var _1 = @static_assert transform("foo", double_with_space) == "foo foo";
 
 var _2 = @static_assert transform(@type_to_str(typeof a), double_with_space) == "i32 i32";
 
-[1024][12]mut [&]i32 b; 
+[1024][12]mut [&]i32 b; // oops, garbage slices
 
 var _3 = @static_assert transform(@type_to_str(typeof a), double_with_space) == "i32 i32";
 

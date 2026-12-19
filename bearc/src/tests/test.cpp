@@ -48,7 +48,7 @@ br_test_result_t test_context_db(void) {
         }
         if (def.variable.value().holds<DefVariable>()) {
             TEST_ASSERT(def.variable.value().holds<DefVariable>());
-            TEST_ASSERT(def.variable.value().as<DefVariable>().compt_value.empty());
+            TEST_ASSERT(!def.variable.value().as<DefVariable>().compt_value.has_value());
             return;
         }
         TEST_ASSERT(false);

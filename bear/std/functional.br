@@ -47,15 +47,16 @@ fn collect<C, I>(I iter) -> C => C..from_iter(iter)
         else @panic
 
 /// `iter.sum(f)`, where `iter` is an `Iterator` and `f` has `Plus` or is numeric
-fn sum<I has Iterator>(I iter) -> I..Held {
-    deftype Ty = I..Held;
+fn sum<I has Iterator>(I iter) -> decay I..Held {
+    deftype Ty = decay I..Held;
 
-    var _ = @err(!@has_contract(Ty, Default), "`I..Held` aka `" + @type_to_str(decay Ty) + "` does not have contract `Default`");
-    var _ = @err(!is_numeric::<Ty>() && !@has_contract(Ty, Plus), "`I..Held` aka `" + @type_to_str(decay Ty) + "` does not have contract ``");
+    compt var _FAIL = @err(!@has_contract(Ty, Default), "`I..Held` aka `" + @type_to_str(Ty) + "` does not have contract `Default`")
+        || @err(!@has_contract(Ty, Copy), "`I..Held` aka `" + @type_to_str(Ty) + "` does not have contract `Copy`")
+        || @err(!is_numeric::<Ty>() && !@has_contract(Ty, Plus), "`I..Held` aka `" + @type_to_str(Ty) + "` does not have contract ``");
 
-    Ty accum;
+    mut Ty accum;
 
-    for var x in iter {
+    for &Ty x in iter {
         if compt is_numeric::<Ty>() {
             accum += x;
         } else {

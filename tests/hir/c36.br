@@ -20,6 +20,12 @@ variant MayHold { Nothing, Held(Holds h) }
 struct OnlyMethod { i32 x; mt mut destruct() { self.x = 0; } }
 struct Bad has Copy { Handle r; } // error, holds a `Destruct`
 
+struct Broken { i32 x = nope; } // error, and the only one for it
+
+// arrays can be left uninitialized only if garbage is still valid
+struct Bits { i64 x; [3]u8 y; *str z; }
+struct HasBool { Bits b; bool c; }
+
 compt fn has_default<T>() -> bool => @has_contract(T, Default) && !@has_contract(T, Destruct)
 compt fn moves<T>() -> bool => @has_contract(T, Destruct) && !@has_contract(T, Copy)
 compt fn copies<T>() -> bool => @has_contract(T, Copy) && !@has_contract(T, Destruct)
@@ -34,4 +40,18 @@ var _6 = @static_assert(copies::<Plain>() && copies::<i32>() && copies::<*Handle
 
 fn main() {
     Plain _p; // error, not `Default`
+    Broken _b0;
+    Broken _b1 = {};
+    MayHold _m; // error, same for variants
+    Opt<i32> _o; // error, same
+    *fn(i32)->i32 _f; // error, same
+
+    [2]i32 _a0;
+    [2][3]Bits _a1;
+    [2]struct(i32, char) _a2;
+    [2]Handle _a3; // error, would be destructed
+    [2]Opt<i32> _a4; // error
+    [2][3]HasBool _a5; // error
+    [2]str _a6; // error
+    [2]Inits _a7; // error, would skip `x = 4`
 }

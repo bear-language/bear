@@ -958,7 +958,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
                                          into_tid.as_id())) {
             // since it's compt (immutable, it's perfectly fine to just share the
             // original exec value here)
-            return def_variable.compt_value;
+            return def_variable.compt_value.as_opt();
         }
         if (into_tid.has_value()) {
             context.emplace_diagnostic(
@@ -3121,7 +3121,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
                                                                          Span span) {
     const Def& def = context.def(did);
     if (def.holds<DefVariable>() && def.as<DefVariable>().compt_value.has_value()) {
-        return def.as<DefVariable>().compt_value;
+        return def.as<DefVariable>().compt_value.as_opt();
     }
     if (def.holds<DefFunction>()) {
         return emplace_fn_ptr_exec(context, did, span);
@@ -3198,7 +3198,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     }
     const Def& def = context.def(maybe_existing_did.as_id());
     if (def.holds<DefVariable>() && def.as<DefVariable>().compt_value.has_value()) {
-        return def.as<DefVariable>().compt_value;
+        return def.as<DefVariable>().compt_value.as_opt();
     }
     if (def.holds<DefFunction>()) {
         return emplace_fn_ptr_exec(context, maybe_existing_did.as_id(),

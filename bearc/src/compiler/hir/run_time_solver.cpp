@@ -962,12 +962,12 @@ OptId<ExecId> RuntimeSolver::handle_var_decl(FileId fid, LexicalCtx lctx, InProg
             DiagnosticSymbolBeforeMessage{.sid = name});
     }
 
-    OptId<ExecId> maybe_compt_eid{};
+    OptTombId<ExecId> maybe_compt_eid{};
     OptId<ExecId> maybe_runtime_eid{};
 
     if (compt == compt::compt || storage == storage::statik) {
-        maybe_compt_eid
-            = context.try_default_value_for_type(maybe_tid.as_id(), span, /*compt=*/true);
+        maybe_compt_eid = OptTombId<ExecId>::or_tomb(
+            context.try_default_value_for_type(maybe_tid.as_id(), span, /*compt=*/true));
     } else {
         maybe_runtime_eid
             = context.try_default_value_for_type(maybe_tid.as_id(), span, /*compt=*/false);
@@ -1020,12 +1020,12 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
     TypeId fall_back_tid_which_may_contain_var = maybe_written_tid.as_id();
     const size_t temps_depth = stmt_temps.size();
 
-    OptId<ExecId> maybe_compt_eid{};
+    OptTombId<ExecId> maybe_compt_eid{};
     OptId<ExecId> maybe_runtime_eid{};
 
     if (compt == compt::compt || storage == storage::statik) {
-        maybe_compt_eid = ComptExprSolver{def_visitor}.solve_expr(
-            fid, lctx.scope, stmt->stmt.var_init_decl.rhs, maybe_written_tid);
+        maybe_compt_eid = OptTombId<ExecId>::or_tomb(ComptExprSolver{def_visitor}.solve_expr(
+            fid, lctx.scope, stmt->stmt.var_init_decl.rhs, maybe_written_tid));
         if (TypeTransformer<TypeContainsVar>{context}(maybe_written_tid.as_id())
             && maybe_compt_eid.has_value()) {
             maybe_written_tid = infer_type_from_exec(maybe_compt_eid.as_id());

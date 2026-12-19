@@ -933,6 +933,10 @@ template <IsExprSolver Solver>
         }
         const auto maybe_eid = mem_defs_to_execs.at(did);
         const auto maybe_default_eid = context.def(did).as<DefVariable>().compt_value;
+        if (!maybe_eid && maybe_default_eid.is_tomb()) {
+            poisoned_members.set(context.def(did).member_idx);
+            continue;
+        }
         if (!maybe_eid && !maybe_default_eid
             && !poisoned_members.test(context.def(did).member_idx)) {
             cooked = true;
@@ -2640,7 +2644,7 @@ template <IsExprSolver Solver>
         if (maybe_gen.empty() || !context.def(maybe_gen.as_id()).holds<DefVariable>()) {
             continue;
         }
-        const OptId<ExecId> bound = context.def(maybe_gen.as_id()).as<DefVariable>().compt_value;
+        const auto bound = context.def(maybe_gen.as_id()).as<DefVariable>().compt_value;
         const Exec& arg = context.exec(out_args[p]);
         if (!arg.compt) {
             context.emplace_diagnostic(arg.span, diag_code::cannot_resolve_at_compt,

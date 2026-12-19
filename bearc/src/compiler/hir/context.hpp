@@ -1015,6 +1015,9 @@ class Context {
     [[nodiscard]] bool type_has_contract(DefVisitor& def_visitor, TypeId tid, DefId contract_did);
 
     [[nodiscard]] bool type_is_copyable(TypeId tid);
+    /// whether it's fine to leave one uninitialized, i.e. garbage is still a valid value and there
+    /// are no field initializers to skip
+    [[nodiscard]] bool type_allows_any_bits(TypeId tid);
 
     [[nodiscard]] OptId<DefId> non_copyable_cause_for_def(DefId did);
 

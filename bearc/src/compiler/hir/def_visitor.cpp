@@ -287,8 +287,9 @@ DefId DefVisitor::resolve_def(DefId did) {
             = (def.abi == abi_lang::c
                || (!def.statik
                    && (parent_is_struct(context, def) || parent_is_union(context, def))))
-                  ? std::nullopt
-                  : context.try_default_value_for_type(maybe_tid.as_id(), def.span)
+                  ? OptTombId<ExecId>{}
+                  : OptTombId<ExecId>::or_tomb(
+                        context.try_default_value_for_type(maybe_tid.as_id(), def.span))
 
         });
         break;
@@ -389,7 +390,8 @@ DefId DefVisitor::resolve_def(DefId did) {
                 DiagnosticTypeAfterMessage{.tid = context.emplace_type(ty.value, ty.span, false)}));
         }
 
-        def.set_value(DefVariable{.type_id = maybe_tid.as_id(), .compt_value = maybe_compt_eid});
+        def.set_value(DefVariable{.type_id = maybe_tid.as_id(),
+                                  .compt_value = OptTombId<ExecId>::or_tomb(maybe_compt_eid)});
 
         // if something about the most recent diagnostics involved not being resovable at
         // compile-time
@@ -1053,8 +1055,7 @@ bool DefVisitor::parent_is_contract(const Def& def) {
 }
 
 OptId<DefId> DefVisitor::resolve_param(TypeId tid, SymbolId name, Span span) {
-    return context.register_def(name, span, {},
-                                DefVariable{.type_id = tid, .compt_value = std::nullopt});
+    return context.register_def(name, span, {}, DefVariable{.type_id = tid});
 }
 
 [[nodiscard]] DefFunction::ParamResolResult

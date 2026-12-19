@@ -79,7 +79,8 @@ struct DefFunctionPrototype {
 
 struct DefVariable {
     TypeId type_id;
-    OptId<ExecId> compt_value{};
+    /// none if there's nothing to solve (e.g. no initializer), tomb if solving it failed
+    OptTombId<ExecId> compt_value{};
     // to supress uneeded warnings when functions are just tryna satisfy some gosh darn contracts in
     // peace
     bool allow_needless_mut{};

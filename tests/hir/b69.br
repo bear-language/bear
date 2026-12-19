@@ -23,7 +23,7 @@ fn main() {
     compt var _ = C();
 
     use foo..ben..*;
-    Gary _;
+    Gary _; // oops, not `Default`
     foo..ben..Gary..Snail _; // oops 
     foo..ben..Gary..Bail _; // oops
 

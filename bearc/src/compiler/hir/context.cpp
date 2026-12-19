@@ -4114,6 +4114,41 @@ bool Context::type_is_copyable(TypeId tid) {
     return ty.visit(vs);
 }
 
+bool Context::type_allows_any_bits(TypeId tid) {
+    // also resolves the defs it holds
+    if (!type_is_copyable(tid)) {
+        return false;
+    }
+    const auto members_allow_it = [this](DefId did) {
+        for (const auto didx : ordered_defs_for(did)) {
+            const ast_stmt_t* node = def_ast_node(def_id(didx));
+            const auto maybe_var = def(didx).try_as<DefVariable>();
+            if ((node && node->type == AST_STMT_VAR_INIT_DECL)
+                || (maybe_var && !type_allows_any_bits(maybe_var->type_id))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const Type ty = type(tid);
+    return ty.visit(Ovld{
+        [](const TypeBuiltin& t) -> bool {
+            return t.type != builtin_type::boolean && t.type != builtin_type::str
+                   && t.type != builtin_type::nullpointer;
+        },
+        [](const TypePtr&) -> bool { return true; },
+        [](const TypeRef&) -> bool { return false; },
+        [](const TypeSlice&) -> bool { return false; },
+        [](const TypeFnPtr&) -> bool { return false; },
+        [](const TypeVariant&) -> bool { return false; },
+        [](const TypeVar&) -> bool { return true; }, // reported elsewhere
+        [this](const TypeDeftype& t) -> bool { return type_allows_any_bits(t.true_type); },
+        [this](const TypeArr& t) -> bool { return type_allows_any_bits(t.inner); },
+        [&](const TypeStruct& t) -> bool { return members_allow_it(t.def_id); },
+        [&](const TypeUnion& t) -> bool { return members_allow_it(t.def_id); },
+    });
+}
+
 OptId<DefId> Context::non_copyable_cause_for_def(DefId did) {
     if (def_to_non_copyable_cause.contains(did)) {
         return def_to_non_copyable_cause.at(did);
@@ -4338,35 +4373,25 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
 
     const DefId default_did = maybe_default_did.as_id();
 
-    const bool has_default_contract = type_has_contract(def_visitor, tid, default_did);
-
-    const auto report_problem = [this, &span, tid, has_default_contract] {
-        if (!has_default_contract) {
-            emplace_diagnostic_with_message_value(
-                span, diag_code::does_not_have_contract_default_so_an_initial_value_is_needed,
-                diag_type::error, DiagnosticTypeBeforeMessage{.tid = tid});
-        }
-        // else do nothing since not properly satisfying Default is seperate issue
-    };
-
-    if (type(tid).holds<TypeStruct>()) {
-        def_visitor.visit_and_resolve_if_needed(type(tid).as<TypeStruct>().def_id);
-    }
-
-    const auto maybe_scope = try_scope_for_type(tid);
-    const bool named_struct
-        = type(tid).holds<TypeStruct>() && !type(tid).as<TypeStruct>().anonymous;
-
-    if (maybe_scope.empty() || (!has_default_contract && !named_struct)) {
+    // some arrays can be left uninitialized (e.g. scratch buffers), and `var` is reported elsewhere
+    if (TypeTransformer<TypeContainsVar>{*this}(tid)
+        || (type(tid).holds<TypeArr>() && type_allows_any_bits(tid))) {
         return {};
     }
 
-    const auto scope = maybe_scope.as_id();
+    if (!def_visitor.type_has_or_gains_contract(tid, default_did, false)) {
+        emplace_diagnostic_with_message_value(
+            span, diag_code::does_not_have_contract_default_so_an_initial_value_is_needed,
+            diag_type::error, DiagnosticTypeBeforeMessage{.tid = tid});
+        return {};
+    }
 
-    const auto maybe_fn_did = look_up_variable(scope, symbol_id<"default">());
-
+    // from here, not properly satisfying `Default` is a separate (already reported) issue
+    const auto maybe_scope = try_scope_for_type(tid);
+    const auto maybe_fn_did = maybe_scope.empty()
+                                  ? OptId<DefId>{}
+                                  : look_up_variable(maybe_scope.as_id(), symbol_id<"default">());
     if (maybe_fn_did.empty()) {
-        report_problem();
         return {};
     }
 
@@ -4380,13 +4405,11 @@ Context::default_value_for_type_using_default_contract(TypeId tid, Span span, co
 
     // the default function shouldn't take args since it's `default()`
     if (fn_def.params.len()) {
-        report_problem();
         return {};
     }
 
     if (!fn_def.return_type.has_value()
         || !assignable_from_type_to(fn_def.return_type.as_id(), tid)) {
-        report_problem();
         return {};
     }
 

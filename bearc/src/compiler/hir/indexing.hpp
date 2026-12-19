@@ -204,6 +204,10 @@ template <hir::IsId T> class OptTombId {
     constexpr OptTombId(none_type none) : OptTombId{} { const auto _ = none; }
     constexpr OptTombId(tomb_type tomb) : underlying(HIR_ID_TOMB) { const auto _ = tomb; }
     constexpr OptTombId(OptId<T> opt) : underlying(opt.get_or(T{})) {}
+    /// when having nothing means failure
+    static constexpr OptTombId or_tomb(OptId<T> opt) {
+        return opt.has_value() ? OptTombId{opt} : OptTombId{tomb};
+    }
     constexpr HirId raw() const { return underlying.raw(); }
     constexpr T as_id() const noexcept {
         assert(has_value());

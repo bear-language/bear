@@ -2,7 +2,7 @@
 
 #### priority
 
-- [ ] add more stuff like `filter` and `sum` to `functional.br`
+- [ ] add more stuff like `filter` to `functional.br`
 
 - [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
 
@@ -10,9 +10,13 @@
 
 - [ ] tests: add std tests to fuzz, fix test-perf `no usable hir samples`
 
+- [ ] add `[val; N]` syntax for initializing arrays
+
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
     - [ ] figure out potential issues with how these interact w/ generic deduction
+
+- [ ] `gen_args_to_str` elides args when they match the default param values (cleaner lints!)
 
 - [ ] fix realloc stupidity in `Allocator` contract and implementers
 
