@@ -14,6 +14,7 @@
 
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
+    - [ ] figure out potential issues with how these interact w/ generic deduction
 
 - [ ] fix realloc stupidity in `Allocator` contract and implementers
 
