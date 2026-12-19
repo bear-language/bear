@@ -13,6 +13,9 @@ struct Ticket has Destruct {
     }
 }
 
+// only implies `Callable`
+struct AddN { i32 n; mt invoke(i32 x) -> i32 => x + self.n }
+
 fn sum<I has(Iterator<i32>)>(mut I iter) -> i32 {
     mut i32 total = 0;
     for var x in iter { total += x; }
@@ -32,6 +35,9 @@ fn main() -> i32 {
 
     mut ArrList<i32> bumped = ArrList..from::<i32>([1, 2, 3]);
     if sum(bumped.iter_mut().map(|&mut i32 x| { x += 1; return x; })) != 9 { return 3; }
+    if sum(bumped.iter_mut().map(|&i32 x| => x)) != 9 { return 8; } // `&mut` taken as `&`
+    if sum(bumped.into_iter().map((AddN{.n = 1}))) != 12 { return 9; }
+    bumped = ArrList..from::<i32>([2, 3, 4]);
     mut var times_ten = std..Fn..new(|&i32 x| => x * 10);
     if sum(bumped.iter().map(std..FnRef..new(&mut times_ten))) != 90 { return 4; }
 
@@ -55,5 +61,21 @@ fn main() -> i32 {
         }
     }
     if drops != 3 { return 7; }
-    return 42;
+
+    [6]i32 arr = [1,1,1,1,1,1];
+
+    mut ArrList::*i32 d = ArrList..with(^arr[0], ^arr[1], ^arr[2], ^arr[3]);
+    d.push_with(^arr[4], ^arr[5]);
+
+    typeof(d) e = d.map(|i32 x| => 7 * x).collect();
+
+    mut var accum = 0;
+
+    for var i in 0...arr.len {
+        accum += e.at(i as u64).*;
+    }
+
+    // TODO: broken
+
+    return accum;
 }

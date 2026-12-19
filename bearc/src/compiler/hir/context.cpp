@@ -563,8 +563,12 @@ bool Context::try_warn_unnecessarily_declared_mut(DefId did) {
 
     if (declared_mut && never_mutated && !allows_needless_mut && !mut_via_alias) {
         DiagLinker dl{*this};
+
+        const auto* node = def_ast_node(did);
+
         dl.link(emplace_diagnostic_with_message_value(
-            def.span, diag_code::is_declared_mut_but_is_never_mutated, diag_type::warning,
+            node ? Span{*this, def.span.file_id, node->first} : ty.span,
+            diag_code::is_declared_mut_but_is_never_mutated, diag_type::warning,
             DiagnosticSymbolBeforeMessage{.sid = def.name}));
         const TypeId replacement_tid
             = is_ref                    ? emplace_ref(ty.as<TypeRef>().decayed, false, ty.span)

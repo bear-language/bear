@@ -181,5 +181,39 @@ fn main() -> i32 {
     if drops != 2 {
         return 23;
     }
+
+    // `push_from` appends from an array, a slice, or an iterator, growing as needed
+    mut ArrList<i32> grown = ArrList..from([1, 2, 3]);
+    [2]mut i32 more = [4, 5];
+    [&]i32 view = primes;
+    grown.push_from(more);
+    grown.push_from(view);
+    grown.push_from(ArrList..from_arr([10, 20]).into_iter());
+    if grown.size() != 11 || grown.at(4) != 5 || grown.at(8) != 7 || grown.at(10) != 20 {
+        return 24;
+    }
+    // from itself while there's room, then past its capacity from another list
+    grown.push_from(grown.to_slice()[0...grown.capacity() - grown.size()]);
+    if grown.size() != grown.capacity() || grown.at(11) != 1 {
+        return 27;
+    }
+    usize full = grown.size();
+    ArrList<i32> copy = ArrList..from(grown.to_slice());
+    grown.push_from(copy.to_slice());
+    if grown.size() != full * 2 || grown.at(0) != 1 || grown.at(full + 1) != 2 {
+        return 28;
+    }
+    drops = 0;
+    {
+        mut ArrList<Ticket> tickets = ArrList..from_arr([Ticket{.id = 0, .drops = ^mut drops}]);
+        [2]Ticket pair = [Ticket{.id = 1, .drops = ^mut drops}, Ticket{.id = 2, .drops = ^mut drops}];
+        tickets.push_from(pair);
+        if tickets.size() != 3 || tickets.at(2).id != 2 || drops != 0 {
+            return 25;
+        }
+    }
+    if drops != 3 {
+        return 26;
+    }
     return 42;
 }

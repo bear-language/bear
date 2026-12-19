@@ -132,8 +132,6 @@ fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
     return {.id = start_thread(result, f, args), .result = result, .joined = false};
 }
 
-fn spawn_with<T, R>(*fn(T...) -> R f, T args) -> Thread<R> => spawn(f, args...)
-
 struct Future<R> has Destruct {
     hid *mut R result;
     hid Opt<Job> job;

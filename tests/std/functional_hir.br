@@ -1,0 +1,23 @@
+// tests/std/functional_hir.br
+
+import "std/arrlist.br";
+import "std/functional.br";
+
+struct NoFromIter { i32 x; }
+
+fn main() {
+    use std..ArrList;
+    use std..map;
+    use std..collect;
+
+    ArrList<i32> nums = ArrList..from::<i32>([1, 2, 3]);
+
+    var doubled = nums.iter().map(|&i32 x| => x as i64 * 2);
+    deftype Doubled = typeof doubled;
+    compt bool _0 = @static_assert @same_type(Doubled..Held, i64);
+    ArrList<i64> _1 = doubled.collect();
+
+    var _2 = nums.iter().map(|i32 x| => x); // oops, holds `&i32`
+    var _3 = nums.iter().collect::<NoFromIter>(); // oops, no `from_iter`
+    var _4 = nums.iter().collect(); // oops, nothing gives the container
+}

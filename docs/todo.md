@@ -2,7 +2,11 @@
 
 #### priority
 
+- [ ] finish `functional_cg.br`, see `TODO`
+
 - [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
+
+- [ ] `@todo` has the same behavior as panic w/ different messages
 
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator

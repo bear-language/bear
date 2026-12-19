@@ -15,6 +15,7 @@ mod std;
 
 /// lazily calls `f` on each item of `iter`
 struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
+
     deftype ReturnTy = return_type_of(typeof F..invoke);
 
     hid I iter;
@@ -29,8 +30,19 @@ struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
     }
 }
 
+/// whether `F` takes just what `I` holds, where a `&mut` may be taken as a `&`
+hid fn takes_held::<I, F>() -> bool =>
+        true if compt @has_contract(F, Callable<struct(I..Held), return_type_of(typeof F..invoke)>)
+        else @has_contract(F, Callable<struct(&decay I..Held), return_type_of(typeof F..invoke)>)
+             if compt is_mut_ref::<I..Held>()
+        else false
+
 /// `iter.map(f)`, where `iter` is an `Iterator` and `f` is a `Callable`
 fn map<I, F>(I iter, F f) -> Map<I, F> => Map..new(iter, f)
+        if compt !@err(!takes_held::<I, F>(),
+                       "`F` must take what `I` holds: `" + @type_to_str(decay struct(I..Held))
+                       + "`, but its `invoke` is: `" + @type_to_str(decay typeof F..invoke) + "`")
+        else @panic
 
 /// `iter.collect()`, where `C` has a static `from_iter`
 fn collect<C, I>(I iter) -> C => C..from_iter(iter) 

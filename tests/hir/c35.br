@@ -16,6 +16,7 @@ struct Not { i32 n; mt mut next() -> Opt<i32> => self.n }
 deftype OnceU8 = Once<u8>;
 
 fn held<I>(I _i) -> Opt<I..Held> => None
+fn returned<F>(F _f) -> Opt<F..ReturnType> => None
 
 struct Outer { i32 n; mt next() -> i32 => self.n.next() } // error, `n` isn't an `Outer`
 fn read(&M m) -> i32 => m.n
@@ -36,6 +37,7 @@ fn main() -> i32 {
     compt bool _8 = @static_assert @same_type(typeof held(Once{.t = x}), Opt<i32>);
     compt bool _9 = @static_assert @same_type(Own..Held, bool); // keeps its own
     compt bool _10 = @static_assert @same_type(Not..Held, i32); // error, not an `Iterator`
+    compt bool _15 = @static_assert @same_type(typeof returned(|i32 y| => y), Opt<i32>);
 
     i32 _11 = m.read() + (&m).read();
     i64 _12 = 5.wide();

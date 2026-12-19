@@ -16,23 +16,6 @@ import "std/type.br";
 
 mod std {
 
-hid mod internal {
-
-// TODO: make this be T has Copy once it's impl'd
-fn arrlist_from_slice<T>([&]T sl) -> ArrList<T> {
-    mut ArrList<T> arrlist = ArrList..new::<T>();
-
-    arrlist.realloc(max(sl.len, arrlist.capacity()));
-
-    for var i in 0...sl.len {
-        arrlist.push(sl[i]);
-    }
-
-    return arrlist;
-}
-
-} // mod internal
-
 struct ArrList<T>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
@@ -44,7 +27,7 @@ struct ArrList<T>
     hid usize cap;
     
     compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
-    compt usize GROWN_FACTOR = 2;
+    compt usize GROWTH_FACTOR = 2;
 
     fn new() -> Self => {
         .elems = null,
@@ -52,41 +35,36 @@ struct ArrList<T>
         .cap = DEFAULT_STARTING_CAP,
     }
 
-    fn from<P>(P val) -> ArrList<T> {
-        if compt @same_type(P, [&]mut T) || @same_type(P, [&]T) {
-            return internal..arrlist_from_slice::<T>(val);
-        } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
-            return from_arr(val);
-        } else {
-            var _ = @static_assert(false, 
-                "cannot create a " + 
-                @type_to_str(decay Self) + 
-                " from a value of type " + 
-                @type_to_str(decay P)
-            );
-        }
-        @panic;
-    }
-
-    fn from_arr<usize N>([N]T arr) -> ArrList<T> {
-        mut ArrList<T> list = new();
-        list.realloc(max(N, list.cap));
-        @ptr_write(list.elems as *mut [N]T, arr);
-        list.sz = N;
+    fn with::<P>(P ... args) -> Self {
+        mut Self list = new();
+        list.push_with(args...);
         return list;
     }
 
-    fn from_iter<I has(Iterator<T>)>(mut I iter) -> Self {
-        mut ArrList<T> list = new();
-        for var elem in iter {
-            list.push(elem);
+    mt mut push_with::<P>(P ... args) {
+        compt var N = @members_of(P).len;
+        self.grow_for(N);
+        for compt var i in 0...N {
+            self.push(args.(i));
         }
+    }
+
+    fn from<P>(P val) -> Self {
+        mut Self list = new();
+        list.push_from(val);
         return list;
     }
 
-    hid mt mut try_init(usize sz) {
+    fn from_arr<usize N>([N]T arr) -> Self => from(arr)
+
+    fn from_iter<I has(Iterator<T>)>(I iter) -> Self => from(iter)
+
+    /// makes room for `n` more, at least doubling when full so that repeated pushes stay cheap
+    hid mt mut grow_for(usize n) {
         if self.elems == null {
-            self.elems = alloc_n(sz);
+            self.realloc(max(n, self.cap));
+        } else if self.sz + n > self.cap {
+            self.realloc(max(self.sz + n, self.cap * GROWTH_FACTOR));
         }
     }
 
@@ -110,12 +88,41 @@ struct ArrList<T>
     mt capacity() -> usize => self.cap
 
     mt mut push(T elem) {
-        self.try_init(self.cap);
-        if self.sz == self.cap {
-            self.realloc(self.cap * GROWN_FACTOR);
-        }
+        self.grow_for(1);
         @ptr_write(self.elems + self.sz, elem);
         self.sz++;
+    }
+
+    /// pushes each `T` of `val`: a slice, an array, or an iterator
+    mt mut push_from<P>(P val) {
+        if compt @same_type(P, [&]mut T) || @same_type(P, [&]T) {
+            if compt @debug {
+                if self.sz + val.len > self.cap {
+                    usize from = ^val[0] as usize;
+                    if from >= self.elems as usize && from < (self.elems + self.sz) as usize {
+                        @panic("std..ArrList: cannot grow while pushing from a slice of itself");
+                    }
+                }
+            }
+            self.grow_for(val.len);
+            for var i in 0...val.len {
+                self.push(val[i]);
+            }
+        } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]mut T)
+                        || @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
+            // moved as a whole, so its elements needn't be copyable
+            usize len = val.len;
+            self.grow_for(len);
+            @ptr_write((self.elems + self.sz) as *mut P, val);
+            self.sz += len;
+        } else if compt @has_contract(P, Iterator<T>) {
+            for var elem in val {
+                self.push(elem);
+            }
+        } else {
+            var _ = @static_assert(false, "cannot push onto a " + @type_to_str(decay Self)
+                                          + " from a value of type " + @type_to_str(decay P));
+        }
     }
 
     mt mut pop() -> Opt<T> {
