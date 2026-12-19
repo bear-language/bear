@@ -21,8 +21,6 @@
     - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
- 
-- [ ] add `@is_instance(Foo::<"meow">)` using parser trick (scoped_id, gen_args) then check if an instantiation exists w/o actually attempting one
 
 - [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
     - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
