@@ -4,6 +4,8 @@
 
 - [ ] finish `functional_cg.br`, see `TODO`
 
+- [ ] add more stuff like `filter` and `sum` to `functional.br`
+
 - [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
 
 - [ ] `@todo` has the same behavior as panic w/ different messages
