@@ -72,7 +72,7 @@ fn main() -> i32 {
     mut var accum = 0;
 
     for var i in 0...arr.len {
-        accum += e.at(i as u64);
+        accum += e.at(i);
     }
 
     return accum;
