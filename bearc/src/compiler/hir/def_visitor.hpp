@@ -76,6 +76,9 @@ class DefVisitor {
     bool try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid, DefId contract_did,
                               bool diag = true, bool gaining = false);
 
+    /// resolves `@err`, `@static_assert`, etc. members in order, until one errors
+    bool any_member_check_fails(IdSlice<DefId> static_defs);
+
     /// try to satisfy contracts for a struct upon construction
     bool try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,
                                IdSlice<DefId> contract_dids);

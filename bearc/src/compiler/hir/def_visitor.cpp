@@ -117,7 +117,9 @@ void DefVisitor::resolve_top_level_definitions() {
     }
     auto last_top_level = context.end_def_id();
     for (auto d = context.begin_def_id(); d != last_top_level; d++) {
-        visit_as_independent(d);
+        if (!context.parent_failed_member_check(d)) {
+            visit_as_independent(d);
+        }
     }
 }
 DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
@@ -464,13 +466,6 @@ DefId DefVisitor::resolve_def(DefId did) {
         if (poisoned || def_stack_cycled.back()) {
             context.poison_aggregate(did);
         }
-        // record each static member/sub-def to ensure it eventually gets lowered. Avoid lowering it
-        // now because that could lead to unnecessary circular def issues
-        const auto static_defs = context.static_defs_for(did);
-        for (auto didx = static_defs.begin(); didx != static_defs.end(); ++didx) {
-            context.record_static_struct_member_def(context.def_id(didx));
-        }
-
         // set before contract satisfaction so it's available during it
         context.def(did).set_value(DefStruct{
             .scope = structs_scope,
@@ -480,6 +475,18 @@ DefId DefVisitor::resolve_def(DefId did) {
             .orginal = {},
             .maybe_generic_args = maybe_generic_args,
         });
+
+        // its own checks come first, since if one fails then the rest would only cascade
+        const auto static_defs = context.static_defs_for(did);
+        if (any_member_check_fails(static_defs)) {
+            context.mark_member_check_failed(did);
+            break;
+        }
+        // record each static member/sub-def to ensure it eventually gets lowered. Avoid lowering it
+        // now because that could lead to unnecessary circular def issues
+        for (auto didx = static_defs.begin(); didx != static_defs.end(); ++didx) {
+            context.record_static_struct_member_def(context.def_id(didx));
+        }
 
         try_satisfy_contracts(did, structs_scope, self_tid, contracts);
 
@@ -746,7 +753,14 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         if (!def.compt || (def.compt && !fn_decl.only_expr)) {
             context.set_resol_state_of(did, Def::resol_state::resolved);
-            resolve_fn_body(fid, did);
+            if (context.parent_failed_member_check(did)) {
+                for (auto didx = params.begin(); didx != params.end(); ++didx) {
+                    context.promote_mention_state_of(context.def_id(didx),
+                                                     Def::mention_state::used);
+                }
+            } else {
+                resolve_fn_body(fid, did);
+            }
         }
 
         break;
@@ -1611,6 +1625,26 @@ bool DefVisitor::all_members_have_contract(TypeId tid, DefId contract_did) {
         return true;
     }
     return type_has_or_gains_contract(decayed, contract_did, false);
+}
+
+bool DefVisitor::any_member_check_fails(IdSlice<DefId> static_defs) {
+    const auto prior_error_cnt = context.error_count();
+    for (auto didx = static_defs.begin(); didx != static_defs.end(); ++didx) {
+        const DefId did = context.def_id(didx);
+        const ast_stmt_t* node = context.def_ast_node(did);
+        if (!node || node->type != AST_STMT_VAR_INIT_DECL) {
+            continue;
+        }
+        const ast_expr_type_e init_type = node->stmt.var_init_decl.rhs->type;
+        if (init_type != AST_EXPR_DIAGNOSTIC && init_type != AST_EXPR_STATIC_ASSERT) {
+            continue;
+        }
+        visit_as_independent(did);
+        if (context.error_count() > prior_error_cnt) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool DefVisitor::try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,

@@ -1072,6 +1072,14 @@ class Context {
     /// whether a type is (thru arrays and deftypes) a poisoned aggregate
     [[nodiscard]] bool type_is_poisoned_aggregate(TypeId tid) const;
 
+    /// a struct with an `@err`, `@static_assert`, etc. member that errored, so that its methods
+    /// aren't checked, since they'd only cascade
+    void mark_member_check_failed(DefId struct_did) { failed_member_checks.insert(struct_did); }
+    [[nodiscard]] bool parent_failed_member_check(DefId did) const {
+        const OptId<DefId> parent = def(did).parent;
+        return parent.has_value() && failed_member_checks.contains(parent.as_id());
+    }
+
     void put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_id);
 
     /// trys to build a deduction guide for a function
@@ -1317,6 +1325,7 @@ class Context {
     std::vector<DefId> contract_impl_dids;
     std::vector<DefId> use_dids;
     BackedInlineIdSet<DefId> poisoned_aggregates;
+    BackedInlineIdSet<DefId> failed_member_checks;
     bool resolving_contract_impls = false;
     [[nodiscard]] bool struct_has_registered_contract(DefId struct_did, DefId contract_did);
     [[nodiscard]] bool type_has_registered_contract(TypeId tid, DefId contract_did);

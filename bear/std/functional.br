@@ -18,6 +18,12 @@ struct Map<I, F> has Iterator<return_type_of(typeof F..invoke)> {
 
     deftype ReturnTy = return_type_of(typeof F..invoke);
 
+    hid compt var _ITER_CHECK = @err(!@defined(I..Held),
+                       "`I` must be an `Iterator`, but got: `" + @type_to_str(decay I) + "`");
+    hid compt var _HELD_CHECK = @err(!takes_held::<I, F>(),
+                       "`F` must take what `I` holds: `" + @type_to_str(decay struct(I..Held))
+                       + "`, but its `invoke` is: `" + @type_to_str(decay typeof F..invoke) + "`");
+
     hid I iter;
     hid F f;
 
@@ -39,10 +45,6 @@ hid fn takes_held::<I, F>() -> bool =>
 
 /// `iter.map(f)`, where `iter` is an `Iterator` and `f` is a `Callable`
 fn map<I, F>(I iter, F f) -> Map<I, F> => Map..new(iter, f)
-        if compt !@err(!takes_held::<I, F>(),
-                       "`F` must take what `I` holds: `" + @type_to_str(decay struct(I..Held))
-                       + "`, but its `invoke` is: `" + @type_to_str(decay typeof F..invoke) + "`")
-        else @panic
 
 /// `iter.collect()`, where `C` has a static `from_iter`
 fn collect<C, I>(I iter) -> C => C..from_iter(iter) 

@@ -271,7 +271,9 @@ Context::Context(const bearc_args_t& args, instances instances,
     def_vis.resolve_top_level_definitions();
     // ensure all functions are lowered
     for (size_t i = 0; i < all_function_dids.size(); i++) {
-        def_vis.visit_as_independent(all_function_dids[i]);
+        if (!parent_failed_member_check(all_function_dids[i])) {
+            def_vis.visit_as_independent(all_function_dids[i]);
+        }
     }
 
     // ensure all static struct member dids are lowered, these are predominately generic
