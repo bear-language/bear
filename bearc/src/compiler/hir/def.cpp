@@ -62,7 +62,7 @@ static std::string preview_def_to_string(Context& ctx, DefId did) {
             str += "fn ";
             str += ctx.symbol_id_slice_to_string(ctx.canonical_name(did));
             str += d.maybe_generic_args.has_value()
-                       ? gen_args_to_str(ctx, d.maybe_generic_args.as_id())
+                       ? gen_args_to_str(ctx, d.maybe_generic_args.as_id(), did)
                        : "";
             str += '(';
             for (const auto tidx : d.param_types) {
@@ -550,7 +550,7 @@ class HirPrettyPrinter {
     std::string def_name_with_gen_args(DefId did, OptId<GenericArgIdSliceId> gen_args) {
         std::string name{ctx.symbol(ctx.def(did).name)};
         if (gen_args.has_value()) {
-            name += gen_args_to_str(ctx, gen_args.as_id());
+            name += gen_args_to_str(ctx, gen_args.as_id(), did);
         }
         return name;
     }
@@ -609,7 +609,7 @@ class HirPrettyPrinter {
         out += ' ';
         std::string name = def_name(did, qualify_name);
         if (d.maybe_generic_args.has_value()) {
-            name += gen_args_to_str(ctx, d.maybe_generic_args.as_id());
+            name += gen_args_to_str(ctx, d.maybe_generic_args.as_id(), did);
         }
         fn_name(name);
         print_params(d.params, d.variadic);
@@ -1174,7 +1174,7 @@ std::string def_to_pretty_string_preview(Context& ctx, DefId did,
             str += "fn ";
             str += ctx.symbol(ctx.def(did).name);
             str += d.maybe_generic_args.has_value()
-                       ? gen_args_to_str(ctx, d.maybe_generic_args.as_id())
+                       ? gen_args_to_str(ctx, d.maybe_generic_args.as_id(), did)
                        : "";
             str += '(';
             for (const auto tidx : d.param_types) {

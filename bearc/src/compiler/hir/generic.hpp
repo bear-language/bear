@@ -114,8 +114,12 @@ class CanonicalComptArgsTable {
     [[nodiscard]] CanonicalGenericArgsId canonical(GenericArgIdSliceId id);
 };
 
-std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id);
+/// writes every arg, e.g. for mangled names
 std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& nodes_left);
+/// leaves off trailing args that match their param's default ("" if all empty)
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did,
+                            HirSize& nodes_left);
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did);
 std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, HirSize& nodes_left);
 
 } // namespace hir

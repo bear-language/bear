@@ -24,6 +24,22 @@ var _12 = @static_assert @sizeof(Out..In<u8, i32>) == 8; // Out takes both
 var _13 = @static_assert @sizeof(Last..In<u8>) == 4;     // Last takes u8, In defaults
 var _14 = @static_assert Out..f::<u8>() == 7;
 
+// trailing defaults are left off when printed
+var _15 = @static_assert @type_to_str(D<i32>) == "D";
+var _16 = @static_assert @type_to_str(D<D>) == "D::D";
+var _17 = @static_assert @type_to_str(Buf<u8, 4, I>) == "Buf::u8";
+var _18 = @static_assert @type_to_str(Buf<u8, 8>) == "Buf::<u8, 8>";
+var _19 = @static_assert @type_to_str(V<u8, I>) == "V::<u8, I>";
+var _20 = @static_assert @type_to_str(Last..In<u8>) == "In";
+var _21 = @static_assert @type_to_str(Last..In<u8, i8>) == "In::i8";
+var _22 = @static_assert @type_to_str(Out..In<u8>) == "In::u8"; // inherits Out's
+
+// even while it's still being resolved
+struct Mid<T = u16> { T t; [4 if @type_to_str(decay Self) == "Mid" else 2]u8 c; }
+struct Mids<T = u8> { struct In<A, B = u16> { [4 if @type_to_str(decay Self) == "In::i8" else 2]u8 c; } }
+var _23 = @static_assert @sizeof(Mid) == 6;
+var _24 = @static_assert @sizeof(Mids..In<u8, i8>) == 4;
+
 struct A<T = i32, U> { T t; U u; } // oops, defaults must be last
 struct B<T, U = T> { T t; U u; }   // oops, defaults can't see earlier params
 deftype _6 = Buf<u8, 1, i32>;      // oops, i32 lacks Tag

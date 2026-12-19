@@ -239,7 +239,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
             } else {
                 str += context.symbol_id_to_cstr(context.def(t.def_id).name);
                 if (t.gen_args_slice.has_value()) {
-                    str += gen_args_to_str(context, t.gen_args_slice.as_id(), nodes_left);
+                    str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, nodes_left);
                 }
             }
         },
@@ -251,7 +251,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
             }
             str += context.symbol_id_to_cstr(context.def(t.def_id).name);
             if (t.generic && t.gen_args_slice.has_value()) {
-                str += gen_args_to_str(context, t.gen_args_slice.as_id(), nodes_left);
+                str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, nodes_left);
             }
         },
         [&](const TypeUnion& t) {

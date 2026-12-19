@@ -39,6 +39,8 @@ struct DefFunction {
     IdSlice<DefId> locals{};
     OptId<TypeId> return_type;
     OptId<ExecId> body;
+    /// if this function was derived from an original generic function
+    OptId<DefId> original{};
     // generic args, if any
     OptId<GenericArgIdSliceId> maybe_generic_args;
     // to access a map from canonical compt (same mechanism as generic) args to memoized ExecId
@@ -93,7 +95,7 @@ struct DefStruct {
     IdSlice<DefId> contracts;
     HirSize contract_spans_begin{};
     /// if this struct was derived from an original generic struct
-    OptId<DefId> orginal;
+    OptId<DefId> original;
     // generic args, if any
     OptId<GenericArgIdSliceId> maybe_generic_args;
     bool anonymous{false};
@@ -110,7 +112,7 @@ struct DefVariant {
     /// variant possiblities
     IdSlice<DefId> ordered_members;
     /// if this variant was derived from an original generic variant
-    OptId<DefId> orginal;
+    OptId<DefId> original;
     // generic args, if any
     OptId<GenericArgIdSliceId> maybe_generic_args;
 
@@ -172,6 +174,7 @@ struct DefContract {
     IdSlice<DefId> funcs;
     IdSlice<DefId> associated_types;
     ScopeId scope;
+    /// if this contract was derived from an original generic contract
     OptId<DefId> original;
     OptId<GenericArgIdSliceId> maybe_generic_args;
 };

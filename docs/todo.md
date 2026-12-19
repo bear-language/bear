@@ -16,8 +16,6 @@
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
     - [ ] figure out potential issues with how these interact w/ generic deduction
 
-- [ ] `gen_args_to_str` elides args when they match the default param values (cleaner lints!)
-
 - [ ] fix realloc stupidity in `Allocator` contract and implementers
 
 - [ ] add `AnyAllocator` which works with, well, any allocator (makes it so containers can be of the same concrete type but have different alloc strategies). basically, given `AnyAllocator`, just have an internal opaque ptr filled via `AnyAllocator..new::<T has Allocator + Default>()`, the same as `Self..default()` and `AnyAllocator..from::<T has Allocator>(value_of_type_T)` where the value is moved into (basically a type erased `Box` inside of `AnyAllocator`)

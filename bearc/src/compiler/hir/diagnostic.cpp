@@ -1138,6 +1138,17 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
         str += '`';
     };
 
+    auto contract_helper = [this, &ctx, &str](DefId contract_did) {
+        str += '`';
+        str += accent_color_for_type(type);
+        str += ctx.symbol(ctx.def(contract_did).name);
+        if (const auto maybe_gen_args = ctx.generic_args_for_def(contract_did)) {
+            str += gen_args_to_str(ctx, maybe_gen_args.as_id(), contract_did);
+        }
+        str += ansi_bold_reset();
+        str += '`';
+    };
+
     auto plural_helper
         = [&ctx](SymbolId d) -> const char* { return (ctx.symbol_id<"1">() == d) ? "" : "s"; };
 
@@ -1304,16 +1315,7 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
                        str += " does not provide function ";
                        sid_helper(d.func_name);
                        str += " for contract ";
-                       if (d.maybe_gen_args.empty()) {
-                           sid_helper(d.contract_name);
-                       } else {
-                           str += '`';
-                           str += accent_color_for_type(type);
-                           str += ctx.symbol_id_to_cstr(d.contract_name);
-                           str += gen_args_to_str(ctx, d.maybe_gen_args.as_id());
-                           str += ansi_bold_reset();
-                           str += '`';
-                       }
+                       contract_helper(d.contract_did);
                        str += ansi_bold_reset();
                    },
                    [&](DiagnosticContractFnExpectedButGotNumParams d) {
@@ -1404,22 +1406,12 @@ void Diagnostic::build_complex_message(Context& ctx, std::string& str) const {
                        str += ' ';
                        sid_helper(d.sid);
                    },
-                   [&](DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter d) {
+                   [&](DiagnosticTypeBeforeMessageAndContractAfter d) {
                        type_helper(d.tid);
                        str += ' ';
                        str += message_for_code(code);
                        str += ' ';
-                       if (d.maybe_gen_args.empty()) {
-                           sid_helper(d.sid);
-                       } else {
-                           str += '`';
-                           str += accent_color_for_type(type);
-                           str += ctx.symbol_id_to_cstr(d.sid);
-                           str += gen_args_to_str(ctx, d.maybe_gen_args.as_id());
-                           str += ansi_bold_reset();
-                           str += '`';
-                           str += ansi_bold_reset();
-                       }
+                       contract_helper(d.contract_did);
                    },
                    [&](DiagnosticContractFnParamExpectedTyButGot d) {
                        str += "contract function expected parameter type ";
@@ -1502,8 +1494,8 @@ static auto fields(const DiagnosticIdentifierBeforeMessageAndTypeAfter& d) {
 static auto fields(const DiagnosticTypeBeforeMessageAndSymbolAfter& d) {
     return std::tie(d.sid, d.tid);
 }
-static auto fields(const DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter& d) {
-    return std::tie(d.tid, d.sid, d.maybe_gen_args);
+static auto fields(const DiagnosticTypeBeforeMessageAndContractAfter& d) {
+    return std::tie(d.tid, d.contract_did);
 }
 static auto fields(const DiagnosticSymbolBeforeMessage& d) { return std::tie(d.sid); }
 static auto fields(const DiagnosticSymbolAfterMessage& d) { return std::tie(d.sid); }
@@ -1524,7 +1516,7 @@ static auto fields(const DiagnosticComptStackOverflow& d) { return std::tie(d.fu
 static auto fields(const DiagnosticIdxOutOfBounds& d) { return std::tie(d.idx_sid, d.length_sid); }
 static auto fields(const DiagnosticStructMemberSymBeforeMsg& d) { return std::tie(d.mem_sid); }
 static auto fields(const DiagnosticStructDoesNotDefineBlankForContract& d) {
-    return std::tie(d.struct_name, d.func_name, d.contract_name, d.maybe_gen_args, d.is_struct);
+    return std::tie(d.struct_name, d.func_name, d.contract_did, d.is_struct);
 }
 static auto fields(const DiagnosticContractFnExpectedButGotNumParams& d) {
     return std::tie(d.contract_fn_name, d.expected_sid, d.got_sid);

@@ -721,7 +721,7 @@ class TypeResolver {
             DefStruct{.scope = context.root_scope(),
                       .ordered_members = context.freeze_id_vec(mem_vec),
                       .contracts = {},
-                      .orginal = {},
+                      .original = {},
                       .maybe_generic_args = {},
                       .anonymous = true});
         context.register_ordered_defs(did, mem_vec);

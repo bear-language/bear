@@ -514,7 +514,8 @@ DefId Context::outermost_generic_def(DefId generic_did) const {
     if (instance.empty()) {
         return generic_did;
     }
-    return instance_to_generic_def.at(instance.as_id()).get_or(generic_did);
+    const OptId<DefId> parent_generic = instance_to_generic_def.at(instance.as_id());
+    return parent_generic.has_value() ? outermost_generic_def(parent_generic.as_id()) : generic_did;
 }
 
 OptId<DefId> Context::enter_resolving(DefId did) {
@@ -524,8 +525,9 @@ OptId<DefId> Context::enter_resolving(DefId did) {
             && resol_state_of(instance.as_id()) == Def::resol_state::in_progress)) {
         return {};
     }
-    const OptId<DefId> generic_did = instance_to_generic_def.at(instance.as_id());
+    OptId<DefId> generic_did = instance_to_generic_def.at(instance.as_id());
     if (generic_did.has_value()) {
+        generic_did = outermost_generic_def(generic_did.as_id());
         const HirSize cnt = generic_def_to_resolving_cnt.at(generic_did.as_id()).raw();
         generic_def_to_resolving_cnt.insert(generic_did.as_id(), CountId{cnt + 1});
     }
@@ -1570,7 +1572,7 @@ Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
 
     // record the instance's generic args
     register_gen_args_for_def(maybe_instance_did.as_id(), gen_args_id);
-    instance_to_generic_def.insert(maybe_instance_did.as_id(), outermost_generic_def(did));
+    instance_to_generic_def.insert(maybe_instance_did.as_id(), did);
     const std::optional<Span> span
         = request_span.has_value() ? request_span : request_span_from_gen_args(did, gen_args_id);
     instance_requests.push_back(InstanceRequest{
@@ -5418,6 +5420,15 @@ Context::try_generic_params_for_def(DefId did) const {
     return {};
 }
 
+[[nodiscard]] std::optional<IdSlice<GenericParamId>>
+Context::try_generic_params_for_instance_def(DefId did) const {
+    if (const auto maybe_original = original_generic_def(did)) {
+        return try_generic_params_for_def(maybe_original.as_id());
+    }
+    const OptId<DefId> parent = def(did).parent;
+    return parent.has_value() ? try_generic_params_for_instance_def(parent.as_id()) : std::nullopt;
+}
+
 [[nodiscard]] OptId<DefId> Context::try_generic_parent_for_def(DefId did) const {
     const Def* curr_def = &def(did);
     while (true) {
@@ -5674,13 +5685,8 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                                 tid, def_visitor.visit_as_dependent(contract_did), true)) {
                             dl.link(emplace_diagnostic_with_message_value(
                                 type(tid).span, diag_code::does_not_have_contract, diag_type::error,
-                                DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter{
-                                    .tid = tid,
-                                    .sid = def(contract_did).name,
-                                    .maybe_gen_args
-                                    = def(contract_did).holds<DefContract>()
-                                          ? def(contract_did).as<DefContract>().maybe_generic_args
-                                          : OptId<GenericArgIdSliceId>{}}));
+                                DiagnosticTypeBeforeMessageAndContractAfter{
+                                    .tid = tid, .contract_did = contract_did}));
                             cooked = true;
                         }
                     }

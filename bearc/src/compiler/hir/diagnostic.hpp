@@ -387,10 +387,9 @@ struct DiagnosticTypeBeforeMessageAndSymbolAfter {
     TypeId tid;
 };
 
-struct DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter {
+struct DiagnosticTypeBeforeMessageAndContractAfter {
     TypeId tid;
-    SymbolId sid;
-    OptId<GenericArgIdSliceId> maybe_gen_args;
+    DefId contract_did;
 };
 
 struct DiagnosticSymbolBeforeMessage {
@@ -464,8 +463,7 @@ struct DiagnosticStructMemberSymBeforeMsg {
 struct DiagnosticStructDoesNotDefineBlankForContract {
     SymbolId struct_name;
     SymbolId func_name;
-    SymbolId contract_name;
-    OptId<GenericArgIdSliceId> maybe_gen_args;
+    DefId contract_did;
     bool is_struct = true;
 };
 
@@ -530,8 +528,7 @@ using DiagnosticMessageValue = std::variant<
     DiagnosticContractFnExpectedRetTyButGot, DiagnosticVariantInitExpectedButGotNumArgs,
     DiagnosticSymbolBeforeAndAfterMessage, DiagnosticTypeBeforeMessage,
     DiagnosticGenArgsExpectedButGotNumArgs, DiagnosticTypeBeforeMessageAndSymbolAfter,
-    DiagnosticTyButGot, DiagnosticCustomComptDiag,
-    DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter,
+    DiagnosticTyButGot, DiagnosticCustomComptDiag, DiagnosticTypeBeforeMessageAndContractAfter,
     DiagnosticContractFnParamExpectedTyButGot, DiagnosticTypeAfterMessageAsMentioned,
     DiagnosticCanonicalTypeAfterMessage, DiagnosticAssocTypeConflict>;
 

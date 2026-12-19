@@ -948,6 +948,13 @@ class Context {
     [[nodiscard]] OptId<DefId> try_def_for_exec(ExecId eid) const;
 
     [[nodiscard]] OptId<GenericArgIdSliceId> generic_args_for_def(DefId did) const;
+    /// what an instance's `original` is, available even before its def value is set
+    [[nodiscard]] OptId<DefId> original_generic_def(DefId instance_did) const {
+        return instance_to_generic_def.at(instance_did);
+    }
+    /// the params that a def's generic args (its own, or else its parent's) are for
+    [[nodiscard]] std::optional<IdSlice<GenericParamId>>
+    try_generic_params_for_instance_def(DefId did) const;
 
     [[nodiscard]] CanonicalGenericArgsIdMapId make_generic_args_map_and_get_id();
 

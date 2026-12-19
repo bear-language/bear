@@ -474,7 +474,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             .ordered_members = ordered_defs,
             .contracts = contracts,
             .contract_spans_begin = contract_spans_begin,
-            .orginal = {},
+            .original = context.original_generic_def(did),
             .maybe_generic_args = maybe_generic_args,
         });
 
@@ -751,6 +751,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .param_types = param_types,
                                                .return_type = return_tid,
                                                .body = std::nullopt,
+                                               .original = context.original_generic_def(did),
                                                .maybe_generic_args = maybe_generic_args,
                                                .discardable = fn_decl.discardable,
                                                .takes_self = takes_self,
@@ -806,7 +807,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             DefContract{.funcs = context.freeze_id_vec(fns),
                         .associated_types = context.freeze_id_vec(associated_types),
                         .scope = contract_scope,
-                        .original = {},
+                        .original = context.original_generic_def(did),
                         .maybe_generic_args = maybe_generic_args});
         break;
     }
@@ -886,7 +887,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         context.def(did).set_value(DefVariant{
             .scope = variants_scope,
             .ordered_members = members,
-            .orginal = {},
+            .original = context.original_generic_def(did),
             .maybe_generic_args = maybe_generic_args,
         });
         // part of a cycle or a variation holds a poisoned aggregate by value
@@ -1310,12 +1311,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             auto d0 = context.emplace_diagnostic_with_message_value(
                 context.name_span_for_def(owner_did), diag_code::only_message_value_is_meaningful,
                 diag_type::error,
-                DiagnosticStructDoesNotDefineBlankForContract{
-                    .struct_name = owner_name,
-                    .func_name = ct_func_def.name,
-                    .contract_name = contract_def.name,
-                    .maybe_gen_args = contract_def.as<DefContract>().maybe_generic_args,
-                    .is_struct = owner_is_struct});
+                DiagnosticStructDoesNotDefineBlankForContract{.struct_name = owner_name,
+                                                              .func_name = ct_func_def.name,
+                                                              .contract_did = contract_did,
+                                                              .is_struct = owner_is_struct});
             dlinker.link(d0);
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 ct_func_def.span, diag_code::declared_in_contract_here, diag_type::note,
@@ -1363,12 +1362,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                                   : diag_code::not_a_function;
             auto d = context.emplace_diagnostic(
                 matching_def.span, diag_code::only_message_value_is_meaningful, diag_type::error,
-                DiagnosticStructDoesNotDefineBlankForContract{
-                    .struct_name = owner_name,
-                    .func_name = ct_func_def.name,
-                    .contract_name = contract_def.name,
-                    .maybe_gen_args = contract_def.as<DefContract>().maybe_generic_args,
-                    .is_struct = owner_is_struct},
+                DiagnosticStructDoesNotDefineBlankForContract{.struct_name = owner_name,
+                                                              .func_name = ct_func_def.name,
+                                                              .contract_did = contract_did,
+                                                              .is_struct = owner_is_struct},
                 DiagnosticSubCode{.sub_code = code});
             dlinker.link(d);
             note_if_from_other_impl();
@@ -1396,12 +1393,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             dlinker.link(context.emplace_diagnostic(
                 context.name_span_for_def(matched_fn_did),
                 diag_code::only_message_value_is_meaningful, diag_type::error,
-                DiagnosticStructDoesNotDefineBlankForContract{
-                    .struct_name = owner_name,
-                    .func_name = ct_func_def.name,
-                    .contract_name = contract_def.name,
-                    .maybe_gen_args = contract_def.as<DefContract>().maybe_generic_args,
-                    .is_struct = owner_is_struct},
+                DiagnosticStructDoesNotDefineBlankForContract{.struct_name = owner_name,
+                                                              .func_name = ct_func_def.name,
+                                                              .contract_did = contract_did,
+                                                              .is_struct = owner_is_struct},
                 DiagnosticSubCode{.sub_code
                                   = diag_code::function_signature_does_not_match_contract}));
             if (maybe_different_orig.has_value()) {
@@ -1516,10 +1511,8 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             dlinker.link(context.emplace_diagnostic_with_message_value(
                 contract_request_span, diag_code::does_not_satisfy_requires_clause_of,
                 diag_type::error,
-                DiagnosticTypeBeforeMessageAndSymbolWithMaybeGenArgsAfter{
-                    .tid = self_tid,
-                    .sid = contract_def.name,
-                    .maybe_gen_args = contract.maybe_generic_args}));
+                DiagnosticTypeBeforeMessageAndContractAfter{.tid = self_tid,
+                                                            .contract_did = contract_did}));
             dlinker.link(context.emplace_diagnostic(
                 requires_span, diag_code::requires_clause_is_false, diag_type::note));
             for (const AssocBinding& b : bindings) {

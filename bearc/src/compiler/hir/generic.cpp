@@ -159,18 +159,14 @@ CanonicalGenericArgsId CanonicalComptArgsTable::canonical(GenericArgIdSliceId id
     return new_cid;
 }
 
-std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id) {
-    HirSize nodes_left = TypeToString<DoConsiderMut>::MAX_NODES;
-    return gen_args_to_str(ctx, args_id, nodes_left);
-}
-
-std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& nodes_left) {
-    const auto args_slice = ctx.gen_arg_id_slice(args_id);
+static std::string gen_arg_slice_to_str(Context& ctx, IdSlice<GenericArgId> args_slice,
+                                        HirSize& nodes_left) {
     std::string str{};
-    str.reserve(static_cast<HirSize>(32 * args_slice.len())); // decent size, limit uneeded allocs
+    str.reserve(7 * args_slice.len()); // decent size, limit uneeded allocs
+                                       // 7 here becuz 2 * 14 = 14 chars fits in SSO
     str += "::";
     if (args_slice.len() > 1) {
-        str += "<";
+        str += '<';
     }
     for (HirSize i = 0; i < args_slice.len(); ++i) {
         str += gen_arg_to_str(ctx, ctx.gen_arg_id(args_slice.get(i)), nodes_left);
@@ -179,9 +175,38 @@ std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& 
         }
     }
     if (args_slice.len() > 1) {
-        str += ">";
+        str += '>';
     }
     return str;
+}
+
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& nodes_left) {
+    return gen_arg_slice_to_str(ctx, ctx.gen_arg_id_slice(args_id), nodes_left);
+}
+
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did,
+                            HirSize& nodes_left) {
+    const auto args_slice = ctx.gen_arg_id_slice(args_id);
+    HirSize len = args_slice.len();
+    if (const auto maybe_params = ctx.try_generic_params_for_instance_def(instance_did)) {
+        assert(maybe_params->len() == len);
+        const auto is_default = [&ctx, &maybe_params, &args_slice](HirSize i) {
+            const auto maybe_default
+                = ctx.gen_param_default(ctx.gen_param_id(maybe_params->get(i)));
+            return maybe_default.has_value()
+                   && equivalent_gen_arg(ctx, ctx.gen_arg_id(args_slice.get(i)),
+                                         maybe_default.as_id());
+        };
+        while (len > 0 && is_default(len - 1)) {
+            --len;
+        }
+    }
+    return len > 0 ? gen_arg_slice_to_str(ctx, args_slice.sub_slice_n(len), nodes_left) : "";
+}
+
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did) {
+    HirSize nodes_left = TypeToString<DoConsiderMut>::MAX_NODES;
+    return gen_args_to_str(ctx, args_id, instance_did, nodes_left);
 }
 
 std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, HirSize& nodes_left) {
@@ -207,20 +232,20 @@ std::string gen_param_to_string(Context& ctx, GenericParamId gid) {
     }
     // holds<GenericParamVariable>()
     str += type_to_string(ctx, gp.as<GenericParamVariable>().type);
-    str += " ";
+    str += ' ';
     str += ctx.symbol(gp.name);
     return str;
 }
 std::string gen_params_to_string(Context& ctx, IdSlice<GenericParamId> gid_slice) {
     std::string str;
-    str += "<";
+    str += '<';
     for (const auto gidx : gid_slice) {
         str += gen_param_to_string(ctx, ctx.gen_param_id(gidx));
         if (gidx != gid_slice.last_elem()) {
             str += ", ";
         }
     }
-    str += ">";
+    str += '>';
     return str;
 }
 
