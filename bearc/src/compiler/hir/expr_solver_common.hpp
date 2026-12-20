@@ -2004,10 +2004,6 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                 return {};
             }
         }
-        if (func_def.holds<DefFunction>() && func_def.as<DefFunction>().poisoned()) {
-            return {};
-        }
-
     } else {
         const ast_expr_t* called = expr->expr.fn_call.left_expr;
         if (called->type == AST_EXPR_ID) {
@@ -2293,6 +2289,11 @@ template <IsExprSolver Solver>
     }
 
     const auto prior_diag_cnt = context.diagnostic_count();
+    // not known for a generic function until it's instantiated
+    const auto is_poisoned = [func_did] {
+        const Def& func = context.def(func_did);
+        return func.holds<DefFunction>() && func.as<DefFunction>().poisoned();
+    };
 
     HirSize total_arg_cnt = 0;
     bool issue = false;
@@ -2320,7 +2321,7 @@ template <IsExprSolver Solver>
         IdSlice<DefId> members{};
         if (maybe_arg_into_tid.has_value()) {
             const Type& into_ty = context.type(maybe_arg_into_tid.as_id());
-            if (into_ty.holds<TypeStruct>()) {
+            if (into_ty.holds<TypeStruct>() && into_ty.as<TypeStruct>().anonymous) {
                 members
                     = context.def(into_ty.as<TypeStruct>().def_id).as<DefStruct>().ordered_members;
             }
@@ -2355,7 +2356,7 @@ template <IsExprSolver Solver>
         }
         const auto maybe_tuple
             = make_tuple_init(solver, eid_vec, Span{context, fid, arg}, all_compt);
-        if (maybe_tuple.empty() || !maybe_arg_into_tid.has_value()) {
+        if (maybe_tuple.empty() || !maybe_arg_into_tid.has_value() || is_poisoned()) {
             return maybe_tuple;
         }
         return check_solved_exec_against<Solver>(context, maybe_tuple.as_id(),
@@ -2628,6 +2629,11 @@ template <IsExprSolver Solver>
         }
     }
 
+    // the args had to be solved, but there's no whole signature to check them against
+    if (is_poisoned()) {
+        return false;
+    }
+
     const bool variadic_has_enough_args
         = context.def(func_did).as<DefFunction>().variadic
           && total_arg_cnt + (maybe_self_val.has_value() ? 1 : 0) >= params.len();
@@ -2683,13 +2689,11 @@ template <IsExprSolver Solver>
         }
     }
 
-    if (!context.def(func_did).as<DefFunction>().poisoned() && issue) {
-        if (context.diagnostic_count() > prior_diag_cnt) {
-            auto d = context.emplace_diagnostic_with_message_value(
-                context.name_span_for_def(func_did), diag_code::declared_here, diag_type::note,
-                DiagnosticSymbolBeforeMessage{.sid = fn_sid});
-            context.force_link_diagnostic(d);
-        }
+    if (issue && context.diagnostic_count() > prior_diag_cnt) {
+        auto d = context.emplace_diagnostic_with_message_value(
+            context.name_span_for_def(func_did), diag_code::declared_here, diag_type::note,
+            DiagnosticSymbolBeforeMessage{.sid = fn_sid});
+        context.force_link_diagnostic(d);
     }
 
     for (HirSize p = 0; !issue && p < params.len() && p < out_args.size(); ++p) {
@@ -2806,6 +2810,9 @@ template <IsExprSolver Solver>
     }
     const DefId struct_did
         = solver.get_def_visitor().visit_and_resolve_if_needed(ty.as<TypeStruct>().def_id);
+    if (context.is_poisoned_aggregate(struct_did)) {
+        return std::nullopt; // poisoned
+    }
     if (context.non_copyable_cause_for_def(struct_did) == struct_did) {
         context.emplace_diagnostic(span, diag_code::cannot_expand_a_struct_with_a_destructor,
                                    diag_type::error);

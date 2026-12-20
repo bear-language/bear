@@ -142,7 +142,6 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
         }
     }
     def_stack.push_back(def);
-    def_stack_cycled.push_back(false);
     const OptId<DefId> resolving_generic = context.enter_resolving(def);
     const Context::InstanceResolution instance = context.enter_instance_diags(def);
     context.set_resol_state_of(def, Def::resol_state::in_progress);
@@ -150,7 +149,6 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
     context.exit_instance_diags(instance);
     context.exit_resolving(resolving_generic);
     context.set_resol_state_of(def, Def::resol_state::resolved);
-    def_stack_cycled.pop_back();
     def_stack.pop_back();
     return d;
 }
@@ -465,8 +463,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                 poisoned |= !def.statik;
             }
         }
-        // part of a cycle
-        if (poisoned || def_stack_cycled.back()) {
+        if (poisoned) {
             context.poison_aggregate(did);
         }
         // set before contract satisfaction so it's available during it
@@ -827,7 +824,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         }
         context.def(did).set_value(
             DefUnion{.scope = context.scope_for_def(did), .ordered_members = members});
-        if (def_stack_cycled.back() || llvm::any_of(members, [this](const auto didx) {
+        if (llvm::any_of(members, [this](const auto didx) {
                 const Def& member = context.def(context.def_id(didx));
                 return !member.statik && member.holds<DefVariable>()
                        && context.type_is_poisoned_aggregate(member.as<DefVariable>().type_id);
@@ -898,7 +895,7 @@ DefId DefVisitor::resolve_def(DefId did) {
             .original = context.original_generic_def(did),
             .maybe_generic_args = maybe_generic_args,
         });
-        // part of a cycle or a variation holds a poisoned aggregate by value
+        // a variation holds a poisoned aggregate by value
         const auto holds_poisoned = [this](IdSlice<DefId> fields) {
             return llvm::any_of(fields, [this](const auto field_didx) {
                 const auto maybe_field
@@ -912,7 +909,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                           });
             });
         };
-        if (def_stack_cycled.back() || holds_poisoned(members)) {
+        if (holds_poisoned(members)) {
             context.poison_aggregate(did);
         }
 
@@ -1005,11 +1002,10 @@ void DefVisitor::report_cycle(DefId culprit, diag_code code) {
 
     DiagnosticId prev_diag = accomplice_diag;
 
-    // mark everything from the origin up as part of the cycle, so the aggregates in it know once
-    // they finish resolving
-    if (const auto it = std::ranges::find(def_stack, culprit); it != def_stack.end()) {
-        std::fill(def_stack_cycled.begin() + (it - def_stack.begin()), def_stack_cycled.end(),
-                  true);
+    // right away, since a member may ask for the layout of an aggregate that's still resolving
+    for (const DefId did :
+         std::ranges::subrange(std::ranges::find(def_stack, culprit), def_stack.end())) {
+        context.poison_aggregate(did);
     }
 
     for (auto it = def_stack.rbegin(); it != def_stack.rend(); it++) {
@@ -1110,6 +1106,7 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
             } else if (!pack_ty.holds<TypeStruct>() || !pack_ty.as<TypeStruct>().anonymous) {
                 context.emplace_diagnostic(span, diag_code::pack_param_must_have_a_tuple_type,
                                            diag_type::error);
+                return freeze_params(true); // poisoned
             }
         }
         context.report_if_c_abi_array(func_def,

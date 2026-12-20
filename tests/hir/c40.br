@@ -1,0 +1,29 @@
+// tests/hir/c40.br
+
+// testing that broken structs don't crash things reading their members or layout
+
+struct Bad { i32 a; Nope b; } // oops
+fn two(i32 a, i32 b) -> i32 => a + b
+fn spread(Bad b) -> i32 => two(b...)
+
+fn pack(Bad... _b) {;} // oops, not a tuple
+fn call_pack() { pack(1, 2); }
+
+contract Two { mt two(i32 a, i32 b); }
+struct S has Two {
+    mt two(Bad... _b) {;} // oops, not a tuple
+}
+
+struct Cir {
+    Cir c;                                    // oops
+    var _ = @static_assert @sizeof(Cir) > 0; // oops
+}
+
+// calls w/ a poisoned signature only report issues with the args themselves
+struct M { mt m(Nope a) {;} } // oops
+fn f(Nope a) {;}              // oops
+fn calls(M m, i32 used) {
+    f(1, 2);
+    f(zz); // oops
+    m.m(used);
+}
