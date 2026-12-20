@@ -77,17 +77,7 @@ class TypeResolver {
             const Def& def = context.def(did);
 
             if (def.holds<DefDeftype>()) {
-                if (mut && is_deftype && context.type(def.as<DefDeftype>().type).holds<TypeRef>()) {
-                    report_mut_on_ref(def.as<DefDeftype>().type, span);
-                }
-                const Type& orig_type = context.type(def.as<DefDeftype>().type);
-
-                // make the true type
-                TypeId new_tid = context.emplace_type(orig_type.value, span,
-                                                      mut); // rebind mut here
-
-                return context.emplace_type(TypeDeftype{.true_type = new_tid, .definition = did},
-                                            span, mut);
+                return deftype_type(did, span, mut);
             }
 
             if (is_deftype) {
@@ -164,22 +154,37 @@ class TypeResolver {
         }
 
         if (maybe) {
-            const auto& def = context.def(maybe.as_id());
-            auto d0 = context.emplace_diagnostic_with_message_value(
-                id_span, diag_code::is_not_a_type, diag_type::error,
-                DiagnosticSymbolBeforeMessage{def.name});
-
-            auto d1 = context.emplace_diagnostic_with_message_value(
-                def.span, diag_code::declared_here, diag_type::note,
-                DiagnosticSymbolBeforeMessage{.sid = def.name});
-
-            context.link_diagnostic(d0, d1);
-
+            report_not_a_type(maybe.as_id(), id_span);
             return {};
         }
 
         context.report_use_of_undeclared(scope, scope_kind::type, sid_slice, id_span);
         return {};
+    }
+
+    TypeId deftype_type(DefId did, Span span, bool mut) {
+        const TypeId orig_tid = context.def(did).as<DefDeftype>().type;
+        const Type& orig_type = context.type(orig_tid);
+        const ast_stmt_t* node = context.def_ast_node(did);
+        // skip generated deftypes (e.g. generic params)
+        if (mut && node && node->type == AST_STMT_DEFTYPE && orig_type.holds<TypeRef>()) {
+            report_mut_on_ref(orig_tid, span);
+        }
+        // make the true type
+        const TypeId new_tid = context.emplace_type(orig_type.value, span, mut); // rebind mut here
+        return context.emplace_type(TypeDeftype{.true_type = new_tid, .definition = did}, span,
+                                    mut);
+    }
+
+    void report_not_a_type(DefId did, Span span) {
+        const Def& def = context.def(did);
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic_with_message_value(
+            span, diag_code::is_not_a_type, diag_type::error,
+            DiagnosticSymbolBeforeMessage{.sid = def.name}));
+        dl.link(context.emplace_diagnostic_with_message_value(
+            def.span, diag_code::declared_here, diag_type::note,
+            DiagnosticSymbolBeforeMessage{.sid = def.name}));
     }
 
     void report_mut_on_ref(TypeId ref_tid, Span span) {
@@ -506,8 +511,18 @@ class TypeResolver {
     OptId<TypeId> generic_instance_type(DefId instance_did,
                                         OptId<GenericArgIdSliceId> maybe_gen_args, Span span,
                                         bool mut, bool need_layout_info) {
-        need_layout_info ? def_visitor.visit_as_dependent(instance_did)
-                         : def_visitor.visit_as_transparent(instance_did);
+        const ast_stmt_t* node = context.def_ast_node(instance_did);
+        const bool is_deftype = node && node->type == AST_STMT_DEFTYPE;
+        need_layout_info || is_deftype ? def_visitor.visit_as_dependent(instance_did)
+                                       : def_visitor.visit_as_transparent(instance_did);
+
+        // e.g. `Foo..ValueType::i32`
+        if (context.def(instance_did).holds<DefDeftype>()) {
+            return deftype_type(instance_did, span, mut);
+        }
+        if (is_deftype) {
+            return {}; // already reported
+        }
 
         // the instance's own args include defaults
         if (const auto maybe_own = context.generic_args_for_def(instance_did)) {
@@ -528,7 +543,11 @@ class TypeResolver {
                                                     .generic = true},
                                         span, mut);
         }
-        return {}; // oops
+        if (node && node->type == AST_STMT_UNION_DEF) {
+            return context.emplace_type(TypeUnion{.def_id = instance_did}, span, mut);
+        }
+        report_not_a_type(instance_did, span);
+        return {};
     }
 
     // anonymous struct of the generic applied to each run of the struct's members

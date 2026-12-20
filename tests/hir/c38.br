@@ -1,0 +1,14 @@
+// tests/hir/c38.br
+
+// testing deftypes and unions nested in generics, which used to be dropped w/o diags
+
+struct Foo<T> {
+    deftype Val = T;
+    union Either { T t; u8 b; }
+}
+contract Con<T> {}
+
+fn param(Foo..Val::i32 x, Foo..Either::i32 e) -> i32 => x + e.t
+fn ret() -> Foo..Val::i32 => ""  // oops, not an i32
+Foo..Val::i32 _0 = true;         // oops, same
+fn not_a_type(Con::i32 _x) {;}   // oops
