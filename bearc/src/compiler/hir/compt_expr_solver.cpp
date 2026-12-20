@@ -3345,7 +3345,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
         }
         return {};
     }
-    context.do_todo_diagnostic(span, sid ? sid.value() : OptId<SymbolId>{});
+    context.do_todo_diagnostic(span, sid ? sid.value() : OptId<SymbolId>{}, diag_type::error);
     // cuz todo poisons yo:
     return {};
 }

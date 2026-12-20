@@ -33,7 +33,7 @@ struct Place {
     llvm::Type* type;
 };
 
-enum class rt_panic : uint8_t { msg, bounds, slice, count };
+enum class rt_panic : uint8_t { msg, todo, bounds, slice, count };
 
 using StrGlobalCache = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 using LocalSlotMap = llvm::DenseMap<hir::HirId, Place>;

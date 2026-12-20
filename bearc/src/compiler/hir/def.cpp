@@ -886,7 +886,7 @@ class HirPrettyPrinter {
                 }
             },
             [&](const ExecPanic& t) {
-                keyword("@panic");
+                keyword(t.todo ? "@todo" : "@panic");
                 if (t.message.has_value()) {
                     out += '(';
                     print_exec(t.message.as_id());

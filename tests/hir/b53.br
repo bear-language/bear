@@ -1,4 +1,6 @@
-// tests/hir/a52.br
+// tests/hir/b53.br
+
+// @todo errors at compile-time, but only warns at runtime (where it panics)
 
 var _0 = @todo;
 var _1 = @todo("123");
@@ -7,7 +9,7 @@ var _2 = @todo("yo dawg resolve this");
 fn main() {
     var _ = @todo;
     var _ = @todo("foo");
-    var _ = @todo + 5;
+    var _ = @todo + 5; // oops, has no type here
     var _ = foo(bar);
     foo(@todo);
     var _ = get();

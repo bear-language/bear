@@ -72,6 +72,8 @@ struct ExecYield {
 struct ExecPanic {
     OptId<ExecId> message;
     OptId<TypeId> result_tid;
+    /// from `@todo`, which only changes what's printed
+    bool todo{false};
 };
 
 /// models a named l-value

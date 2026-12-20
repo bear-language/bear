@@ -975,11 +975,12 @@ llvm::Value* lower_panic(CodeGen& cg, ExecId eid, const ExecPanic& panic) {
                                     llvm::ConstantInt::get(raw_len->getType(), INT32_MAX)),
             b.getInt32Ty());
     } else {
-        static constexpr std::string_view default_msg = "explicit panic";
+        const std::string_view default_msg = panic.todo ? "unresolved todo" : "explicit panic";
         len = b.getInt32(default_msg.size());
         ptr = cg.str_global_for(cg.get_hir_context().symbol_id(default_msg));
     }
-    cg.emit_panic(rt_panic::msg, {len, ptr}, ctx.exec(eid).span);
+    cg.emit_panic(panic.todo && panic.message.has_value() ? rt_panic::todo : rt_panic::msg,
+                  {len, ptr}, ctx.exec(eid).span);
     continue_in_dead_block(cg);
     if (panic.result_tid.empty()) {
         return nullptr;

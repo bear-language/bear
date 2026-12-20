@@ -2,10 +2,6 @@
 
 #### priority
 
-- [ ] `@assert` at runtime like `@panic`, but only reaches cg in debug
-
-- [ ] `@todo` has the same behavior as panic w/ different messages
-
 - [ ] tests: 
     - [ ] add std tests to fuzz, probably also cg tests 
     - [ ] fix peak broken peak RSS stats on small program perf tests on linux

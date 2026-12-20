@@ -47,8 +47,8 @@
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/SplitModule.h"
 #include <algorithm>
-#include <atomic>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
@@ -87,9 +87,9 @@ std::unique_ptr<llvm::TargetMachine> CodeGen::make_target_machine() const {
         llvm::CodeGenOptLevel::None, llvm::CodeGenOptLevel::Less, llvm::CodeGenOptLevel::Default,
         llvm::CodeGenOptLevel::Aggressive};
     const llvm::TargetOptions opts;
-    return std::unique_ptr<llvm::TargetMachine>{target->createTargetMachine(
-        mod->getTargetTriple(), "generic", "", opts, llvm::Reloc::PIC_, std::nullopt,
-        cg_opt_levels.at(args.opt_level))};
+    return std::unique_ptr<llvm::TargetMachine>{
+        target->createTargetMachine(mod->getTargetTriple(), "generic", "", opts, llvm::Reloc::PIC_,
+                                    std::nullopt, cg_opt_levels.at(args.opt_level))};
 }
 
 void CodeGen::lower_functions() {
@@ -165,9 +165,9 @@ llvm::Function* CodeGen::panic_fn(rt_panic kind, llvm::ArrayRef<llvm::Value*> ar
         return fn;
     }
     static constexpr std::array<const char*, std::to_underlying(rt_panic::count)> names{
-        "bear.panic", "bear.panic.bounds", "bear.panic.slice"};
+        "bear.panic", "bear.panic.todo", "bear.panic.bounds", "bear.panic.slice"};
     static constexpr std::array<const char*, std::to_underlying(rt_panic::count)> fmts{
-        "%.*s", "index out of bounds: the len is %zu but the index is %zu",
+        "%.*s", "unresolved todo: %.*s", "index out of bounds: the len is %zu but the index is %zu",
         "slice range %zu%s%zu is invalid for len %zu"};
     const auto k = std::to_underlying(kind);
     llvm::Type* ptr = builder.getPtrTy();
@@ -381,8 +381,8 @@ bool CodeGen::emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& ob
     static constexpr size_t MIN_FNS_PER_PART = 256;
     const size_t fn_cnt
         = llvm::count_if(*mod, [](const llvm::Function& f) { return !f.isDeclaration(); });
-    const unsigned part_cnt = std::clamp<size_t>(fn_cnt / MIN_FNS_PER_PART, 1,
-                                                 std::max(1u, llvm::thread::hardware_concurrency()));
+    const unsigned part_cnt = std::clamp<size_t>(
+        fn_cnt / MIN_FNS_PER_PART, 1, std::max(1u, llvm::thread::hardware_concurrency()));
     if (part_cnt == 1) {
         llvm::raw_svector_ostream out{objs.emplace_back()};
         return emit_object_to(*target_machine, *mod, out);
@@ -528,8 +528,7 @@ bool CodeGen::emit_executable() {
         }
     }};
     const std::string_view exe_ext = mod->getTargetTriple().isOSWindows() ? ".exe" : "";
-    return write_temp_objects(objs, obj_paths)
-           || link(obj_paths, output_path("", exe_ext), false);
+    return write_temp_objects(objs, obj_paths) || link(obj_paths, output_path("", exe_ext), false);
 }
 
 bool CodeGen::emit() {

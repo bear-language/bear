@@ -2295,12 +2295,12 @@ TypeId Context::with_written_mut(TypeId inferred_tid, TypeId written_tid) {
     return emplace_type(inferred.value, inferred.span, written.mut);
 }
 
-DiagnosticId Context::do_todo_diagnostic(Span span, OptId<SymbolId> maybe_sid) {
+DiagnosticId Context::do_todo_diagnostic(Span span, OptId<SymbolId> maybe_sid, diag_type type) {
     if (maybe_sid.empty()) {
-        return emplace_diagnostic(span, diag_code::todo_here, diag_type::error);
+        return emplace_diagnostic(span, diag_code::todo_here, type);
     }
     return emplace_diagnostic_with_message_value(
-        span, diag_code::todo_here_colon, diag_type::error,
+        span, diag_code::todo_here_colon, type,
         DiagnosticSymbolAfterMessage{.sid = maybe_sid.as_id()});
 }
 

@@ -1,0 +1,7 @@
+// tests/cg/66.br
+
+fn later() -> i32 => @todo
+
+fn main() -> i32 {
+    return later();
+}

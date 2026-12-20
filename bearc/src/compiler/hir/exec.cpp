@@ -2400,7 +2400,7 @@ std::string exec_to_string(Context& ctx, ExecId eid) {
             return str;
         },
         [&ctx](const ExecPanic& t) -> std::string {
-            std::string str{"@panic"};
+            std::string str{t.todo ? "@todo" : "@panic"};
             if (t.message.has_value()) {
                 str += '(';
                 str += exec_to_string(ctx, t.message.as_id());

@@ -212,7 +212,6 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_ALIGNOF:
     case AST_EXPR_SAME_TYPE:
     case AST_EXPR_SIZEOF:
-    case AST_EXPR_TUDU:
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_DEBUG:
@@ -264,6 +263,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_PTR_READ:
         maybe_eid = handle_ptr_read(fid, lctx, expr);
         break;
+    case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         maybe_eid = handle_panic(fid, lctx, expr, into_tid);
         break;
@@ -1720,7 +1720,6 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     case AST_EXPR_SAME_TYPE:
     case AST_EXPR_SIZEOF:
     case AST_EXPR_TYPE_ID:
-    case AST_EXPR_TUDU:
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_DEBUG:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr);
@@ -1753,6 +1752,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ptr_write(fid, lctx, expr);
     case AST_EXPR_PTR_READ:
         return handle_ptr_read(fid, lctx, expr);
+    case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         return handle_panic(fid, lctx, expr);
     case AST_EXPR_ASSERT:
@@ -2354,9 +2354,9 @@ OptId<ExecId> RuntimeSolver::handle_ternary_if(FileId fid, LexicalCtx lctx, cons
         for (ExecId* eid : {&then_eid, &else_eid}) {
             if (untyped_panic(*eid)) {
                 const Exec& exec = context.exec(*eid);
-                *eid = context.emplace_exec(
-                    ExecPanic{.message = exec.as<ExecPanic>().message, .result_tid = result_tid},
-                    exec.span);
+                ExecPanic panic = exec.as<ExecPanic>();
+                panic.result_tid = result_tid;
+                *eid = context.emplace_exec(panic, exec.span);
             }
         }
         bool cooked = false;
@@ -2755,8 +2755,20 @@ OptId<ExecId> RuntimeSolver::handle_panic(FileId fid, LexicalCtx lctx, const ast
             return {};
         }
     }
-    return context.emplace_exec(ExecPanic{.message = maybe_msg_eid, .result_tid = maybe_into_tid},
-                                Span{context, fid, expr});
+    const Span span{context, fid, expr};
+    const bool todo = expr->type == AST_EXPR_TUDU;
+    if (todo) {
+        OptId<SymbolId> maybe_sid{};
+        if (maybe_msg_eid.has_value()) {
+            const Exec& msg = context.exec(maybe_msg_eid.as_id());
+            if (msg.holds<ExecConst>() && msg.as<ExecConst>().holds<SymbolId>()) {
+                maybe_sid = msg.as<ExecConst>().as<SymbolId>();
+            }
+        }
+        context.do_todo_diagnostic(span, maybe_sid, diag_type::warning);
+    }
+    return context.emplace_exec(
+        ExecPanic{.message = maybe_msg_eid, .result_tid = maybe_into_tid, .todo = todo}, span);
 }
 
 OptId<ExecId> RuntimeSolver::handle_assert(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {

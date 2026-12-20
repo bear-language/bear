@@ -156,6 +156,10 @@ TESTS = [
     (["cg/63.br", "-g"], PANIC, ("x too small", "cg/63.br:6:5")),
     (["cg/64.br"], 0),
     (["cg/64.br", "-g"], PANIC, ("assertion failed", "cg/64.br:5:5")),
+    (["cg/65.br"], PANIC, ("unresolved todo: small n", "cg/65.br:7:35")),
+    (["cg/65.br", "-g"], PANIC, ("unresolved todo: small n", "cg/65.br:7:35")),
+    (["cg/66.br"], PANIC, ("unresolved todo", "cg/66.br:3:22")),
+    (["cg/66.br", "-g"], PANIC, ("unresolved todo", "cg/66.br:3:22")),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],

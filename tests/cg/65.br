@@ -1,0 +1,14 @@
+// tests/cg/65.br
+
+// testing that @todo is a @panic with its own messages
+
+fn name(i32 n) -> str => "small n" if n < 3 else "big n"
+fn half(i32 n) -> i32 {
+    var res = n / 2 if n > 3 else @todo(name(n));
+    return res;
+}
+
+fn main() -> i32 {
+    i32 a = half(8);
+    return half(a - 2);
+}
