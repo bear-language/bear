@@ -42,9 +42,14 @@ hid fn takes_held::<I, F>() -> bool =>
 fn map<I has(Iterator), F has(Callable)>(I iter, F f) -> Map<I, F> => Map..new(iter, f)
 
 /// `iter.collect()`, where `C` has a static `from_iter`
-fn collect<C, I>(I iter) -> C => C..from_iter(iter) 
-        if compt !@err(!@defined(C..from_iter), "`C` aka `" + @type_to_str(decay  C) + "` does not have from_iter") 
-        else @panic
+fn collect<C, I>(I iter) -> C {
+    if compt !@err(!@defined(C..from_iter), "`C` aka `" + @type_to_str(decay  C) + "` does not have from_iter") {
+        return C..from_iter(iter);
+    } else {
+        var _ = iter;
+        @panic;
+    }
+}
 
 /// `iter.sum(f)`, where `iter` is an `Iterator` and `f` has `Plus` or is numeric
 fn sum<I has Iterator>(I iter) -> decay I..Held {
@@ -65,4 +70,27 @@ fn sum<I has Iterator>(I iter) -> decay I..Held {
     }
 
     return accum;
+}
+
+/// `iter.filter(f)`, where `iter` is an `Iterator` and `f` has `Plus` or is numeric
+fn filter<I has Iterator, F has Callable>(I iter, F f) -> std..ArrList..IntoIter<decay I..Held, decay I..Held> {
+    deftype Ty = decay I..Held;
+
+    compt var FAIL = @err(!@same_type(F..ReturnType, bool), "`f` of type `F` aka `" + @type_to_str(decay F) + "` is not a predicate since it does not return `bool`");
+
+
+    if compt FAIL {
+        std..ArrList::Ty list;
+        var _ = f;
+        var _ = iter;
+        return list.into_iter();
+    } else {
+        mut std..ArrList::Ty list;
+        for &Ty x in iter { 
+            if (f(x)) {
+                list.push(x);
+            }
+        }
+        return list.into_iter();
+    }
 }

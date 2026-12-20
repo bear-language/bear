@@ -60,7 +60,7 @@ DIAG_TESTS = [
     ("std/arrlist_hir.br", 6),
     ("std/sync_hir.br", 13),
     ("std/function_hir.br", 6),
-    ("std/functional_hir.br", 17),
+    ("std/functional_hir.br", 16),
 ]
 
 SUMMARY = re.compile(r"^(\d+) (?:error|warning|note|tip)s? generated\.$", re.MULTILINE)

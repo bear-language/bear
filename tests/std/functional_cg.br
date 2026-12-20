@@ -82,5 +82,11 @@ fn main() -> i32 {
         @panic("shucks alive!");
     }
 
+    ArrList::i32 f = e.iter().filter(|i32 x| => x < 8).collect();
+
+    if (e.iter().sum() != f.iter().sum()) {
+        @panic("shucks alive!");
+    }
+
     return accum;
 }

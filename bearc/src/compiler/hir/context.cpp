@@ -5698,7 +5698,8 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                             maybe_did.has_value()) {
                             const Def& d = def(maybe_did.as_id());
                             dl.link(emplace_diagnostic_with_message_value(
-                                d.span, diag_code::declared_here_without_necessary_contracts,
+                                name_span_for_def(maybe_did.as_id()),
+                                diag_code::declared_here_without_necessary_contracts,
                                 diag_type::note, DiagnosticSymbolBeforeMessage{.sid = d.name}));
                         }
                     }

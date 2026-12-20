@@ -22,4 +22,5 @@ fn main() {
     var _4 = nums.iter().collect(); // oops, nothing gives the container
     var _5 = nums.iter().map(5); // oops, not a `Callable`, shouldn't cascade
     var _4 = nums.map(|i32 x| => x * 2); // oops, forgot `.iter()`, shouldn't cascade
+    var _5 = nums.iter().filter(|ArrList::i32 x| => x); // oops, not a predicate, shouldn't cascade
 }
