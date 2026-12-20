@@ -1216,7 +1216,7 @@ template <IsExprSolver Solver>
     if (unwrapped->type == AST_EXPR_DIAGNOSTIC) {
         return solve_diag_expr_impl(solver, fid, scope, unwrapped, &inner_diag);
     }
-    if (unwrapped->type == AST_EXPR_STATIC_ASSERT) {
+    if (unwrapped->type == AST_EXPR_STATIC_ASSERT || unwrapped->type == AST_EXPR_ASSERT) {
         return solve_static_assert_impl(solver, fid, scope, unwrapped, &inner_diag);
     }
     return ComptExprSolver{solver.get_def_visitor()}.solve_expr(
@@ -1238,7 +1238,7 @@ template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_static_assert_impl(Solver& solver, FileId fid, ScopeId scope,
                                                      const ast_expr_t* sass_expr,
                                                      OptId<DiagnosticId>* nested_out) {
-    assert(sass_expr->type == AST_EXPR_STATIC_ASSERT);
+    assert(sass_expr->type == AST_EXPR_STATIC_ASSERT || sass_expr->type == AST_EXPR_ASSERT);
     Context& context = solver.get_context();
     ComptExprSolver compt{solver.get_def_visitor()};
 

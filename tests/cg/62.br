@@ -1,0 +1,23 @@
+// tests/cg/62.br
+
+// testing that @assert only runs in debug, and drops what it makes or moves either way
+
+import "std/print.br";
+
+struct Owned has Destruct {
+    i32 x;
+    mt mut destruct() { std..println("drop"); }
+    mt get() -> i32 => self.x
+}
+fn make(i32 x) -> Owned { std..println("make"); return Owned{.x = x}; }
+fn eat(Owned o) -> bool { std..println("eat"); return o.x > 0; }
+
+fn main() -> i32 {
+    Owned a = make(1);
+    @assert(eat(a));
+    Owned b = make(2);
+    @assert(make(3).get() == 3, "not reached" if eat(b) else "");
+    bool ok = @assert 1 < b.get();
+    std..println("end");
+    return 42 if ok else 1;
+}

@@ -479,6 +479,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     case TOK_ALL_MEMBERS_HAVE_CONTRACT:
         return parse_expr_has_contract(p);
     case TOK_STATIC_ASSERT:
+    case TOK_ASSERT:
         return parse_expr_static_assert(p);
     case TOK_INFERABLE_AS:
         return parse_expr_inferable_as(p);
@@ -705,9 +706,10 @@ ast_expr_t* parse_expr_type_to_str(parser_t* p) {
 ast_expr_t* parse_expr_static_assert(parser_t* p) {
     ast_expr_t* ex = parser_alloc_expr(p);
 
-    ex->type = AST_EXPR_STATIC_ASSERT;
+    const bool runtime = parser_peek_match(p, TOK_ASSERT);
+    ex->type = runtime ? AST_EXPR_ASSERT : AST_EXPR_STATIC_ASSERT;
 
-    token_t* stass_tkn = parser_expect_token(p, TOK_STATIC_ASSERT);
+    token_t* stass_tkn = parser_expect_token(p, runtime ? TOK_ASSERT : TOK_STATIC_ASSERT);
 
     if (!stass_tkn) {
         return parser_sync_expr(p);

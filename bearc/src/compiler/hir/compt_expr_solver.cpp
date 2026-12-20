@@ -336,6 +336,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_BORROW:
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_STATIC_ASSERT:
+    case AST_EXPR_ASSERT:
     case AST_EXPR_DEFINED:
     case AST_EXPR_HAS_CONTRACT:
     case AST_EXPR_INFERABLE_AS:
@@ -571,6 +572,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_TYPE_TO_STR:
         return guard_type_mismatch(handle_type_to_str(fid, scope, expr));
     case AST_EXPR_STATIC_ASSERT:
+    case AST_EXPR_ASSERT:
         return guard_type_mismatch(handle_static_assert(fid, scope, expr));
     case AST_EXPR_DEFINED:
         return guard_type_mismatch(handle_defined(fid, scope, expr));
@@ -1044,6 +1046,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = handle_type_to_str(fid, scope, expr);
         break;
     case AST_EXPR_STATIC_ASSERT:
+    case AST_EXPR_ASSERT:
         maybe_eid = handle_static_assert(fid, scope, expr);
         break;
     case AST_EXPR_LITERAL:
@@ -1892,6 +1895,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_TYPE_KIND_QUERY:
     case AST_EXPR_DIAGNOSTIC:
     case AST_EXPR_STATIC_ASSERT:
+    case AST_EXPR_ASSERT:
     case AST_EXPR_ALIGNOF:
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_SIZEOF:

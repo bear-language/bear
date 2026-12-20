@@ -674,7 +674,8 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_closing_green_brace();
         break;
     case AST_EXPR_STATIC_ASSERT:
-        print_title("@static_assert");
+    case AST_EXPR_ASSERT:
+        print_title(expr.type == AST_EXPR_ASSERT ? "@assert" : "@static_assert");
         pretty_print_expr(expr.expr.static_assert_expr.inner);
         if (expr.expr.static_assert_expr.maybe_string) {
             pretty_print_expr(expr.expr.static_assert_expr.maybe_string);

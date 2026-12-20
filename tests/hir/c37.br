@@ -1,0 +1,28 @@
+// tests/hir/c37.br
+
+// testing @assert
+
+compt fn small(i32 x) -> i32 => x if @assert(x < 3, "too big") else 0
+compt i32 _0 = small(1);
+compt i32 _1 = small(5); // oops
+var _2 = @assert(1 == 1);
+var _3 = @assert 1 == 2; // oops
+
+struct FourBytes<T> { T t; compt bool _ = @assert(@sizeof(T) == 4); }
+deftype _4 = FourBytes<i32>;
+deftype _5 = FourBytes<u8>; // oops
+
+struct Owned has Destruct { i32 x; mt mut destruct() {;} }
+fn eat(Owned o) -> bool => o.x > 0
+
+fn run(i32 x) -> bool {
+    @assert(x > 3);
+    @assert x > 3, "x too small";
+    @static_assert(true); 
+    @assert(x);        // oops, not a bool
+    @assert(x > 3, 5); // oops, not a str
+    Owned o = Owned{.x = x};
+    @assert(eat(o));
+    eat(o); // oops, moved even though release won't run the assert
+    return @assert(x > 3) && x < 9;
+}

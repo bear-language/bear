@@ -73,6 +73,7 @@ typedef enum ast_expr_type {
     AST_EXPR_PTR_READ,
 
     AST_EXPR_PANIC,
+    AST_EXPR_ASSERT, // shares static_assert_expr
     AST_EXPR_IN_COMPT,
     AST_EXPR_DEBUG,
 

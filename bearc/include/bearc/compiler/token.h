@@ -103,7 +103,7 @@ typedef enum token_type {
     TOK_MUT, // example: mut i32
     TOK_HAS,
     TOK_DEFTYPE,
-    TOK_VARIANT, // scoped/type-checked enums
+    TOK_VARIANT,  // scoped/type-checked enums
     TOK_IMPLICIT, // implicit variant fields
     // memory location identifiers
     TOK_STATIC,
@@ -125,32 +125,33 @@ typedef enum token_type {
 
     // @____ style builtins
 
-    TOK_SAME_TYPE,           // @same_type
-    TOK_TYPE_TO_STR,         // @type_to_str
-    TOK_STATIC_ASSERT,       // @static_assert
-    TOK_DEFINED,             // @defined
-    TOK_HAS_CONTRACT,        // @has_contract
+    TOK_SAME_TYPE,                 // @same_type
+    TOK_TYPE_TO_STR,               // @type_to_str
+    TOK_STATIC_ASSERT,             // @static_assert
+    TOK_DEFINED,                   // @defined
+    TOK_HAS_CONTRACT,              // @has_contract
     TOK_ALL_MEMBERS_HAVE_CONTRACT, // @all_members_have_contract
-    TOK_INFERABLE_AS,        // @inferable_as
-    TOK_IS_STRUCT,           // @is_struct
-    TOK_IS_UNION,            // @is_union
-    TOK_IS_VARIANT,          // @is_variant
-    TOK_IS_FN_PTR,           // @is_fn_ptr
-    TOK_ERR,                 // @err
-    TOK_WARN,                // @warn
-    TOK_NOTE,                // @note
-    TOK_HELP,                // @help
-    TOK_MEMBERS_OF,          // @members_of
-    TOK_STATICS_OF,          // @statics_of
-    TOK_REFLECTED_ID,        // @id
-    TOK_REFLECTED_SCOPED_ID, // @scoped_id
-    TOK_TYPE_ID,             // @type_id
-    TOK_TUDU,                // @todo
-    TOK_PTR_WRITE,           // @ptr_write
-    TOK_PTR_READ,            // @ptr_read
-    TOK_PANIC,               // @panic
-    TOK_IN_COMPT,            // @in_compt
-    TOK_DEBUG,               // @debug
+    TOK_INFERABLE_AS,              // @inferable_as
+    TOK_IS_STRUCT,                 // @is_struct
+    TOK_IS_UNION,                  // @is_union
+    TOK_IS_VARIANT,                // @is_variant
+    TOK_IS_FN_PTR,                 // @is_fn_ptr
+    TOK_ERR,                       // @err
+    TOK_WARN,                      // @warn
+    TOK_NOTE,                      // @note
+    TOK_HELP,                      // @help
+    TOK_MEMBERS_OF,                // @members_of
+    TOK_STATICS_OF,                // @statics_of
+    TOK_REFLECTED_ID,              // @id
+    TOK_REFLECTED_SCOPED_ID,       // @scoped_id
+    TOK_TYPE_ID,                   // @type_id
+    TOK_TUDU,                      // @todo
+    TOK_PTR_WRITE,                 // @ptr_write
+    TOK_PTR_READ,                  // @ptr_read
+    TOK_PANIC,                     // @panic
+    TOK_ASSERT,                    // @assert
+    TOK_IN_COMPT,                  // @in_compt
+    TOK_DEBUG,                     // @debug
 
     // constructs
     TOK_REQUIRES,

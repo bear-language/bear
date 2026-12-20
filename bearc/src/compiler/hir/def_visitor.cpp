@@ -397,6 +397,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         // compile-time
         if (!maybe_compt_eid.has_value()) {
             if (!context.def(did).compt && var_init_decl.rhs->type != AST_EXPR_STATIC_ASSERT
+                && var_init_decl.rhs->type != AST_EXPR_ASSERT
                 && context.last_diagnostic_chain_contains(diag_code::cannot_resolve_at_compt)) {
                 const auto d = context.emplace_diagnostic(
                     Span{context, context.def(did).span.file_id, stmt->stmt.var_init_decl.rhs},
@@ -1638,7 +1639,8 @@ bool DefVisitor::any_member_check_fails(IdSlice<DefId> static_defs) {
             continue;
         }
         const ast_expr_type_e init_type = node->stmt.var_init_decl.rhs->type;
-        if (init_type != AST_EXPR_DIAGNOSTIC && init_type != AST_EXPR_STATIC_ASSERT) {
+        if (init_type != AST_EXPR_DIAGNOSTIC && init_type != AST_EXPR_STATIC_ASSERT
+            && init_type != AST_EXPR_ASSERT) {
             continue;
         }
         visit_as_independent(did);

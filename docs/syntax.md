@@ -84,6 +84,7 @@
         - `@ptr_write` `(` Expression `,` Expression `)`
         - `@ptr_read` `(` Expression `)`
         - `@panic` \[`(` Expression `)`]?
+        - `@assert` `(` Expression \[, Expression]? `)`, parentheses may be elided
         - `@in_compt`
         - `@debug`
 #### Statements

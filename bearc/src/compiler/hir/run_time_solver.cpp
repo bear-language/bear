@@ -267,6 +267,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_PANIC:
         maybe_eid = handle_panic(fid, lctx, expr, into_tid);
         break;
+    case AST_EXPR_ASSERT:
+        maybe_eid = handle_assert(fid, lctx, expr);
+        break;
     case AST_EXPR_BINARY:
         maybe_eid = handle_binary_expr(fid, lctx, expr, into_tid);
         break;
@@ -1133,6 +1136,13 @@ OptId<ExecId> RuntimeSolver::handle_block(FileId fid, LexicalCtx lctx, InProgres
     return maybe_eid;
 }
 
+static const ast_expr_t* get_canon_expr(const ast_expr_t* expr) {
+    while (expr->type == AST_EXPR_GROUPING) {
+        expr = expr->expr.grouping.expr;
+    }
+    return expr;
+}
+
 OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                               const ast_stmt_t* stmt) {
     assert(stmt->type == AST_STMT_EXPR);
@@ -1161,7 +1171,9 @@ OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InPro
         = maybe_result_tid && !context.type_is_copyable(maybe_result_tid.as_id());
     DiagLinker dl{context};
     // guard unused expr result
-    if (!exec_result_is_used(context, maybe_eid.as_id())) {
+    const ast_expr_type_e expr_type = get_canon_expr(stmt->stmt.stmt_expr.expr)->type;
+    if (expr_type != AST_EXPR_ASSERT && expr_type != AST_EXPR_STATIC_ASSERT
+        && !exec_result_is_used(context, maybe_eid.as_id())) {
         dl.link(context.emplace_diagnostic(
             context.exec(maybe_eid.as_id()).span, diag_code::result_of_expression_is_unused,
             diag_type::warning,
@@ -1537,13 +1549,6 @@ std::optional<bool> RuntimeSolver::solve_compt_condition(FileId fid, LexicalCtx 
     return try_compt_bool(maybe_cond_eid.as_id());
 }
 
-static const ast_expr_t* get_canon_expr(const ast_expr_t* expr) {
-    while (expr->type == AST_EXPR_GROUPING) {
-        expr = expr->expr.grouping.expr;
-    }
-    return expr;
-}
-
 OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBlock& block,
                                        const ast_stmt_t* stmt) {
     assert(stmt->type == AST_STMT_IF);
@@ -1750,6 +1755,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ptr_read(fid, lctx, expr);
     case AST_EXPR_PANIC:
         return handle_panic(fid, lctx, expr);
+    case AST_EXPR_ASSERT:
+        return handle_assert(fid, lctx, expr);
     case AST_EXPR_BINARY:
         return handle_binary_expr(fid, lctx, expr);
     case AST_EXPR_SUBSCRIPT:
@@ -2750,6 +2757,41 @@ OptId<ExecId> RuntimeSolver::handle_panic(FileId fid, LexicalCtx lctx, const ast
     }
     return context.emplace_exec(ExecPanic{.message = maybe_msg_eid, .result_tid = maybe_into_tid},
                                 Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::handle_assert(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    const ast_expr_static_assert_t& ast = expr->expr.static_assert_expr;
+    const Span span{context, fid, expr};
+    const TypeId bool_tid = context.type_for_builtin(builtin_type::boolean);
+    const LexicalCtx cond_lctx{.scope = lctx.scope,
+                               .map = context.make_persistent_move_map(lctx.map)};
+    // always solved so builds agree on errors, but conditional since release never runs it
+    ++conditional_depth;
+    const auto maybe_cond_eid = solve_expr(fid, cond_lctx, ast.inner, bool_tid);
+    const LexicalCtx msg_lctx{.scope = lctx.scope,
+                              .map = context.make_persistent_move_map(cond_lctx.map)};
+    const auto maybe_msg_eid = ast.maybe_string
+                                   ? solve_expr(fid, msg_lctx, ast.maybe_string,
+                                                context.type_for_builtin(builtin_type::str))
+                                   : context.emplace_compt_exec(
+                                         ExecConst{context.symbol_id<"assertion failed">()}, span);
+    --conditional_depth;
+    write_back_moves(context, lctx.map, {MoveExit{.map = cond_lctx.map, .body = {}}},
+                     /*has_unchanged_path=*/true);
+    if (maybe_cond_eid.empty() || maybe_msg_eid.empty()) {
+        return {};
+    }
+    const ExecId passed = context.emplace_compt_exec(ExecConst{true}, span);
+    if (!context.is_debug_build()) {
+        return passed;
+    }
+    const ExecId failed
+        = context.emplace_exec(ExecPanic{.message = maybe_msg_eid, .result_tid = bool_tid}, span);
+    return context.emplace_exec(ExecTernaryIf{.condition = maybe_cond_eid.as_id(),
+                                              .then_value = passed,
+                                              .else_value = failed,
+                                              .result_tid = bool_tid},
+                                span);
 }
 
 OptId<ExecId> RuntimeSolver::handle_ptr_write(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {

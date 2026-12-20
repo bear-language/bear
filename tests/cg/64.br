@@ -1,0 +1,7 @@
+// tests/cg/64.br
+
+fn main() -> i32 {
+    mut i32 i = 0;
+    @assert i++ > 3; // not run in release
+    return i;
+}

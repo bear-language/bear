@@ -150,6 +150,12 @@ TESTS = [
     (["cg/60.br", "-g"], 0),
     (["cg/61.br"], 0),
     (["cg/61.br", "-g"], 0),
+    (["cg/62.br"], 42, "make\nmake\nend\ndrop\ndrop\n"),
+    (["cg/62.br", "-g"], 42, "make\neat\ndrop\nmake\nmake\ndrop\nend\ndrop\n"),
+    (["cg/63.br"], 2),
+    (["cg/63.br", "-g"], PANIC, ("x too small", "cg/63.br:6:5")),
+    (["cg/64.br"], 0),
+    (["cg/64.br", "-g"], PANIC, ("assertion failed", "cg/64.br:5:5")),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],
