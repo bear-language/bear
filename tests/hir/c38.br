@@ -16,10 +16,21 @@ fn not_a_type(Con::i32 _x) {;}   // oops
 // looking into a bare generic uses all its defaults
 struct Def<T = i32> {
     deftype Val = T;
-    struct In { T t; }
+    struct In { T t; fn one() -> i32 => 1 }
     struct Gen<U = u8> { deftype Val = U; }
+    variant Var { Some(T t), None }
+    compt u64 SIZE = @sizeof(T);
 }
+variant Maybe<T = i32> { Some(T t), None }
 
 fn defaults(Def..Val x, Def..In i, Def..Gen..Val u) -> i32 => x + i.t + (u as i32)
 fn init() -> i32 => Def..In{.t = 1}.t
 Def..Val _1 = true;              // oops, not an i32
+
+// same for values
+fn value([Def..SIZE]u8 a) -> u64 => Def..SIZE + (a[3] as u64)
+fn call() -> i32 => Def..In..one()
+fn pattern() -> i32 => match (Def..Var..Some(3)) { Def..Var..Some(i32 x) => x, Def..Var..None => 0 }
+fn expected_first() -> Maybe<u8> => Maybe..None
+fn gen_arg(Maybe<Def..Val> _x) {;}
+var _2 = @static_assert Def..SIZE == 5; // oops, it's 4

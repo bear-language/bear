@@ -153,7 +153,7 @@ class TypeResolver {
             }
         }
 
-        auto maybe = context.look_up_scoped_variable(scope, sid_slice, id_span);
+        auto maybe = context.look_up_scoped_variable(scope, sid_slice, id_span, &def_visitor);
         if (maybe.empty()) {
             maybe = context.look_up_scoped_namespace(scope, sid_slice, id_span);
         }
@@ -370,7 +370,7 @@ class TypeResolver {
         if (expr->type == AST_EXPR_ID) {
             auto sid = context.symbol_slice(expr->expr.id.slice);
             Span span{context, fid, expr->first, expr->last};
-            auto maybe_did = context.look_up_scoped_variable(scope, sid, span);
+            auto maybe_did = context.look_up_scoped_variable(scope, sid, span, &def_visitor);
             if (maybe_did.empty()) {
                 context.report_use_of_undeclared(scope, scope_kind::variable, sid, span);
                 return {};

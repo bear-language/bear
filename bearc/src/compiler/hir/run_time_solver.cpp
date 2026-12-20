@@ -1964,7 +1964,7 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         const ScopeId variant_scope = context.def(maybe_variant_did.as_id()).as<DefVariant>().scope;
         for (const ScopeId scope : {variant_scope, lctx.scope}) {
             if (const auto maybe_did
-                = context.look_up_scoped_type(scope, sid_slice, pattern_span)) {
+                = context.look_up_scoped_type(scope, sid_slice, pattern_span, &def_visitor)) {
                 return maybe_did;
             }
         }
@@ -3166,8 +3166,8 @@ OptId<ExecId> RuntimeSolver::handle_is(FileId fid, LexicalCtx lctx, const ast_ex
     }
     const auto sid_slice = context.symbol_slice(pattern_expr->expr.variant_decomp.id);
     const auto scope = context.def(variant_did).template as<DefVariant>().scope;
-    const auto maybe_var_field
-        = context.look_up_scoped_type(scope, sid_slice, Span{context, fid, pattern_expr});
+    const auto maybe_var_field = context.look_up_scoped_type(
+        scope, sid_slice, Span{context, fid, pattern_expr}, &def_visitor);
     if (maybe_var_field.empty()) {
         context.emplace_diagnostic(
             Span{context, fid, pattern_expr}, diag_code::identifer_does_not_name_a_valid_pattern,

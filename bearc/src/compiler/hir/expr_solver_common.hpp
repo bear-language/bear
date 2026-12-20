@@ -237,6 +237,20 @@ try_generic_variant_field_alias(Context& context, DefVisitor& def_visitor, Scope
 }
 
 [[nodiscard]] static inline OptId<DefId>
+try_generic_type_prefix(Context& context, DefVisitor& def_visitor, ScopeId scope,
+                        IdSlice<SymbolId> sid_slice, Span span) {
+    if (sid_slice.len() < 2) {
+        return {};
+    }
+    const auto maybe_did = context.look_up_scoped_type(
+        scope, sid_slice.sub_slice_n(sid_slice.len() - 1), span, &def_visitor);
+    if (maybe_did.empty()) {
+        return {};
+    }
+    return def_visitor.visit_as_dependent(maybe_did.as_id());
+}
+
+[[nodiscard]] static inline OptId<DefId>
 resolve_generic_variant_field_alias(Context& context, DefVisitor& def_visitor, DefId alias_did,
                                     OptId<GenericArgIdSliceId> maybe_gen_args,
                                     OptId<TypeId> maybe_into_tid, Span span) {
@@ -280,10 +294,21 @@ handle_any_id_impl(Context& context, DefVisitor& def_visitor, FileId fid, ScopeI
             = resolve_generic_variant_field_alias(context, def_visitor, maybe_alias_did.as_id(),
                                                   maybe_gen_args, maybe_into_tid, expr_span);
     } else if (maybe_gen_args.empty()) {
-        maybe_did = context.look_up_scoped_variable(scope, sid_slice, expr_span);
+        maybe_did = context.look_up_scoped_variable(scope, sid_slice, expr_span, &def_visitor);
+        // the expected type's args come before any defaults
+        if (const auto maybe_prefix_did
+            = maybe_did.empty()
+                  ? try_generic_type_prefix(context, def_visitor, scope, sid_slice, expr_span)
+                  : OptId<DefId>{}) {
+            if (const auto maybe_instance
+                = try_instance_from_into_type(context, maybe_prefix_did.as_id(), maybe_into_tid)) {
+                maybe_did = try_variant_field_in(context, def_visitor, maybe_instance.as_id(),
+                                                 context.symbol_id(sid_slice.last_elem()));
+            }
+        }
         // try to look up scoped type if needed so we can find variant fields
         if (maybe_did.empty()) {
-            maybe_did = context.look_up_scoped_type(scope, sid_slice, expr_span);
+            maybe_did = context.look_up_scoped_type(scope, sid_slice, expr_span, &def_visitor);
         }
         if (maybe_did.empty() && sid_slice.len() == 1) {
             const SymbolId sid = context.symbol_id(sid_slice.begin());
@@ -1584,20 +1609,6 @@ try_gen_args_from_presolved_args(Solver& solver, FileId fid, ScopeId scope,
                                                  tids_by_arg);
 }
 
-template <IsExprSolver Solver>
-[[nodiscard]] OptId<DefId> try_generic_type_prefix(Solver& solver, ScopeId scope,
-                                                   IdSlice<SymbolId> sid_slice, Span called_span) {
-    if (sid_slice.len() < 2) {
-        return {};
-    }
-    const auto maybe_did = solver.get_context().look_up_scoped_type(
-        scope, sid_slice.sub_slice_n(sid_slice.len() - 1), called_span);
-    if (maybe_did.empty()) {
-        return {};
-    }
-    return solver.get_def_visitor().visit_as_dependent(maybe_did.as_id());
-}
-
 [[nodiscard]] inline FuncLookUp known_func_look_up(Context& context, DefVisitor& def_visitor,
                                                    DefId func_did) {
     return FuncLookUp{
@@ -1977,6 +1988,29 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                 maybe_func_did = context.look_up_scoped_variable(scope, sid_slice, called_span);
             }
 
+            if (maybe_func_did.empty() && !expr->expr.fn_call.is_generic) {
+                if (const OptId<DefId> maybe_prefix_did = try_generic_type_prefix(
+                        context, def_visitor, scope, sid_slice, called_span)) {
+                    const SymbolId last_sid = context.symbol_id(sid_slice.last_elem());
+                    auto maybe_res = try_deduced_variant_init(solver, fid, scope, maybe_move_map,
+                                                              expr, maybe_prefix_did.as_id(),
+                                                              last_sid, maybe_into_tid);
+                    if (!maybe_res.has_value()) {
+                        maybe_res = try_deduced_static_fn_call(
+                            solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
+                            last_sid, called_span, maybe_into_tid);
+                    }
+                    if (maybe_res.has_value()) {
+                        return FuncLookUp{.maybe_solved_res = maybe_res.value(),
+                                          .needs_generic_deduction = false,
+                                          .solved_in_look_up = true};
+                    }
+                }
+                // nothing left to deduce, so use any defaults
+                maybe_func_did
+                    = context.look_up_scoped_variable(scope, sid_slice, called_span, &def_visitor);
+            }
+
             if (maybe_func_did.empty()) {
 
                 if (const auto maybe_alias_did
@@ -2010,7 +2044,8 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                             def_visitor, scope, sid_slice, called_span, maybe_gen_arg_id.as_id());
                     }
                 } else {
-                    maybe_func_did = context.look_up_scoped_type(scope, sid_slice, called_span);
+                    maybe_func_did
+                        = context.look_up_scoped_type(scope, sid_slice, called_span, &def_visitor);
                 }
 
                 if (maybe_func_did.has_value()) {
@@ -2020,26 +2055,6 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                                       .maybe_solved_res = maybe_res,
                                       .needs_generic_deduction = needs_generic_deduction,
                                       .solved_in_look_up = true};
-                }
-
-                if (!expr->expr.fn_call.is_generic) {
-                    if (const OptId<DefId> maybe_prefix_did
-                        = try_generic_type_prefix(solver, scope, sid_slice, called_span)) {
-                        const SymbolId last_sid = context.symbol_id(sid_slice.last_elem());
-                        auto maybe_res = try_deduced_variant_init(
-                            solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
-                            last_sid, maybe_into_tid);
-                        if (!maybe_res.has_value()) {
-                            maybe_res = try_deduced_static_fn_call(
-                                solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
-                                last_sid, called_span, maybe_into_tid);
-                        }
-                        if (maybe_res.has_value()) {
-                            return FuncLookUp{.maybe_solved_res = maybe_res.value(),
-                                              .needs_generic_deduction = false,
-                                              .solved_in_look_up = true};
-                        }
-                    }
                 }
 
                 OptId<DefId> maybe_into_variant_did{};
@@ -2102,8 +2117,8 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                     const token_ptr_slice_t id_slice = called->expr.id.slice;
                     const Span called_span{context, fid, id_slice};
                     const auto sid_slice = context.symbol_slice(id_slice);
-                    if (const OptId<DefId> maybe_prefix_did
-                        = try_generic_type_prefix(solver, scope, sid_slice, called_span)) {
+                    if (const OptId<DefId> maybe_prefix_did = try_generic_type_prefix(
+                            context, def_visitor, scope, sid_slice, called_span)) {
                         if (const auto maybe_called = try_deduced_static_fn_call(
                                 solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
                                 context.symbol_id(sid_slice.last_elem()), called_span,

@@ -114,8 +114,8 @@ bool valid_exhaustive_match_for_variant(S& solver, ScopeId containing_scope,
             auto maybe_variant_field_did
                 = context.look_up_scoped_type(matched_variant_scope, sid_slice, id_span);
             if (maybe_variant_field_did.empty()) {
-                maybe_variant_field_did
-                    = context.look_up_scoped_type(containing_scope, sid_slice, id_span);
+                maybe_variant_field_did = context.look_up_scoped_type(
+                    containing_scope, sid_slice, id_span, &solver.get_def_visitor());
             }
             if (maybe_variant_field_did.empty()) {
                 maybe_variant_field_did

@@ -200,6 +200,7 @@ hir
 ---
 - [ ] once stdlib is farther along, perhaps use the knowledge of stdlib names and Levenshtein distance to recommend imports on undeclared ids
 - [ ] generic args should only need layout if the instance holds them by value (`struct Node {Loop::Node l;}` w/ `struct Loop<T> {*T t;}` is wrongly circular)
+- [ ] track generic instantiation resol progress separately from normal resol progress, could fix an instance holding a ptr to itself being wrongly circular (`struct Node<T> {*Node::T next;}`)
 
 projects
 --------

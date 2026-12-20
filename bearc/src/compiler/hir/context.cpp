@@ -2577,11 +2577,11 @@ OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
 }
 
 OptId<DefId> Context::look_up_scoped_variable(ScopeId scope, IdSlice<SymbolId> id_slice,
-                                              Span id_span) {
+                                              Span id_span, DefVisitor* def_visitor) {
     return look_up_scoped(
         [this](ScopeId scope, SymbolId sid) { return look_up_variable(scope, sid); },
         [this](ScopeId scope, SymbolId sid) { return look_up_local_variable(scope, sid); }, scope,
-        id_slice, id_span);
+        id_slice, id_span, def_visitor);
 }
 
 OptId<DefId> Context::look_up_scoped_type(ScopeId scope, IdSlice<SymbolId> id_slice, Span id_span,

@@ -975,8 +975,8 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_ID: {
         const token_ptr_slice_t id_slice = expr->expr.id.slice;
         Span id_span{context, fid, id_slice};
-        const auto maybe_did
-            = context.look_up_scoped_variable(scope, context.symbol_slice(id_slice), id_span);
+        const auto maybe_did = context.look_up_scoped_variable(
+            scope, context.symbol_slice(id_slice), id_span, &def_visitor);
         return validate_lookup(maybe_did, id_slice);
     }
     case AST_EXPR_STRUCT_INIT: {
@@ -2657,8 +2657,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
     }
     const auto sid_slice = context.symbol_slice(pattern_expr->expr.variant_decomp.id);
     scope = context.def(var_init.variant_def_id).template as<DefVariant>().scope;
-    const auto maybe_var_field
-        = context.look_up_scoped_type(scope, sid_slice, Span{context, fid, pattern_expr});
+    const auto maybe_var_field = context.look_up_scoped_type(
+        scope, sid_slice, Span{context, fid, pattern_expr}, &def_visitor);
     if (maybe_var_field.empty()) {
         context.emplace_diagnostic(
             Span{context, fid, pattern_expr}, diag_code::identifer_does_not_name_a_valid_pattern,
@@ -2797,7 +2797,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
                                                    ? pattern_expr->expr.id.slice
                                                    : pattern_expr->expr.variant_decomp.id;
             const auto sid_slice = context.symbol_slice(id_slice);
-            const auto maybe_did = context.look_up_scoped_type(scope, sid_slice, span);
+            const auto maybe_did
+                = context.look_up_scoped_type(scope, sid_slice, span, &def_visitor);
             if (maybe_did.empty()) {
                 context.report_use_of_undeclared(
                     scope, scope_kind::type, sid_slice, span,
@@ -2837,7 +2838,8 @@ bool ComptExprSolver::try_variant_decomp(FileId fid, ScopeId pattern_scope, Scop
 
     Span decomp_span{context, fid, pattern_expr};
     OptId<DefId> maybe_variant_field_did = context.look_up_scoped_type(
-        pattern_scope, context.symbol_slice(pattern_expr->expr.variant_decomp.id), decomp_span);
+        pattern_scope, context.symbol_slice(pattern_expr->expr.variant_decomp.id), decomp_span,
+        &def_visitor);
 
     if (maybe_variant_field_did.empty()) {
         return false;
@@ -2913,8 +2915,8 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
             && !token_is_builtin_type(type->type.base.id.start[0]->type)) {
             const auto id_slice = type->type.base.id;
             const auto sid_slice = context.symbol_slice(id_slice);
-            const auto maybe_tid
-                = context.look_up_scoped_type(scope, sid_slice, Span{context, fid, id_slice});
+            const auto maybe_tid = context.look_up_scoped_type(
+                scope, sid_slice, Span{context, fid, id_slice}, &def_visitor);
             if (maybe_tid.empty()) {
                 ast_expr_t expr;
                 expr.type = AST_EXPR_ID;
@@ -2944,7 +2946,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
             if (token_is_builtin_type(expr->expr.id.slice.start[0]->type)
                 || context
                        .look_up_scoped_type(scope, context.symbol_slice(id_slice),
-                                            Span{context, fid, id_slice})
+                                            Span{context, fid, id_slice}, &def_visitor)
                        .has_value()) {
                 ast_type_t type = {.type = {},
                                    .tag = AST_TYPE_BASE,
@@ -3191,7 +3193,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     const auto sid_slice = context.freeze_id_vec(sid_vec);
 
     const auto maybe_existing_did
-        = context.look_up_scoped_variable(scope, sid_slice, Span{context, fid, expr});
+        = context.look_up_scoped_variable(scope, sid_slice, Span{context, fid, expr}, &def_visitor);
 
     if (maybe_existing_did.empty()) {
         context.report_use_of_undeclared(
