@@ -476,7 +476,7 @@ handle_struct_or_union_init_impl(Solver& solver, FileId fid, ScopeId scope,
         Span id_span{context, fid, id_slice};
         OptId<DefId> maybe_did{};
         if (!expr->expr.struct_init.is_generic) {
-            maybe_did = context.look_up_scoped_type(scope, sid_slice, id_span);
+            maybe_did = context.look_up_scoped_type(scope, sid_slice, id_span, &def_visitor);
         } else {
             const auto maybe_generic_args
                 = solver.lower_generic_args(fid, scope, expr->expr.struct_init.generic_args, false);

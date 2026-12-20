@@ -253,7 +253,8 @@ class Context {
     [[nodiscard]] OptId<DefId> look_up_local_namespace(ScopeId scope, SymbolId sid) const;
 
     [[nodiscard]] OptId<DefId> look_up_scoped(auto on_first, auto on_last, ScopeId scope,
-                                              IdSlice<SymbolId> id_slice, Span id_span);
+                                              IdSlice<SymbolId> id_slice, Span id_span,
+                                              DefVisitor* def_visitor = nullptr);
 
     [[nodiscard]] OptId<DefId>
     look_up_scoped_generic(auto on_first, auto on_last, DefVisitor& def_visitor, ScopeId scope,
@@ -356,7 +357,7 @@ class Context {
                                                        Span id_span);
     /// finds a type and attempts to resolve definitions on the way to it
     [[nodiscard]] OptId<DefId> look_up_scoped_type(ScopeId scope, IdSlice<SymbolId> id_slice,
-                                                   Span id_span);
+                                                   Span id_span, DefVisitor* def_visitor = nullptr);
     [[nodiscard]] OptId<DefId> look_up_scoped_namespace(ScopeId scope, IdSlice<SymbolId> id_slice,
                                                         Span id_span);
     [[nodiscard]] OptId<ScopeId> scoped_look_up_start(ScopeId scope, IdSlice<SymbolId>& id_slice) {

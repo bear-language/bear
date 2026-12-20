@@ -2518,7 +2518,8 @@ OptId<DefId> Context::look_up_local_namespace(ScopeId scope, SymbolId sid) const
 }
 
 OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
-                                     IdSlice<SymbolId> id_slice, Span id_span) {
+                                     IdSlice<SymbolId> id_slice, Span id_span,
+                                     DefVisitor* def_visitor) {
     const auto maybe_start_scope = scoped_look_up_start(scope, id_slice);
     if (maybe_start_scope.empty()) {
         return {};
@@ -2548,10 +2549,21 @@ OptId<DefId> Context::look_up_scoped(auto on_first, auto on_last, ScopeId scope,
                                          : look_up_local_type(curr_scope, sid);
                    maybe_type.has_value()) {
             promote_mention_state_of(maybe_type.as_id(), Def::mention_state::used);
-            const auto maybe_scope = try_scope_for_def(guard_hid_type(
+            DefId type_did = guard_hid_type(
                 scope, maybe_type.as_id(),
                 IdSlice<SymbolId>{id_slice.begin(), sidx.raw() + 1 - id_slice.begin().raw()},
-                id_span));
+                id_span);
+            if (const auto maybe_args
+                = def_visitor ? try_with_default_gen_args(*def_visitor, type_did, {}, id_span)
+                              : OptId<GenericArgIdSliceId>{}) {
+                const auto maybe_inst = try_generic_instantiation(*def_visitor, type_did,
+                                                                  maybe_args.as_id(), id_span);
+                if (maybe_inst.empty()) {
+                    return {};
+                }
+                type_did = maybe_inst.as_id();
+            }
+            const auto maybe_scope = try_scope_for_def(type_did);
             if (maybe_scope.empty()) {
                 return {};
             }
@@ -2572,11 +2584,12 @@ OptId<DefId> Context::look_up_scoped_variable(ScopeId scope, IdSlice<SymbolId> i
         id_slice, id_span);
 }
 
-OptId<DefId> Context::look_up_scoped_type(ScopeId scope, IdSlice<SymbolId> id_slice, Span id_span) {
+OptId<DefId> Context::look_up_scoped_type(ScopeId scope, IdSlice<SymbolId> id_slice, Span id_span,
+                                          DefVisitor* def_visitor) {
     return look_up_scoped(
         [this](ScopeId scope, SymbolId sid) { return look_up_type(scope, sid); },
         [this](ScopeId scope, SymbolId sid) { return look_up_local_type(scope, sid); }, scope,
-        id_slice, id_span);
+        id_slice, id_span, def_visitor);
 }
 OptId<DefId> Context::look_up_scoped_namespace(ScopeId scope, IdSlice<SymbolId> id_slice,
                                                Span id_span) {

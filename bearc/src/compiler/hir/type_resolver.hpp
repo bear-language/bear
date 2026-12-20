@@ -63,7 +63,12 @@ class TypeResolver {
 
         const auto sid_slice = context.symbol_slice(type->type.base.id);
 
-        OptId<DefId> maybe_type = context.look_up_scoped_type(scope, sid_slice, id_span);
+        const auto prior_error_cnt = context.error_count();
+        OptId<DefId> maybe_type
+            = context.look_up_scoped_type(scope, sid_slice, id_span, &def_visitor);
+        if (maybe_type.empty() && context.error_count() > prior_error_cnt) {
+            return {}; // already reported
+        }
 
         Span span{context, fid, type->first, type->last};
 

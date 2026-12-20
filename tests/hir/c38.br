@@ -12,3 +12,14 @@ fn param(Foo..Val::i32 x, Foo..Either::i32 e) -> i32 => x + e.t
 fn ret() -> Foo..Val::i32 => ""  // oops, not an i32
 Foo..Val::i32 _0 = true;         // oops, same
 fn not_a_type(Con::i32 _x) {;}   // oops
+
+// looking into a bare generic uses all its defaults
+struct Def<T = i32> {
+    deftype Val = T;
+    struct In { T t; }
+    struct Gen<U = u8> { deftype Val = U; }
+}
+
+fn defaults(Def..Val x, Def..In i, Def..Gen..Val u) -> i32 => x + i.t + (u as i32)
+fn init() -> i32 => Def..In{.t = 1}.t
+Def..Val _1 = true;              // oops, not an i32
