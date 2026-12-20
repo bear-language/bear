@@ -962,6 +962,12 @@ class HirPrettyPrinter {
                 print_exec_list(t.elems, ", ");
                 close(']');
             },
+            [&](const ExecArrayInit& t) {
+                open('[');
+                print_exec(t.elem);
+                out += "; " + std::to_string(t.len);
+                close(']');
+            },
             [&](const ExecAssignment& t) {
                 print_exec(t.lhs);
                 out += " = ";

@@ -235,6 +235,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_LIST_LITERAL:
         maybe_eid = handle_list_literal(fid, lctx, expr, into_tid);
         break;
+    case AST_EXPR_ARRAY_INIT:
+        maybe_eid = solve_array_init_impl(*this, fid, lctx.scope, lctx.map, expr, into_tid);
+        break;
     case AST_EXPR_GROUPING:
         maybe_eid = handle_grouping(fid, lctx, expr, {});
         break;
@@ -1736,6 +1739,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_struct_or_union_init(fid, lctx, expr, {});
     case AST_EXPR_LIST_LITERAL:
         return handle_list_literal(fid, lctx, expr, {});
+    case AST_EXPR_ARRAY_INIT:
+        return solve_array_init_impl(*this, fid, lctx.scope, lctx.map, expr, {});
     case AST_EXPR_GROUPING:
         return handle_grouping(fid, lctx, expr, {});
     case AST_EXPR_TUPLE_INIT:
@@ -3357,7 +3362,7 @@ OptId<ExecId> RuntimeSolver::handle_subscript(FileId fid, LexicalCtx lctx, const
         const Exec& base_exec = context.exec(base_eid);
         const Span idx_span{context, fid, expr->expr.subscript.subexpr};
         const Span expr_span{context, fid, expr};
-        if (base_exec.compt && base_exec.holds<ExecListLiteral>()) {
+        if (base_exec.compt && base_exec.is_list()) {
             return fold_compt_list_subscript(context, base_eid, maybe_idx_eid.as_id(), idx_span,
                                              expr_span);
         }
@@ -3534,9 +3539,9 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
     const Exec lhs_exec = context.exec(lhs_eid);
 
     if (lhs_exec.compt) {
-        if (lhs_exec.holds<ExecListLiteral>() && rhs_expr->type == AST_EXPR_ID
+        if (lhs_exec.is_list() && rhs_expr->type == AST_EXPR_ID
             && matches_len_builtin(rhs_expr->expr.id.slice)) {
-            return context.emplace_compt_exec(ExecConst{lhs_exec.as<ExecListLiteral>().len()},
+            return context.emplace_compt_exec(ExecConst{lhs_exec.list_len()},
                                               Span{context, fid, expr});
         }
 
@@ -5075,11 +5080,10 @@ OptId<ExecId> RuntimeSolver::handle_for_compt(FileId fid, LexicalCtx lctx, InPro
     llvm::SmallVector<ExecId> elems{};
     const auto exceeds_cap = [&] { return elems.size() > MAX_COMPT_FOR_ITERATIONS; };
     bool iterable_ok = false;
-    if (iterable.holds<ExecListLiteral>()) {
+    if (iterable.is_list()) {
         iterable_ok = true;
-        const IdSlice<ExecId> list = iterable.as<ExecListLiteral>().elems;
-        for (size_t i = 0; i < list.len() && !exceeds_cap(); ++i) {
-            elems.push_back(context.exec_id(list.get(i)));
+        for (size_t i = 0; i < iterable.list_len() && !exceeds_cap(); ++i) {
+            elems.push_back(iterable.list_elem(context, i));
         }
     } else if (iterable.holds<ExecConst>() && iterable.as<ExecConst>().holds<SymbolId>()) {
         iterable_ok = true;

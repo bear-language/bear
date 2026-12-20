@@ -640,6 +640,15 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_closing_green_brace();
         break;
     }
+    case AST_EXPR_ARRAY_INIT:
+        print_title("array init");
+        print_opening_delim_from_type(TOK_LBRACK);
+        pretty_print_expr(expr.expr.array_init.elem);
+        print_delineator_from_type(TOK_SEMICOLON);
+        pretty_print_expr(expr.expr.array_init.len);
+        print_closing_delim_from_type(TOK_RBRACK);
+        print_closing_green_brace();
+        break;
     case AST_EXPR_TERNARY_IF:
         print_title("ternary if");
         pretty_print_expr(expr.expr.ternary_if.happy_expr);

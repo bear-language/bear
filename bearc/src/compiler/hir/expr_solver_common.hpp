@@ -762,8 +762,8 @@ template <IsExprSolver Solver>
         into_tid = context.try_decay(into_tid);
         const Exec& exec = context.exec(eid);
         const Type& into_ty = context.type(into_tid);
-        if (exec.holds<ExecListLiteral>() && into_ty.holds<TypeSlice>()) {
-            const auto maybe_elem_tid = exec.as<ExecListLiteral>().elem_type_id;
+        if (exec.is_list() && into_ty.holds<TypeSlice>()) {
+            const auto maybe_elem_tid = exec.list_elem_tid();
             if (maybe_elem_tid.empty()
                 || context.assignable_and_inferable_from_type_to(maybe_elem_tid.as_id(),
                                                                  into_ty.as<TypeSlice>().inner)) {
@@ -1027,6 +1027,60 @@ template <IsExprSolver Solver>
         Span{context, fid, expr}, /*should_be_compt=*/is_compt_eval || all_compt);
 }
 
+/// what an array or slice wants its elems to be
+[[nodiscard]] inline OptId<TypeId> list_elem_into_tid(const Context& context,
+                                                      OptId<TypeId> maybe_into_tid) {
+    return maybe_into_tid.has_value()
+                   && context.type(maybe_into_tid.as_id()).holds_any_of<TypeArr, TypeSlice>()
+               ? context.type(maybe_into_tid.as_id()).try_inner()
+               : OptId<TypeId>{};
+}
+
+template <IsExprSolver Solver>
+[[nodiscard]] OptId<ExecId>
+solve_array_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
+                      const ast_expr_t* expr, OptId<TypeId> maybe_into_tid) {
+    assert(expr->type == AST_EXPR_ARRAY_INIT);
+
+    static constexpr size_t MAX_COMPT_BYTES = 64 << 20; // since codegen expands these
+
+    Context& context = solver.get_context();
+    const Span span{context, fid, expr};
+    const ast_expr_array_init_t init = expr->expr.array_init;
+
+    const auto maybe_elem = solve_expr_helper(solver, fid, scope, maybe_move_map, init.elem,
+                                              list_elem_into_tid(context, maybe_into_tid));
+    const auto maybe_len
+        = ComptExprSolver{context, solver.get_def_visitor()}.solve_array_len(fid, scope, init.len);
+    if (maybe_elem.empty() || maybe_len.empty()) {
+        return {}; // poisoned
+    }
+    const auto maybe_elem_tid = context.infer_type_from_exec(maybe_elem.as_id());
+    if (maybe_elem_tid.empty() || context.type_is_poisoned_aggregate(maybe_elem_tid.as_id())) {
+        return {}; // poisoned
+    }
+    const Exec& elem = context.exec(maybe_elem.as_id());
+    const auto len
+        = context.exec(maybe_len.as_id()).template as<ExecConst>().template as<uint64_t>();
+    if (len > 1 && !context.type_is_copyable(maybe_elem_tid.as_id())) {
+        context.emplace_diagnostic_with_message_value(
+            elem.span, diag_code::cannot_repeat_value_of_non_copyable_type, diag_type::error,
+            DiagnosticTypeAfterMessage{.tid = maybe_elem_tid.as_id()});
+        return {};
+    }
+    const bool compt = std::same_as<Solver, ComptExprSolver> || elem.compt;
+    const size_t elem_bytes = context.layout_for_type(maybe_elem_tid.as_id()).width;
+    if (compt && len > MAX_COMPT_BYTES / std::max<size_t>(elem_bytes, 1)) {
+        context.emplace_diagnostic(span, diag_code::compt_array_init_is_too_large,
+                                   diag_type::error);
+        return {};
+    }
+    return context.emplace_exec(ExecArrayInit{.elem = maybe_elem.as_id(),
+                                              .len = len,
+                                              .elem_type_id = maybe_elem_tid.as_id()},
+                                span, compt);
+}
+
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId>
 solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
@@ -1044,18 +1098,7 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     ast_slice_of_exprs_t list_slice = list.slice;
 
     // to properly understand desired type (if there is one)
-    OptId<TypeId> maybe_elem_into_type{};
-
-    // if into type is builtin, try to cast
-    if (maybe_into_type.has_value()) {
-        TypeId into_type = maybe_into_type.as_id();
-        const Type& type = context.type(into_type);
-        if (type.holds<TypeArr>()) {
-            maybe_elem_into_type = type.as<TypeArr>().inner;
-        } else if (type.holds<TypeSlice>()) {
-            maybe_elem_into_type = type.as<TypeSlice>().inner;
-        }
-    }
+    const OptId<TypeId> maybe_elem_into_type = list_elem_into_tid(context, maybe_into_type);
 
     // guard empty
     if (list_slice.len == 0) {
@@ -2965,16 +3008,16 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     return true;
 }
 
-/// folds a subscript into a compt list literal
+/// folds a subscript into a compt list
 [[nodiscard]] inline OptId<ExecId> fold_compt_list_subscript(Context& context, ExecId list_eid,
                                                              ExecId idx_eid, Span idx_span,
                                                              Span expr_span) {
-    const ExecListLiteral list = context.exec(list_eid).as<ExecListLiteral>();
+    const Exec& list = context.exec(list_eid);
     const usize idx = compt_subscript_idx(context, idx_eid);
-    if (diag_if_compt_subscript_out_of_bounds(context, idx, list.len(), idx_span)) {
+    if (diag_if_compt_subscript_out_of_bounds(context, idx, list.list_len(), idx_span)) {
         return {};
     }
-    const Exec& elem_exec = context.exec(list.elems.get(idx));
+    const Exec& elem_exec = context.exec(list.list_elem(context, idx));
     return context.emplace_exec(elem_exec.value, expr_span, true);
 }
 
@@ -3024,14 +3067,25 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     return true;
 }
 
-/// folds a checked compt slice range [start, end_exclusive) of a compt list literal
+/// folds a checked compt slice range [start, end_exclusive) of a compt list
 [[nodiscard]] inline ExecId fold_compt_list_slice(Context& context, ExecId list_eid, usize start,
                                                   usize end_exclusive, Span span) {
-    const ExecListLiteral list = context.exec(list_eid).as<ExecListLiteral>();
+    const Exec& list = context.exec(list_eid);
+    const usize len = end_exclusive - start;
+    if (len == 0) {
+        return context.emplace_compt_exec(
+            ExecListLiteral{.elems = {}, .elem_type_id = list.list_elem_tid()}, span);
+    }
+    if (list.holds<ExecArrayInit>()) {
+        ExecArrayInit init = list.as<ExecArrayInit>();
+        init.len = len;
+        return context.emplace_compt_exec(init, span);
+    }
+    const ExecListLiteral lit = list.as<ExecListLiteral>();
     return context.emplace_compt_exec(
-        ExecListLiteral{.elems = IdSlice<ExecId>{list.elems.get(static_cast<HirSize>(start)),
-                                                 static_cast<HirSize>(end_exclusive - start)},
-                        .elem_type_id = list.elem_type_id},
+        ExecListLiteral{.elems = IdSlice<ExecId>{lit.elems.get(static_cast<HirSize>(start)),
+                                                 static_cast<HirSize>(len)},
+                        .elem_type_id = lit.elem_type_id},
         span);
 }
 

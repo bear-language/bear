@@ -270,23 +270,16 @@ class TypeResolver {
             return std::nullopt;
         }
 
-        auto maybe_size_exec = ComptExprSolver{context, def_visitor}.solve_builtin_compt_expr(
-            fid, scope, type->type.arr.size_expr, builtin_type::u64, std::nullopt);
+        const auto maybe_size_exec = ComptExprSolver{context, def_visitor}.solve_array_len(
+            fid, scope, type->type.arr.size_expr);
 
-        if (!maybe_size_exec.has_value()) {
-            return OptId<TypeId>{};
+        if (maybe_size_exec.empty()) {
+            return {};
         }
 
-        const Exec& size_exec = context.exec(maybe_size_exec.as_id());
-
-        auto size = size_exec.template as<ExecConst>().template as<uint64_t>();
-
-        // guard zero-size
-        if (size == 0) {
-            context.emplace_diagnostic(size_exec.span, diag_code::array_cannot_have_size_zero,
-                                       diag_type::error);
-            return std::nullopt;
-        }
+        const auto size = context.exec(maybe_size_exec.as_id())
+                              .template as<ExecConst>()
+                              .template as<uint64_t>();
 
         return context.emplace_type(TypeArr{.inner = maybe_inner.as_id(),
                                             .compt_size_expr = maybe_size_exec.as_id(),

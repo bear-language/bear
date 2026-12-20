@@ -101,7 +101,7 @@ ast_expr_t* parse_expr_match(parser_t* p);
 
 ast_expr_t* parse_expr_closure(parser_t* p);
 
-ast_expr_t* parse_expr_list_literal(parser_t* p);
+ast_expr_t* parse_expr_list_literal_or_array_init(parser_t* p);
 
 /**
  * parses an expression before an opering brace in the form:

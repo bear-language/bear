@@ -63,6 +63,26 @@ bool equivalent_exec_slice_impl(const Context& ctx, IdSlice<ExecId> s1, IdSlice<
     return true;
 }
 
+template <equivalence E> bool equivalent_list_impl(const Context& ctx, ExecId eid1, ExecId eid2) {
+    const Exec& l1 = ctx.exec(eid1);
+    const Exec& l2 = ctx.exec(eid2);
+    if (!l2.is_list() || l1.list_len() != l2.list_len()) {
+        return false;
+    }
+    const auto tid1 = l1.list_elem_tid();
+    const auto tid2 = l2.list_elem_tid();
+    if (tid1.has_value() && tid2.has_value() && !ctx.equivalent_type(tid1.as_id(), tid2.as_id())) {
+        return false;
+    }
+    const size_t len = l1.holds_same<ExecArrayInit>(l2) ? 1 : l1.list_len();
+    for (size_t i = 0; i < len; ++i) {
+        if (!equivalent_exec_impl<E>(ctx, l1.list_elem(ctx, i), l2.list_elem(ctx, i))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId eid1, ExecId eid2) {
 
     if (eid1 == eid2) {
@@ -242,30 +262,8 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
             }
             return t.to_size() == o.to_size();
         },
-        [&other, &ctx](const ExecListLiteral& t) -> bool {
-            if (!other.holds<ExecListLiteral>()) {
-                return false;
-            }
-
-            const auto o = other.as<ExecListLiteral>();
-
-            if (o.len() != t.len()) {
-                return false;
-            }
-
-            if (o.elem_type_id.has_value() && t.elem_type_id.has_value()
-                && !ctx.equivalent_type(o.elem_type_id.as_id(), t.elem_type_id.as_id())) {
-                return false;
-            }
-
-            for (HirSize i = 0; i < o.len(); ++i) {
-                if (equivalent_exec_impl<E>(ctx, ctx.exec_id(o.elems.get(i)),
-                                            ctx.exec_id(t.elems.get(i)))) {
-                    return false;
-                }
-            }
-            return true;
-        },
+        [&](const ExecListLiteral&) -> bool { return equivalent_list_impl<E>(ctx, eid1, eid2); },
+        [&](const ExecArrayInit&) -> bool { return equivalent_list_impl<E>(ctx, eid1, eid2); },
         [&other, &ctx](const ExecVariantFieldInit& t) -> bool {
             if (!other.holds<ExecVariantFieldInit>()) {
                 return false;
@@ -449,6 +447,18 @@ template <equivalence E> bool equivalent_exec_impl(const Context& ctx, ExecId ei
     return ctx.exec(eid1).visit(vs);
 }
 
+template <equivalence E> size_t hash_exec_impl(const Context& ctx, ExecId eid);
+
+template <equivalence E> size_t hash_list_impl(const Context& ctx, ExecId eid) {
+    static constexpr size_t MAX_HASHED = 16; // an array init's len is unbounded
+    const Exec& list = ctx.exec(eid);
+    size_t h = mix(list.list_len());
+    for (size_t i = 0; i < std::min(list.list_len(), MAX_HASHED); ++i) {
+        h = transform(h, hash_exec_impl<E>(ctx, list.list_elem(ctx, i)));
+    }
+    return h;
+}
+
 template <equivalence E> size_t hash_exec_impl(const Context& ctx, ExecId eid) {
     // TODO make this good for run-time execs
     auto vs = Ovld{
@@ -494,14 +504,8 @@ template <equivalence E> size_t hash_exec_impl(const Context& ctx, ExecId eid) {
                 return transform(t.value.index(), t.to_size());
             }
         },
-        [&ctx](const ExecListLiteral& t) -> size_t {
-            size_t h = t.elem_type_id.raw();
-            h = transform(h, t.len());
-            for (auto eidx = t.elems.begin(); eidx != t.elems.end(); ++eidx) {
-                h = transform(h, hash_exec_impl<E>(ctx, ctx.exec_id(eidx)));
-            }
-            return h;
-        },
+        [&](const ExecListLiteral&) -> size_t { return hash_list_impl<E>(ctx, eid); },
+        [&](const ExecArrayInit&) -> size_t { return hash_list_impl<E>(ctx, eid); },
         [](const ExecAssignment&) -> size_t { return {}; },
         [](const ExecMemberAccess&) -> size_t { return {}; },
         [](const ExecBinary&) -> size_t { return {}; },
@@ -556,6 +560,16 @@ size_t hash_exec_with_explicit_equivalence(const Context& ctx, ExecId eid) {
 
 size_t hash_exec_with_implicit_equivalence(const Context& ctx, ExecId eid) {
     return hash_exec_impl<equivalence::implicit>(ctx, eid);
+}
+
+static bool possibly_equivalent_list(const Context& ctx, ExecId eid1, ExecId eid2) {
+    if (!ctx.exec(eid2).is_list()) {
+        return false;
+    }
+    const auto tid1 = ctx.exec(eid1).list_elem_tid();
+    const auto tid2 = ctx.exec(eid2).list_elem_tid();
+    // an empty list is typeless as far as we are concerned, so it can be equivalent to any list
+    return tid1.empty() || tid2.empty() || ctx.equivalent_type(tid1.as_id(), tid2.as_id());
 }
 
 bool possibly_equivalent_exec(const Context& ctx, ExecId eid1, ExecId eid2) {
@@ -634,26 +648,8 @@ bool possibly_equivalent_exec(const Context& ctx, ExecId eid1, ExecId eid2) {
             return ((o.is_signed_integral() && o.is_signed_integral())
                     || o.hash_identity() == t.hash_identity());
         },
-        [&e2, &ctx](const ExecListLiteral& t) -> bool {
-            if (!e2.holds<ExecListLiteral>()) {
-                return false;
-            }
-
-            const auto o = e2.as<ExecListLiteral>();
-
-            // this means one is empty (thus being typeless as far as we are concerned, so it can be
-            // equivalent to any list lit)
-            if (o.elem_type_id.has_value() != t.elem_type_id.has_value()) {
-                return true;
-            }
-
-            if (o.elem_type_id.has_value() && t.elem_type_id.has_value()
-                && !ctx.equivalent_type(o.elem_type_id.as_id(), t.elem_type_id.as_id())) {
-                return false;
-            }
-
-            return true;
-        },
+        [&](const ExecListLiteral&) -> bool { return possibly_equivalent_list(ctx, eid1, eid2); },
+        [&](const ExecArrayInit&) -> bool { return possibly_equivalent_list(ctx, eid1, eid2); },
         [&e2](const ExecVariantFieldInit& t) -> bool {
             if (!e2.holds<ExecVariantFieldInit>()) {
                 return false;
@@ -741,6 +737,7 @@ bool definitely_returns_yields_impl(const Context& ctx, ExecId eid) {
         [](const ExecVariable&) -> bool { return {}; },
         [](const ExecComptConstant&) -> bool { return {}; },
         [](const ExecListLiteral&) -> bool { return {}; },
+        [](const ExecArrayInit&) -> bool { return {}; },
         [](const ExecAssignment&) -> bool { return {}; },
         [](const ExecMemberAccess&) -> bool { return {}; },
         [](const ExecBinary&) -> bool { return {}; },
@@ -834,6 +831,7 @@ template <bool count_yields> static bool definitely_diverges_impl(const Context&
         [](const ExecVariable&) -> bool { return {}; },
         [](const ExecComptConstant&) -> bool { return {}; },
         [](const ExecListLiteral&) -> bool { return {}; },
+        [](const ExecArrayInit&) -> bool { return {}; },
         [](const ExecAssignment&) -> bool { return {}; },
         [](const ExecMemberAccess&) -> bool { return {}; },
         [](const ExecBinary&) -> bool { return {}; },
@@ -975,6 +973,9 @@ template <effect E> static bool may_have_side_effects_impl(const Context& ctx, E
                    || may_have_side_effects_impl<E>(ctx, d.else_value);
         },
         [](const ExecCompoundAssignment&) -> bool { return true; },
+        [&ctx](const ExecArrayInit& d) -> bool {
+            return may_have_side_effects_impl<E>(ctx, d.elem);
+        },
         [&ctx](const ExecListLiteral& d) -> bool {
             for (const auto eidx : d.elems) {
                 if (may_have_side_effects_impl<E>(ctx, ctx.exec_id(eidx))) {

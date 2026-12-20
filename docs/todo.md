@@ -5,8 +5,6 @@
 - [ ] tests: 
     - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
-- [ ] add `[val; N]` syntax for initializing arrays
-
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
     - [ ] figure out potential issues with how these interact w/ generic deduction

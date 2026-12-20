@@ -82,6 +82,9 @@ class ComptExprSolver {
                                                          std::optional<builtin_type> into_builtin,
                                                          OptId<TypeId> into_tid = {});
 
+    /// solves to a non-zero u64
+    [[nodiscard]] OptId<ExecId> solve_array_len(FileId fid, ScopeId scope, const ast_expr_t* expr);
+
     /// tries to make a function call at compile-time. internally, this memoizes all results inside
     /// of context. the memozation simply maps argument values to return value. the logic works just
     /// like generic instantiation, but for regular function calls:
@@ -219,8 +222,8 @@ class ComptExprSolver {
     [[nodiscard]] OptId<ExecId> handle_defined(FileId fid, ScopeId scope, const ast_expr_t* expr);
 
     static bool exec_is_compt_viable(const Exec& exec) {
-        return exec.holds_any_of<ExecConst, ExecStructInit, ExecListLiteral, ExecUnionInit,
-                                 ExecVariantInit>();
+        return exec.holds_any_of<ExecConst, ExecStructInit, ExecListLiteral, ExecArrayInit,
+                                 ExecUnionInit, ExecVariantInit>();
     }
 
     [[nodiscard]] OptId<ExecId> solve_fn_call(FileId fid, ScopeId scope, const ast_expr_t* expr,
@@ -234,8 +237,8 @@ class ComptExprSolver {
                                                      const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> solve_list_len(const Exec& list_exec, Span len_span) {
-        assert(list_exec.holds<ExecListLiteral>());
-        return context.emplace_exec(ExecConst{list_exec.as<ExecListLiteral>().len()},
+        assert(list_exec.is_list());
+        return context.emplace_exec(ExecConst{list_exec.list_len()},
                                     Span::combine(list_exec.span, len_span), true);
     }
     [[nodiscard]] OptId<ExecId> solve_str_len(const Exec& str_exec, Span len_span) {

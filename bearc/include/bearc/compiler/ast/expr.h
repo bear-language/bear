@@ -22,6 +22,7 @@ typedef enum ast_expr_type {
     AST_EXPR_GENERIC_ID,
     AST_EXPR_LITERAL,
     AST_EXPR_LIST_LITERAL,
+    AST_EXPR_ARRAY_INIT, // [expr; len]
     // binary
     AST_EXPR_BINARY, // binary arithmetic expression: +, -, *, /, %, bitwise, comparison, boolean
     // grouping
@@ -250,6 +251,11 @@ typedef struct ast_expr_list_literal {
     ast_slice_of_exprs_t slice;
 } ast_expr_list_literal_t;
 
+typedef struct ast_expr_array_init {
+    ast_expr_t* elem;
+    ast_expr_t* len;
+} ast_expr_array_init_t;
+
 typedef struct ast_expr_wrapped {
     ast_expr_t* inner;
 } ast_expr_wrapped_t;
@@ -346,6 +352,7 @@ typedef union ast_expr_u {
     ast_expr_match_t match_expr;
     ast_expr_closure_t closure;
     ast_expr_list_literal_t list_literal;
+    ast_expr_array_init_t array_init;
     ast_expr_ternary_if_t ternary_if;
     ast_expr_wrapped_t compt_expr;
     ast_expr_static_assert_t static_assert_expr;

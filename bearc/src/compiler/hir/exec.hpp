@@ -456,6 +456,13 @@ struct ExecListLiteral {
     size_t len() const noexcept { return elems.len(); }
 };
 
+/// `[elem; len]`, equivalent to a list literal of len elems
+struct ExecArrayInit {
+    ExecId elem;
+    size_t len; // never 0
+    TypeId elem_type_id;
+};
+
 struct ExecRange {
     ExecId start;
     ExecId end;
@@ -619,7 +626,7 @@ using ExecValue = std::variant<
     ExecListLiteral, ExecAssignment, ExecMemberAccess, ExecBinary, ExecCast, ExecSubscript,
     ExecSlice, ExecFnCall, ExecBorrow, ExecAddrOf, ExecDeref, ExecMatch, ExecMatchBranch,
     ExecTernaryIf, ExecFnPtr, ExecVariantFieldInit, ExecRange, ExecCompoundAssignment, ExecUnary,
-    ExecBuiltinAccess, ExecMove>;
+    ExecBuiltinAccess, ExecMove, ExecArrayInit>;
 
 /// main exec structure, corresponds to an hir::ExecId
 struct Exec : NodeWithVariantValue<Exec> {
@@ -630,6 +637,12 @@ struct Exec : NodeWithVariantValue<Exec> {
     bool compt;
     Exec(Context& ctx, ExecValue value, Span span, bool should_be_compt);
     static bool is_equivalent(const Context& ctx, ExecId eid1, ExecId eid2);
+
+    /// whether this is a list literal or an array init, as the below all need
+    bool is_list() const noexcept { return holds_any_of<ExecListLiteral, ExecArrayInit>(); }
+    size_t list_len() const;
+    OptId<TypeId> list_elem_tid() const;
+    ExecId list_elem(const Context& ctx, size_t idx) const;
 
   private:
     bool can_be_compt();

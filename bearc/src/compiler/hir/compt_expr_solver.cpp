@@ -280,6 +280,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_STRUCT_INIT:
         return handle_struct_or_union_init(fid, scope, expr, {});
     case AST_EXPR_LIST_LITERAL:
+    case AST_EXPR_ARRAY_INIT:
         return solve_list(fid, scope, expr, {});
     case AST_EXPR_MATCH:
         return handle_match(fid, scope, expr);
@@ -676,6 +677,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_TYPE:
     case AST_EXPR_BORROW:
     case AST_EXPR_LIST_LITERAL:
+    case AST_EXPR_ARRAY_INIT:
     case AST_EXPR_STRUCT_MEMBER_INIT:
     case AST_EXPR_VARIANT_DECOMP:
     case AST_EXPR_BLOCK:
@@ -1053,6 +1055,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = solve_builtin_compt_expr(fid, scope, expr, {});
         break;
     case AST_EXPR_LIST_LITERAL:
+    case AST_EXPR_ARRAY_INIT:
         maybe_eid = solve_list(fid, scope, expr, {});
         break;
     case AST_EXPR_DIAGNOSTIC:
@@ -1200,7 +1203,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
                             .elem_type_id = context.type(into_tid).as<TypeSlice>().inner},
             span, true);
     }
-    if (exec.holds<ExecListLiteral>() && context.is_str_type(into_tid)) {
+    if (exec.is_list() && context.is_str_type(into_tid)) {
         const auto maybe_from_tid = infer_type_from_exec(eid);
         if (maybe_from_tid.empty()) {
             return {};
@@ -1213,8 +1216,8 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
             return {};
         }
         std::string str{};
-        for (const auto idx : exec.as<ExecListLiteral>().elems) {
-            const Exec& elem = context.exec(context.exec_id(idx));
+        for (size_t i = 0; i < exec.list_len(); ++i) {
+            const Exec& elem = context.exec(exec.list_elem(context, i));
             if (!elem.holds<ExecConst>() || !elem.as<ExecConst>().holds<char>()) {
                 return {};
             }
@@ -1275,7 +1278,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
                                            diag_type::error));
     };
 
-    if (bin_op_is_eq_neq(op) && lhs_exec.holds_same<ExecListLiteral>(rhs_exec)) {
+    if (bin_op_is_eq_neq(op) && lhs_exec.is_list() && rhs_exec.is_list()) {
         return solve_list_eq(lhs_exec, rhs_exec, op);
     }
 
@@ -1294,7 +1297,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         return solve_any_eq(lhs_eid, rhs_eid, op);
     }
 
-    if (op == binary_op::plus && lhs_exec.holds_same<ExecListLiteral>(rhs_exec)) {
+    if (op == binary_op::plus && lhs_exec.is_list() && rhs_exec.is_list()) {
         return solve_list_concat(lhs_eid, rhs_eid);
     }
 
@@ -1818,7 +1821,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
         }
         auto eid = maybe_eid.as_id();
         auto exec = context.exec(eid);
-        if (exec.template holds<ExecListLiteral>()) {
+        if (exec.is_list()) {
             return context.emplace_exec(exec.value, expr_span, true);
         }
         break;
@@ -1831,13 +1834,15 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
         }
         auto eid = maybe_eid.as_id();
         auto exec = context.exec(eid);
-        if (exec.template holds<ExecListLiteral>()) {
+        if (exec.is_list()) {
             return context.emplace_exec(exec.value, expr_span, true);
         }
         break;
     }
     case AST_EXPR_LIST_LITERAL:
         return guard_exec_type(handle_list_literal(fid, scope, expr, maybe_into_tid));
+    case AST_EXPR_ARRAY_INIT:
+        return guard_exec_type(solve_array_init_impl(*this, fid, scope, {}, expr, maybe_into_tid));
     case AST_EXPR_COMPT:
         return solve_expr(fid, scope, expr->expr.compt_expr.inner, maybe_into_tid);
     case AST_EXPR_SUBSCRIPT:
@@ -1905,6 +1910,21 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     }
     context.emplace_diagnostic(expr_span, diag_code::cannot_resolve_at_compt, diag_type::error);
     return std::nullopt;
+}
+
+[[nodiscard]] OptId<ExecId> ComptExprSolver::solve_array_len(FileId fid, ScopeId scope,
+                                                             const ast_expr_t* expr) {
+    const auto maybe_eid = solve_builtin_compt_expr(fid, scope, expr, builtin_type::u64);
+    if (maybe_eid.empty()) {
+        return {};
+    }
+    const Exec& len = context.exec(maybe_eid.as_id());
+    if (len.as<ExecConst>().as<uint64_t>() == 0) {
+        context.emplace_diagnostic(len.span, diag_code::array_cannot_have_size_zero,
+                                   diag_type::error);
+        return {};
+    }
+    return maybe_eid;
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_list_literal(FileId fid, ScopeId scope,
@@ -2111,7 +2131,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
                    && context.symbol_id(id_slice.start[0]) == context.symbol_id<"len">();
         };
 
-        if (lhs_exec.holds<ExecListLiteral>() && rhs->type == AST_EXPR_ID) {
+        if (lhs_exec.is_list() && rhs->type == AST_EXPR_ID) {
             const auto id_slice = rhs->expr.id.slice;
             if (matches_len_builtin(id_slice)) {
                 return solve_list_len(lhs_exec, Span{context, fid, id_slice});
@@ -2129,7 +2149,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         // be helpful if we do this:
         // [1, 2, 3].len() => should be just `len`
         // "123123123".len() => should be just `len`
-        if ((lhs_exec.holds<ExecListLiteral>()
+        if ((lhs_exec.is_list()
              || (lhs_exec.holds<ExecConst>() && lhs_exec.as<ExecConst>().holds<SymbolId>()))
             && rhs->type == AST_EXPR_FN_CALL && rhs->expr.fn_call.left_expr->type == AST_EXPR_ID) {
             const auto id_slice = rhs->expr.fn_call.left_expr->expr.id.slice;
@@ -2381,7 +2401,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
 
     if (const ast_expr_t* range_expr = slice_range_expr(expr->expr.subscript.subexpr)) {
         const bool is_str = is_compt_str_const(context, lhs_eid);
-        if (!is_str && !context.exec(lhs_eid).holds<ExecListLiteral>()) {
+        if (!is_str && !context.exec(lhs_eid).is_list()) {
             const OptId<TypeId> maybe_tid = infer_type_from_exec(lhs_eid);
             if (maybe_tid.empty()) {
                 return std::nullopt;
@@ -2408,7 +2428,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         const bool inclusive = range_expr->expr.binary.op->type == TOK_ELLIPSE_EQ;
         const size_t len
             = is_str ? context.symbol(context.exec(lhs_eid).as<ExecConst>().as<SymbolId>()).size()
-                     : context.exec(lhs_eid).as<ExecListLiteral>().len();
+                     : context.exec(lhs_eid).list_len();
         if (!check_compt_slice_range(context, start, end, inclusive, len,
                                      Span{context, fid, range_expr->expr.binary.lhs},
                                      Span{context, fid, range_expr->expr.binary.rhs})) {
@@ -2423,7 +2443,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
 
     const Exec& ordered_exec = context.exec(maybe_lhs_eid.as_id());
 
-    if (ordered_exec.holds<ExecListLiteral>()) {
+    if (ordered_exec.is_list()) {
         OptId<ExecId> maybe_idx = solve_expr(fid, scope, expr->expr.subscript.subexpr,
                                              context.type_for_builtin(builtin_type::u64));
         if (maybe_idx.empty()) {
@@ -2459,10 +2479,10 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_list_eq(const Exec& list1, const Exec& list2,
                                                            binary_op eq_neq) {
-    assert(list1.holds_same<ExecListLiteral>(list2));
+    assert(list1.is_list() && list2.is_list());
     assert(bin_op_is_eq_neq(eq_neq));
-    ExecListLiteral l1 = list1.as<ExecListLiteral>();
-    ExecListLiteral l2 = list2.as<ExecListLiteral>();
+    const auto tid1 = list1.list_elem_tid();
+    const auto tid2 = list2.list_elem_tid();
 
     // decides true/false for == and != based on equality
     const Span combined_span = Span::combine(list1.span, list2.span);
@@ -2471,26 +2491,27 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
         return context.emplace_compt_exec(ExecConst{cond}, combined_span);
     };
 
-    if (l1.len() != l2.len() || l1.len() == 0) {
-        return emplace_val_based_on_eq(l1.len() == l2.len());
+    if (list1.list_len() != list2.list_len() || list1.list_len() == 0) {
+        return emplace_val_based_on_eq(list1.list_len() == list2.list_len());
     }
-    if ((l1.elem_type_id.has_value() && l2.elem_type_id.has_value())
-        && !context.equivalent_type(l1.elem_type_id.as_id(), l2.elem_type_id.as_id())) {
+    if (tid1.has_value() && tid2.has_value()
+        && !context.equivalent_type(tid1.as_id(), tid2.as_id())) {
         auto d0 = context.emplace_diagnostic(Span::combine(list1.span, list2.span),
                                              diag_code::invalid_operand_for_binary_expression,
                                              diag_type::error);
         auto d1 = context.emplace_diagnostic_with_message_value(
             list1.span, diag_code::value_is_a_compt_list_holding_type, diag_type::note,
-            DiagnosticTypeAfterMessage{.tid = l1.elem_type_id.as_id()});
+            DiagnosticTypeAfterMessage{.tid = tid1.as_id()});
         auto d2 = context.emplace_diagnostic_with_message_value(
             list2.span, diag_code::value_is_a_compt_list_holding_type, diag_type::note,
-            DiagnosticTypeAfterMessage{.tid = l2.elem_type_id.as_id()});
+            DiagnosticTypeAfterMessage{.tid = tid2.as_id()});
         context.link_diagnostic(d0, d1);
         context.link_diagnostic(d1, d2);
     }
-    for (HirSize i = 0; i < l1.len(); i++) {
-        const auto e1 = context.exec_id(l1.elems.get(i));
-        const auto e2 = context.exec_id(l2.elems.get(i));
+    const size_t len = list1.holds_same<ExecArrayInit>(list2) ? 1 : list1.list_len();
+    for (size_t i = 0; i < len; i++) {
+        const auto e1 = list1.list_elem(context, i);
+        const auto e2 = list2.list_elem(context, i);
         const OptId<ExecId> eid = solve_binary_compt_exec(e1, binary_op::bool_equal, e2);
         if (eid.empty()) {
             return std::nullopt;
@@ -2976,10 +2997,11 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     const Exec& lhs_exec = context.exec(lhs_eid);
     const Exec& rhs_exec = context.exec(rhs_eid);
 
-    if (lhs_exec.as<ExecListLiteral>().elem_type_id.has_value()
-        && rhs_exec.as<ExecListLiteral>().elem_type_id.has_value()
-        && !context.equivalent_type(lhs_exec.as<ExecListLiteral>().elem_type_id.as_id(),
-                                    rhs_exec.as<ExecListLiteral>().elem_type_id.as_id())) {
+    const auto lhs_tid = lhs_exec.list_elem_tid();
+    const auto rhs_tid = rhs_exec.list_elem_tid();
+
+    if (lhs_tid.has_value() && rhs_tid.has_value()
+        && !context.equivalent_type(lhs_tid.as_id(), rhs_tid.as_id())) {
         auto d0 = context.emplace_diagnostic(Span::combine(lhs_exec.span, rhs_exec.span),
                                              diag_code::invalid_operands_for_binary_expression,
                                              diag_type::error);
@@ -2995,30 +3017,17 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     }
     llvm::SmallVector<ExecId> list_vec{};
 
-    const auto lhs_slice = lhs_exec.as<ExecListLiteral>().elems;
-
-    for (auto eidx = lhs_slice.begin(); eidx != lhs_slice.end(); ++eidx) {
-        list_vec.push_back(context.exec_id(eidx));
-    }
-
-    const auto rhs_slice = rhs_exec.as<ExecListLiteral>().elems;
-
-    for (auto eidx = rhs_slice.begin(); eidx != rhs_slice.end(); ++eidx) {
-        list_vec.push_back(context.exec_id(eidx));
+    for (const Exec* list : {&lhs_exec, &rhs_exec}) {
+        for (size_t i = 0; i < list->list_len(); ++i) {
+            list_vec.push_back(list->list_elem(context, i));
+        }
     }
 
     IdSlice<ExecId> combined_slice = context.freeze_id_vec(list_vec);
 
-    OptId<TypeId> maybe_elem_type_id{};
-
-    if (lhs_exec.as<ExecListLiteral>().elem_type_id.has_value()) {
-        maybe_elem_type_id = lhs_exec.as<ExecListLiteral>().elem_type_id;
-    } else if (rhs_exec.as<ExecListLiteral>().elem_type_id.has_value()) {
-        maybe_elem_type_id = rhs_exec.as<ExecListLiteral>().elem_type_id;
-    }
-
     return context.emplace_compt_exec(
-        ExecListLiteral{.elems = combined_slice, .elem_type_id = maybe_elem_type_id},
+        ExecListLiteral{.elems = combined_slice,
+                        .elem_type_id = lhs_tid.has_value() ? lhs_tid : rhs_tid},
         Span::combine(lhs_exec.span, rhs_exec.span));
 }
 

@@ -94,6 +94,8 @@ enum class diag_code : uint16_t {
     value_is_of_type,
     is_of_type,
     array_cannot_have_size_zero,
+    cannot_repeat_value_of_non_copyable_type,
+    compt_array_init_is_too_large,
     cannot_infer_type_of_expression_at_compt,
     static_assertion_failed,
     static_assertion_failed_colon,

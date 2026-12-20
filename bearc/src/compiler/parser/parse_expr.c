@@ -156,7 +156,7 @@ static ast_expr_t* parse_primary_expr_impl(parser_t* p, ast_expr_t* opt_atom, bo
         } else if (first_type == TOK_BAR || first_type == TOK_MOVE || first_type == TOK_BOOL_OR) {
             lhs = parse_expr_closure(p);
         } else if (first_type == TOK_LBRACK) {
-            lhs = parse_expr_list_literal(p);
+            lhs = parse_expr_list_literal_or_array_init(p);
         } else if (first_type == TOK_OVERSIZED_INTEGER_LITERAL) {
             lhs = parse_expr_oversized_literal(p);
         }
@@ -1365,14 +1365,28 @@ ast_expr_t* parse_expr_closure(parser_t* p) {
     return cl;
 }
 
-ast_expr_t* parse_expr_list_literal(parser_t* p) {
+ast_expr_t* parse_expr_list_literal_or_array_init(parser_t* p) {
     ast_expr_t* cl = parser_alloc_expr(p);
     cl->type = AST_EXPR_LIST_LITERAL;
     token_t* first = parser_peek(p);
     if (!parser_expect_token(p, TOK_LBRACK)) {
         return parser_sync_expr(p);
     }
-    cl->expr.list_literal.slice = parse_slice_of_exprs_call(p, TOK_COMMA, TOK_RBRACK, &parse_expr);
+    if (parser_peek_match(p, TOK_RBRACK)) {
+        cl->expr.list_literal.slice = (ast_slice_of_exprs_t){.start = NULL, .len = 0};
+    } else {
+        ast_expr_t* elem = parse_expr(p);
+        if (parser_match_token(p, TOK_SEMICOLON)) {
+            cl->type = AST_EXPR_ARRAY_INIT;
+            cl->expr.array_init = (ast_expr_array_init_t){.elem = elem, .len = parse_expr(p)};
+        } else {
+            if (!parser_peek_match(p, TOK_RBRACK)) {
+                parser_expect_token(p, TOK_COMMA);
+            }
+            cl->expr.list_literal.slice = parse_slice_of_exprs_call_with_first_expr(
+                elem, p, TOK_COMMA, TOK_RBRACK, &parse_expr);
+        }
+    }
     parser_expect_token(p, TOK_RBRACK);
     cl->first = first;
     cl->last = parser_prev(p);

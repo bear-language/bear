@@ -1182,7 +1182,7 @@ llvm::Constant* fit_struct_constant(CodeGen& cg, llvm::StructType* ty,
 llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
     Context& ctx = cg.get_hir_context();
     const Exec& exec = ctx.exec(eid);
-    if (exec.holds<ExecListLiteral>()) {
+    if (exec.is_list()) {
         llvm::ArrayType* ty = array_type_of(cg, eid);
         if (!ty) {
             cg.report_unsupported(eid, "list literals of this type");
@@ -1190,13 +1190,21 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
         }
         llvm::SmallVector<llvm::Constant*, 16> elems;
         bool exact = true;
-        for (const auto eidx : exec.as<ExecListLiteral>().elems) {
-            llvm::Constant* elem = lower_constant(cg, ctx.exec_id(eidx));
+        const bool repeats = exec.holds<ExecArrayInit>();
+        for (size_t i = 0; i < (repeats ? 1 : exec.list_len()); ++i) {
+            llvm::Constant* elem = lower_constant(cg, exec.list_elem(ctx, i));
             if (!elem) {
                 return nullptr;
             }
             exact &= elem->getType() == ty->getElementType();
             elems.push_back(elem);
+        }
+        if (repeats) {
+            if (elems.front()->isNullValue()) {
+                return llvm::Constant::getNullValue(ty);
+            }
+            llvm::Constant* elem = elems.front(); // not by ref, since assign reallocates
+            elems.assign(exec.list_len(), elem);
         }
         return exact ? llvm::ConstantArray::get(ty, elems)
                      : llvm::ConstantStruct::getAnon(cg.get_llvm_context(), elems, true);
@@ -1445,7 +1453,8 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         const Exec& arg_exec = ctx.exec(arg_eid);
         const bool fresh
             = arg_exec.holds<ExecFnCall>()
-              || (arg_exec.holds_any_of<ExecListLiteral, ExecStructInit, ExecUnionInit>()
+              || (arg_exec
+                      .holds_any_of<ExecListLiteral, ExecArrayInit, ExecStructInit, ExecUnionInit>()
                   && !arg_exec.compt);
         args.push_back(mem_ty && !fresh ? materialize(cg, arg, mem_ty) : arg);
     }
@@ -1503,6 +1512,41 @@ llvm::Value* lower_list_literal(CodeGen& cg, ExecId eid, const ExecListLiteral& 
                     Place{.addr = cg.get_builder().CreateConstInBoundsGEP2_64(ty, slot, 0, i++),
                           .type = ty->getElementType()});
     }
+    return slot;
+}
+
+llvm::Value* lower_array_init(CodeGen& cg, ExecId eid, const ExecArrayInit& init) {
+    if (cg.get_hir_context().exec(eid).compt) {
+        return const_global_for(cg, eid, {});
+    }
+    llvm::ArrayType* ty = array_type_of(cg, eid);
+    if (!ty) {
+        cg.report_unsupported(eid, "array inits of this type");
+        return nullptr;
+    }
+    llvm::AllocaInst* slot = materialize(cg, nullptr, ty);
+    llvm::Value* elem = lower_operand(cg, init.elem);
+    if (!elem) {
+        return nullptr;
+    }
+    auto& b = cg.get_builder();
+    llvm::Type* usize = cg.usize_type();
+    llvm::Type* elem_ty = ty->getElementType();
+    llvm::BasicBlock* pred_bb = b.GetInsertBlock();
+    llvm::BasicBlock* fill_bb = detached_block(cg, "fill");
+    llvm::BasicBlock* filled_bb = detached_block(cg, "filled");
+    b.CreateBr(fill_bb);
+
+    enter_block(cg, fill_bb);
+    llvm::PHINode* i = b.CreatePHI(usize, 2);
+    i->addIncoming(llvm::ConstantInt::get(usize, 0), pred_bb);
+    store_value(cg, elem, Place{.addr = b.CreateInBoundsGEP(elem_ty, slot, i), .type = elem_ty});
+    llvm::Value* next = b.CreateNUWAdd(i, llvm::ConstantInt::get(usize, 1));
+    i->addIncoming(next, fill_bb);
+    b.CreateCondBr(b.CreateICmpULT(next, llvm::ConstantInt::get(usize, init.len)), fill_bb,
+                   filled_bb);
+
+    enter_block(cg, filled_bb);
     return slot;
 }
 
@@ -1890,6 +1934,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         },
         [&](const ExecDeref&) -> llvm::Value* { return load_place(cg, eid); },
         [&](const ExecListLiteral& t) -> llvm::Value* { return lower_list_literal(cg, eid, t); },
+        [&](const ExecArrayInit& t) -> llvm::Value* { return lower_array_init(cg, eid, t); },
         [&](const ExecSubscript&) -> llvm::Value* { return load_place(cg, eid); },
         [&](const ExecRange& t) -> llvm::Value* { return lower_range(cg, t); },
         [&](const ExecStructInit& t) -> llvm::Value* { return lower_struct_init(cg, eid, t); },

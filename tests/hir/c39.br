@@ -1,0 +1,33 @@
+// tests/hir/c39.br
+
+// testing `[elem; len]`
+
+struct Of<[3]i32 A> {}
+struct Owner has Destruct { mt mut destruct() {;} }
+
+compt [3]i32 A = [7; 3];
+
+// equivalent to the list literal
+var _0 = @static_assert A == [7, 7, 7] && [7, 7, 8] != A && A != [7; 4];
+var _1 = @static_assert @same_type(Of<A>, Of<([7, 7, 7])>);
+var _2 = @static_assert !@same_type(Of<A>, Of<([7, 8, 7])>);
+var _3 = @static_assert match (A) { [7, 8, 7] => false, [7, 7, 7] => true, else => false };
+
+// works like list literal
+var _4 = @static_assert A.len == 3 && A[2] == 7 && A[1...3] == [7; 2] && A[1...1] == [];
+var _5 = @static_assert A + [1] == [7, 7, 7, 1] && [[1; 2]; 2] == [[1, 1], [1, 1]];
+compt [&]u8 _6 = [1; 4]; // elem is typed by what's expected
+fn runtime<T, u64 N>(T t) -> [N]T => [t; N]
+fn inst() -> [4]bool => runtime::<bool, 4>(true)
+fn single(Owner o) -> [1]Owner => [o; 1]
+
+fn oops(i32 n, Owner o) {
+    [3]i32 _a = [n; 4];    // oops, wrong len
+    [3]u8 _b = [n; 3];     // oops, wrong elem
+    var _c = [n; 0];       // oops, no empty arrays
+    var _d = [0; n];       // oops, not compt
+    var _e = [o; 2];       // oops, can't copy
+    var _f = [0; 3][3];    // oops, out of bounds
+    var _g = [0; 16777217]; // oops, compt and over 64 MB
+    var _h = [n; 16777217]; // fine, not compt
+}

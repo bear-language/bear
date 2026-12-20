@@ -5876,10 +5876,9 @@ OptId<TypeId> Context::infer_type_from_exec(ExecId eid) {
     }
 
     // make sure all list literals can be assigned to compt slices
-    if (ex.holds<ExecListLiteral>() && type(into_tid).template holds<TypeSlice>()
-        && ex.as<ExecListLiteral>().elem_type_id.has_value()
+    if (ex.is_list() && type(into_tid).template holds<TypeSlice>() && ex.list_elem_tid().has_value()
         && type_inferable_as(type(into_tid).template as<TypeSlice>().inner,
-                             ex.as<ExecListLiteral>().elem_type_id.as_id())) {
+                             ex.list_elem_tid().as_id())) {
         return true;
     }
 
@@ -5922,10 +5921,9 @@ OptId<TypeId> Context::infer_type_from_exec(ExecId eid) {
     }
 
     // make sure all list literals can be assigned to compt slices
-    if (ex.holds<ExecListLiteral>() && type(into_tid).template holds<TypeSlice>()
-        && ex.as<ExecListLiteral>().elem_type_id.has_value()
+    if (ex.is_list() && type(into_tid).template holds<TypeSlice>() && ex.list_elem_tid().has_value()
         && type_inferable_as(type(into_tid).template as<TypeSlice>().inner,
-                             ex.as<ExecListLiteral>().elem_type_id.as_id())) {
+                             ex.list_elem_tid().as_id())) {
         return emplace_exec(ex.value, ex.span, ex.compt);
     }
 
@@ -6013,6 +6011,12 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
                     .canonical_size = len,
                 },
                 Span::generated(), false);
+        },
+        [this](const ExecArrayInit& d) -> OptId<TypeId> {
+            return emplace_type(TypeArr{.inner = d.elem_type_id,
+                                        .compt_size_expr = std::nullopt,
+                                        .canonical_size = d.len},
+                                Span::generated(), false);
         },
         [this](const ExecRange& d) -> OptId<TypeId> {
             DefVisitor def_visitor{*this};
@@ -6326,6 +6330,7 @@ std::string Context::pretty_preview_for_def(DefId did, string_preview_mode previ
         [](const ExecStructInit&) -> bool { return false; },
         [](const ExecComptConstant&) -> bool { return false; },
         [](const ExecListLiteral&) -> bool { return false; },
+        [](const ExecArrayInit&) -> bool { return false; },
         [](const ExecCast&) -> bool { return false; },
         [](const ExecAddrOf&) -> bool { return false; },
         [](const ExecMatch&) -> bool { return false; },

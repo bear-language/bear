@@ -168,6 +168,10 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "is of type";
     case diag_code::value_is_of_type:
         return "value is of type";
+    case diag_code::compt_array_init_is_too_large:
+        return "compile-time array initializer cannot be larger than 64 MB";
+    case diag_code::cannot_repeat_value_of_non_copyable_type:
+        return "cannot repeat a value of non-copyable type";
     case diag_code::array_cannot_have_size_zero:
         return "array cannot have a size of zero";
     case diag_code::cannot_infer_type_of_expression_at_compt:

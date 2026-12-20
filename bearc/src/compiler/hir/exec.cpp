@@ -1168,6 +1168,21 @@ bool Exec::is_equivalent(const Context& ctx, ExecId eid1, ExecId eid2) {
     return false;
 }
 
+size_t Exec::list_len() const {
+    return holds<ExecArrayInit>() ? as<ExecArrayInit>().len : as<ExecListLiteral>().len();
+}
+
+OptId<TypeId> Exec::list_elem_tid() const {
+    return holds<ExecArrayInit>() ? as<ExecArrayInit>().elem_type_id
+                                  : as<ExecListLiteral>().elem_type_id;
+}
+
+ExecId Exec::list_elem(const Context& ctx, size_t idx) const {
+    return holds<ExecArrayInit>()
+               ? as<ExecArrayInit>().elem
+               : ctx.exec_id(as<ExecListLiteral>().elems.get(static_cast<HirSize>(idx)));
+}
+
 bool Exec::can_be_compt() {
     auto vs = Ovld{
         [](const ExecFnPtr&) -> bool { return true; },
@@ -1176,6 +1191,7 @@ bool Exec::can_be_compt() {
         [](const ExecRange&) -> bool { return true; },
         [](const ExecVariantFieldInit&) -> bool { return true; },
         [](const ExecListLiteral&) -> bool { return true; },
+        [](const ExecArrayInit&) -> bool { return true; },
         [](const ExecConst&) -> bool { return true; },
         [](const ExecStructInit&) -> bool { return true; },
         [](const ExecBlock&) -> bool { return false; },
@@ -2482,6 +2498,9 @@ std::string exec_to_string(Context& ctx, ExecId eid) {
             str += slice_of_execs_to_str(ctx, t.elems);
             str += ']';
             return str;
+        },
+        [&ctx](const ExecArrayInit& t) -> std::string {
+            return "[" + exec_to_string(ctx, t.elem) + "; " + std::to_string(t.len) + "]";
         },
         [&ctx](const ExecAssignment& e) -> std::string {
             return exec_to_string(ctx, e.lhs) + " = " + exec_to_string(ctx, e.rhs);
