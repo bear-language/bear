@@ -580,10 +580,13 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         auto param_types = context.freeze_id_vec(type_vec);
 
+        const auto prior_error_cnt = context.error_count();
         auto return_tid
             = fn_decl.return_type
                   ? TypeResolver{context, *this}.resolve_type(fid, scope, fn_decl.return_type)
                   : std::nullopt;
+        const bool poisoned = params_res.poisoned
+                              || (return_tid.empty() && context.error_count() > prior_error_cnt);
 
         if (return_tid.has_value() && !parent_is_contract(def)) {
             context.report_invalid_return_type(return_tid, !func_is_runtime);
@@ -602,7 +605,8 @@ DefId DefVisitor::resolve_def(DefId did) {
                                      .param_types = param_types,
                                      .return_type = return_tid,
                                      .takes_self = maybe_self_type.has_value(),
-                                     .discardable = fn_decl.discardable});
+                                     .discardable = fn_decl.discardable,
+                                     .poisoned = poisoned});
         } else {
             context.def(did).set_value(
                 DefFunction{.params = params,
@@ -735,10 +739,13 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const IdSlice<TypeId> param_types = context.freeze_id_vec(type_vec);
 
+        const auto prior_error_cnt = context.error_count();
         OptId<TypeId> return_tid
             = fn_decl.return_type
                   ? TypeResolver{context, *this}.resolve_type(fid, scope, fn_decl.return_type)
                   : std::nullopt;
+        const bool poisoned = params_res.poisoned
+                              || (return_tid.empty() && context.error_count() > prior_error_cnt);
         if (return_tid.has_value()) {
             context.report_invalid_return_type(return_tid, !func_is_runtime);
             if (return_tid.has_value()) {
@@ -756,7 +763,7 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .maybe_generic_args = maybe_generic_args,
                                                .discardable = fn_decl.discardable,
                                                .takes_self = takes_self,
-                                               .posioned = params_res.poisoned});
+                                               .posioned = poisoned});
 
         if (!def.compt || (def.compt && !fn_decl.only_expr)) {
             context.set_resol_state_of(did, Def::resol_state::resolved);
@@ -1236,6 +1243,11 @@ OptId<DefId> DefVisitor::try_instance_for_contract_fn(DefId generic_fn_did, DefI
                                              request_span);
 }
 
+[[nodiscard]] static bool signature_is_poisoned(const Def& def) {
+    return (def.holds<DefFunctionPrototype>() && def.as<DefFunctionPrototype>().poisoned)
+           || (def.holds<DefFunction>() && def.as<DefFunction>().poisoned());
+}
+
 bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid,
                                       DefId contract_did, bool diag, bool gaining) {
 
@@ -1391,6 +1403,10 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             if (!diag) {
                 return true;
             }
+            if (signature_is_poisoned(ct_func_def) || signature_is_poisoned(matching_def)) {
+                cooked = true; // already reported
+                continue;
+            }
             dlinker.link(context.emplace_diagnostic(
                 context.name_span_for_def(matched_fn_did),
                 diag_code::only_message_value_is_meaningful, diag_type::error,
@@ -1541,7 +1557,7 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
                 context.insert_type(scope, context.def(did).name, did);
             }
         }
-    } else if (diag) {
+    } else if (diag && dlinker.first_in_chain().has_value()) {
         dlinker.link(context.emplace_diagnostic_with_message_value(
             contract_def.span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = contract_def.name}));

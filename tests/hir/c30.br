@@ -17,14 +17,25 @@ var _3 = @static_assert !@has_contract(Tupled, Callable<struct(i32, &i32), i32>)
 
 // an implementor's own pack is expanded too, and `-> void` means no return type
 struct Fwd { i32 base; mt mut invoke(struct(i32, &i32)... a) -> i32 => self.base + a.0 }
+struct Named { i32 base; fn invoke(&mut Named me, struct(i32, &i32)... a) -> i32 => me.base + a.0 }
 struct Unit { i32 v; mt mut invoke() { var _ = self.v; } }
 var _4 = @static_assert @has_contract(Fwd, Callable<struct(i32, &i32), i32>);
+var _6 = @static_assert @has_contract(Named, Callable<struct(i32, &i32), i32>);
 var _5 = @static_assert @has_contract(Unit, Callable<struct(), void>);
 
 struct Bad has Callable<struct(i32, bool), i32> { // oops, missing the `bool` param
     i32 v;
     mt mut invoke(i32 x) -> i32 => self.v + x
 }
+struct Typo has Callable<struct(), i32> { i32 v; mt mut invoke(Nope... a) -> i32 => self.v } // oops, undeclared
+
+// a signature that failed to resolve isn't also reported as a mismatch
+contract Get { mt get(i32 a) -> i32; }
+struct BadParam has Get { i32 v; mt get(Nope x) -> i32 => self.v } // oops, undeclared
+struct BadRet has Get { i32 v; mt get(i32 _) -> Nope => self.v }   // oops, undeclared
+contract BadGet { mt get() -> Nope; }                              // oops, undeclared
+struct G has BadGet { i32 v; mt get() -> i32 => self.v }
+
 extern { fn ext(struct(i32)... args); } // oops, only contracts take pack prototypes
 
 fn main() -> i32 => 0

@@ -4591,11 +4591,10 @@ void Context::put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_
         return d.as<DefFunctionPrototype>().param_types; // expanded when resolved
     }
     const DefFunction& fn = d.as<DefFunction>();
-    const auto maybe_pack = pack_param_index(func_did);
-    if (!maybe_pack.has_value()) {
+    if (fn.poisoned() || !pack_param_index(func_did).has_value()) {
         return fn.param_types;
     }
-    const HirSize pack_idx = maybe_pack.value() + (fn.takes_self ? 1 : 0);
+    const HirSize pack_idx = fn.param_types.len() - 1; // a pack is always last
     const Type& pack_ty = type(try_decay(type_id(fn.param_types.get(pack_idx))));
     if (!pack_ty.holds<TypeStruct>()) {
         return fn.param_types; // poisoned

@@ -3,7 +3,6 @@
 #### priority
 
 - [ ] tests: 
-    - [ ] add std tests to fuzz, probably also cg tests 
     - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
 - [ ] add `[val; N]` syntax for initializing arrays

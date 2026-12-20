@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIR = ROOT / "build-test"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 OUT_DIR = BUILD_DIR / "crashes"
-TEST_DIRS = [ROOT / "tests" / "parser", ROOT / "tests" / "hir", ROOT / "tests" / "junk"]
+TEST_DIRS = [ROOT / "tests" / d for d in ("parser", "hir", "junk", "std", "cg")]
 
 TIMEOUT_S = 1.0
 WORKERS = os.cpu_count() or 1

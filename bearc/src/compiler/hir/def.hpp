@@ -77,6 +77,8 @@ struct DefFunctionPrototype {
     OptId<TypeId> return_type;
     bool takes_self{};
     bool discardable{};
+    /// part of the signature failed to resolve
+    bool poisoned{};
 };
 
 struct DefVariable {
