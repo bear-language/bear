@@ -1112,11 +1112,16 @@ class Context {
     [[nodiscard]] bool type_is_poisoned_aggregate(TypeId tid) const;
 
     /// a struct with an `@err`, `@static_assert`, etc. member that errored, so that its methods
-    /// aren't checked, since they'd only cascade
+    /// (and its nested structs' methods) aren't checked, since they'd only cascade
     void mark_member_check_failed(DefId struct_did) { failed_member_checks.insert(struct_did); }
     [[nodiscard]] bool parent_failed_member_check(DefId did) const {
-        const OptId<DefId> parent = def(did).parent;
-        return parent.has_value() && failed_member_checks.contains(parent.as_id());
+        for (OptId<DefId> parent = def(did).parent; parent.has_value();
+             parent = def(parent.as_id()).parent) {
+            if (failed_member_checks.contains(parent.as_id())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void put_layout_for_canon_type(CanonicalTypeId canon_tid, LayoutId lay_id);

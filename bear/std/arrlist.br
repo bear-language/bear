@@ -148,9 +148,9 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         return &mut self.elems[i];
     }
 
-    mt iter() -> Iter<T> => Iter..new::<T>(self.elems, self.sz)
+    mt iter() -> Iter => Iter..new(self.elems, self.sz)
 
-    mt mut iter_mut() -> IterMut<T> => IterMut..new::<T>(self.elems, self.sz)
+    mt mut iter_mut() -> IterMut => IterMut..new(self.elems, self.sz)
 
     /// takes the buffer and allocator, so the list itself is forgotten rather than destructed
     fn into_iter(Self self) -> IntoIter {
@@ -159,7 +159,7 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         return it;
     }
 
-    struct Iter<T> has Iterator<&T> {
+    struct Iter has Iterator<&T> {
         hid *mut T elems;
         hid usize sz;
         hid usize i = 0;
@@ -174,7 +174,7 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         }
     }
 
-    struct IterMut<T> has Iterator<&mut T> {
+    struct IterMut has Iterator<&mut T> {
         hid *mut T elems;
         hid usize sz;
         hid usize i = 0;
