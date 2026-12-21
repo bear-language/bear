@@ -95,7 +95,6 @@
 
 - [ ] tuples/packs
     - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
-    - [x] `foo(args...)` to expand tuples into args (purely hir level), parser needs to know that `...` + `)` means pack expand. encode this as a flag in fn call ast node
 
 - [ ] `@str(ptr, len)`, ctor for `str`
 
