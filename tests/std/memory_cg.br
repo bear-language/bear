@@ -21,19 +21,17 @@ struct Node has Destruct {
 fn bump(&mut std..Box<i64> b) { b.get_mut() += 1; }
 
 // used only through the contract
-fn squares<A has std..TypedAllocator<i64>>(&mut A a, usize n) -> *mut i64 {
-    *mut i64 out = a.alloc(n);
+fn squares<A has std..Allocator>(&mut A a, usize n) -> *mut i64 {
+    *mut i64 out = a.alloc_bytes(n * @sizeof(i64)) as *mut i64;
     for usize i in 0...n {
         out[i] = (i * i) as i64;
     }
     return out;
 }
 
-var _0 = @static_assert @has_contract(std..HeapAllocator<i64>, std..TypedAllocator<i64>);
-var _1 = @static_assert @has_contract(std..HeapAllocator<i64>, std..Allocator);
-var _2 = @static_assert @same_type(std..HeapAllocator, std..HeapAllocator<u8>); // bare is bytes
-var _3 = @static_assert @same_type(std..CheckedHeapAllocator, std..HeapAllocator<u8, (std..AllocCheck..On)>);
-var _4 = @static_assert @sizeof(std..HeapAllocator<u8, (std..AllocCheck..Off)>) < @sizeof(std..CheckedHeapAllocator); // unchecked doesn't count
+var _1 = @static_assert @has_contract(std..HeapAllocator, std..Allocator);
+var _3 = @static_assert @same_type(std..CheckedHeapAllocator, std..HeapAllocator<(std..AllocCheck..On)>);
+var _4 = @static_assert @sizeof(std..HeapAllocator<(std..AllocCheck..Off)>) < @sizeof(std..CheckedHeapAllocator); // unchecked doesn't count
 var _5 = @static_assert @same_type(std..HeapAllocator, std..CheckedHeapAllocator) == @debug; // checked by default in debug builds
 
 fn test_free_alloc_funcs() -> i32 {
@@ -120,7 +118,7 @@ fn test_box() -> i32 {
 
 // leaks here panic when `heap` destructs
 fn test_heap_allocator() -> i32 {
-    mut var heap = std..HeapAllocator..checked::<i64>();
+    mut var heap = std..HeapAllocator..checked();
 
     // typed allocations are counted until freed
     *mut i64 one = heap.alloc(1);
@@ -151,18 +149,26 @@ fn test_heap_allocator() -> i32 {
     return 0;
 }
 
-fn test_any_allocator() {
+fn test_any_allocator() -> i32 {
     mut var heap = std..HeapAllocator..new();
-    *i32 a = heap.alloc(@sizeof(i32)) as *i32;
-    heap.dealloc(a as *mut u8);
+    *mut i32 a = heap.alloc(1);
+    heap.dealloc(a);
 
     mut std..AnyAllocator any = std..AnyAllocator..new(&mut heap);
     *mut u8 b = any.alloc_bytes(1);
 
     any.dealloc_bytes(b);
+
+    mut *mut i64 xs = any.alloc(2);
+    xs[1] = 5;
+    xs = any.realloc(xs, 2, 8);
+    xs[7] = 6;
+    i64 sum = xs[1] + xs[7];
+    any.dealloc(xs);
+    return 0 if sum == 11 else 31;
 }
 
 fn main() -> i32 {
-    i32 failed = test_free_alloc_funcs() + test_box() + test_heap_allocator();
+    i32 failed = test_free_alloc_funcs() + test_box() + test_heap_allocator() + test_any_allocator();
     return 42 if failed == 0 else failed;
 }

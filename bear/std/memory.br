@@ -30,9 +30,7 @@ variant AllocCheck { On, Off }
 
 hid compt fn alloc_check() -> AllocCheck => AllocCheck..On if @debug else AllocCheck..Off
 
-struct HeapAllocator
-        <T = u8, AllocCheck CHECK = alloc_check()> 
-        has TypedAllocator<T> + Allocator + Default + Destruct {
+struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default + Destruct {
     compt bool CHECKED = CHECK is AllocCheck..On;
 
     // live allocations; only counted when checked
@@ -42,7 +40,7 @@ struct HeapAllocator
     compt var default = struct_default::Self;
 
     fn new() -> Self => default()
-    fn checked() -> HeapAllocator<T, (AllocCheck..On)> => HeapAllocator..new::<T, (AllocCheck..On)>()
+    fn checked() -> HeapAllocator<(AllocCheck..On)> => HeapAllocator..new::<(AllocCheck..On)>()
 
     mt mut destruct() {
         &var _ = &self; // unused when unchecked
@@ -69,19 +67,6 @@ struct HeapAllocator
         }
     }
 
-    mt mut alloc(usize n) -> *mut T {
-        self.on_alloc();
-        return std..alloc(n);
-    }
-    mt mut dealloc(*mut T ptr) {
-        self.on_dealloc();
-        std..dealloc(ptr);
-    }
-    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T {
-        &var _ = &self;
-        var _ = old_n;
-        return std..realloc(ptr, n);
-    }
     mt mut alloc_bytes(usize n) -> *mut u8 {
         self.on_alloc();
         return std..alloc(n);
@@ -95,6 +80,12 @@ struct HeapAllocator
         var _ = old_n;
         return std..realloc(ptr, n);
     }
+
+    // typed wrappers over the bytes
+    mt mut alloc<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
+    mt mut dealloc<T>(*mut T ptr) => self.dealloc_bytes(ptr as *mut u8)
+    mt mut realloc<T>(*mut T ptr, usize old_n, usize n) -> *mut T
+        => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
 }
 
 struct AnyAllocator has Allocator {
@@ -123,9 +114,14 @@ struct AnyAllocator has Allocator {
     mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
         return self.realloc_bytes_erased(self.erased_allocator, ptr, old_n, n);
     }
+
+    mt mut alloc<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
+    mt mut dealloc<T>(*mut T ptr) => self.dealloc_bytes(ptr as *mut u8)
+    mt mut realloc<T>(*mut T ptr, usize old_n, usize n) -> *mut T
+        => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
 }
 
-deftype CheckedHeapAllocator = HeapAllocator<u8, (AllocCheck..On)>;
+deftype CheckedHeapAllocator = HeapAllocator<(AllocCheck..On)>;
 
 fn dealloc<T>(*mut T ptr) => free(ptr as *mut void)
 
