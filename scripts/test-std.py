@@ -57,7 +57,7 @@ RUN_TESTS = [
 ]
 
 DIAG_TESTS = [
-    ("std/arrlist_hir.br", 6),
+    ("std/arrlist_hir.br", 8),
     ("std/sync_hir.br", 13),
     ("std/function_hir.br", 6),
     ("std/functional_hir.br", 16),

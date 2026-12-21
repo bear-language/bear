@@ -1,5 +1,6 @@
 // tests/hir/arrlist_hir.br
 
+import "std/arena.br";
 import "std/arrlist.br";
 
 struct Owned has Destruct {
@@ -21,4 +22,8 @@ fn test_arrlist_non_copyable() {
 fn holds_ref(&i32 x) {
     mut std..ArrList<&i32> list = std..ArrList..new(); // oops, can't hold references
     list.push(&x);
+}
+
+fn allocs_thru_immut(&std..Arena arena) {
+    var _ = std..ArrList..new_with_allocator::<i32, &std..Arena>(&arena); // oops, it needs `&mut`
 }
