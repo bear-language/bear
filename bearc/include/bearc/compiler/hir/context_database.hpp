@@ -83,6 +83,17 @@ class ContextDatabase {
     [[nodiscard]] const hir::SpanIndexEntry<hir::TypeId>* type_for_span(Span span);
     [[nodiscard]] const hir::SpanIndexEntry<hir::DefId>* def_for_span(Span span);
 
+    [[nodiscard]] hir::OptId<hir::TypeId> type_of_exec(hir::ExecId eid);
+
+    /// the defs nameable at span, innermost scopes first and shadowed names left out
+    /// - with a path (e.g. {"a", "b"} for `a..b..`), only the ones nameable through it
+    [[nodiscard]] std::vector<hir::DefId> names_at(Span span, const std::vector<std::string>& path);
+
+    /// the fields and methods `.` reaches at span on a value of tid
+    [[nodiscard]] std::vector<hir::DefId> members_at(hir::TypeId tid, Span span);
+
+    [[nodiscard]] const ast_stmt_t* def_ast_node(hir::DefId did) const;
+
     /// tid, but only mutable at the top level if mut is
     [[nodiscard]] hir::TypeId with_mut(hir::TypeId tid, bool mut);
 

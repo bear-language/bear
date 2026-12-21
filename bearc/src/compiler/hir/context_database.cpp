@@ -8,6 +8,7 @@
 
 #include "compiler/hir/context_database.hpp"
 #include "compiler/hir/indexing.hpp"
+#include "llvm/ADT/DenseSet.h"
 #include <filesystem>
 #include <optional>
 
@@ -100,6 +101,72 @@ const SpanIndexEntry<TypeId>* ContextDatabase::type_for_span(Span span) {
 
 const SpanIndexEntry<DefId>* ContextDatabase::def_for_span(Span span) {
     return ctx->def_for_span(span);
+}
+
+OptId<TypeId> ContextDatabase::type_of_exec(ExecId eid) { return ctx->infer_type_from_exec(eid); }
+
+const ast_stmt_t* ContextDatabase::def_ast_node(DefId did) const { return ctx->def_ast_node(did); }
+
+/// a field, which is only reachable through `.`
+static bool is_field(const Def& def) { return def.holds<DefVariable>() && def.is_ordered(); }
+
+std::vector<DefId> ContextDatabase::names_at(Span span, const std::vector<std::string>& path) {
+    const ScopeId from = ctx->scope_for_span(span);
+    OptId<ScopeId> start = from;
+    if (!path.empty()) {
+        const DefIdQueryResult ids = query_def_id(from, path);
+        const OptId<DefId> did = ids.mod_id.has_value() ? ids.mod_id : ids.type_id;
+        start = did.has_value() ? ctx->try_scope_for_def(did.as_id()) : OptId<ScopeId>{};
+    }
+    std::vector<DefId> names;
+    llvm::DenseSet<HirId> seen;
+    for (OptId<ScopeId> curr = start; curr.has_value();
+         curr = path.empty() ? ctx->scope(curr.as_id()).parent() : OptId<ScopeId>{}) {
+        const Scope& scope = ctx->scope(curr.as_id());
+        const auto add = [&](scope_kind kind) {
+            return [&, kind](Scope::Entry e) {
+                const Def& def = ctx->def(e.val());
+                // a local declared at or after span isn't in scope yet
+                const bool later_local = !scope.is_top_level() && def.holds<DefVariable>()
+                                         && def.span.file_id == span.file_id
+                                         && def.span.start >= span.start;
+                const bool visible = path.empty() || def.pub
+                                     || Scope::look_up(*ctx, from, e.key(), kind) == e.val();
+                if (!is_field(def) && !later_local && visible
+                    && seen.insert(e.key().raw()).second) {
+                    names.push_back(e.val());
+                }
+            };
+        };
+        scope.for_each_local_variable(add(scope_kind::variable));
+        scope.for_each_local_type(add(scope_kind::type));
+        scope.for_each_local_namespace(add(scope_kind::namespacee));
+    }
+    return names;
+}
+
+std::vector<DefId> ContextDatabase::members_at(TypeId tid, Span span) {
+    const OptId<ScopeId> maybe_members = ctx->try_scope_for_type(tid);
+    if (maybe_members.empty()) {
+        return {};
+    }
+    const ScopeId from = ctx->scope_for_span(span);
+    std::vector<DefId> members;
+    ctx->scope(maybe_members.as_id()).for_each_local_variable([&](Scope::Entry e) {
+        const Def& def = ctx->def(e.val());
+        const ast_stmt_t* node = ctx->def_ast_node(e.val());
+        const ast_stmt_fn_decl_t* fn = !node                            ? nullptr
+                                       : node->type == AST_STMT_FN_DECL ? node->stmt.fn_decl
+                                       : node->type == AST_STMT_FN_PROTOTYPE
+                                           ? node->stmt.fn_prototype
+                                           : nullptr;
+        const bool method = fn && fn->kw->type == TOK_MT;
+        if ((is_field(def) || method)
+            && (def.pub || ctx->scope_has_parent(from, maybe_members.as_id()))) {
+            members.push_back(e.val());
+        }
+    });
+    return members;
 }
 
 TypeId ContextDatabase::with_mut(TypeId tid, bool mut) { return ctx->with_mut(tid, mut); }
