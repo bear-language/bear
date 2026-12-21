@@ -115,8 +115,6 @@
 
 #### language server / ContextDatabase stuff
 
-- [ ] move bearls into bear repo. clean up code & try to bring over commits 
-
 - [ ] better Span queries: index Span -> Exec and Span -> Type when `ctx.register_spans` is set
     - [ ] registration lives entirely in the emplacers (`emplace_exec`, `emplace_compt_exec`, `register_exec`, `emplace_type`), Context owns all the state
         - skip generated spans and skip while diagnostics are disabled (speculative solves), so do the diagnostic toggle bullet first
@@ -135,9 +133,11 @@
     - [ ] on query: lazily flatten into a sorted per-file vec and reuse the `scope_for_span` search (innermost containing span)
         - dirty entries -> `value depends on compt/generic parameters` instead of a concrete type
 
-- [ ] member access go-to-defintions
+- [ ] member access go-to-defintions (using exec info)
 
-- [ ] better type queries -> good enough for `replace with canonical type` code actions
+- [ ] better type queries -> good enough for `replace with explicit type` code actions
+
+- [ ] later: move bearls into bear repo. clean up code & try to bring over commits 
 
 #### optimizations
 - [ ] `hir::Context` ctor that takes a stale context and a list of updated files, and then based on the stale context's files (necessary for above flag and also AST reuse for the future LSP):

@@ -754,7 +754,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     }
 
     // mark that we're starting another call
-    enter_compt_fn();
+    const SpanSolve outer_solve = enter_compt_fn();
     if (call_depth > MAX_COMPT_CALL_FRAMES
         || utils::remaining_stack_bytes() < MIN_NATIVE_STACK_BYTES) {
         auto d0 = context.emplace_diagnostic_with_message_value(
@@ -769,7 +769,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         // poison before exit to prevent cascading diags
         context.def(func_did).template as<DefFunction>().poison_infinite_recursion();
 
-        exit_compt_fn();
+        exit_compt_fn(outer_solve);
 
         return {};
     }
@@ -812,7 +812,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
             context.link_diagnostic(d1, d2);
         }
         context.def(func_did).template as<DefFunction>().poison();
-        exit_compt_fn();
+        exit_compt_fn(outer_solve);
         return {};
     }
 
@@ -860,7 +860,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     }
 
     // mark that we're done
-    exit_compt_fn();
+    exit_compt_fn(outer_solve);
 
     const auto post_diag_cnt = context.diagnostic_count();
     // only note the first failure of a fn, so failures propagating up a recursion aren't noted at

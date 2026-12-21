@@ -5184,7 +5184,9 @@ OptId<ExecId> RuntimeSolver::handle_for_compt(FileId fid, LexicalCtx lctx, InPro
         context.insert_variable(iter_lctx.scope, name, did);
         InProgressBlock iteration{};
         push_local(iteration, did);
+        const SpanSolve outer_solve = context.enter_solve();
         const auto maybe_body_eid = solve_block(fid, iter_lctx, for_in.body_stmt);
+        context.exit_solve(outer_solve);
         if (maybe_body_eid.empty()) {
             cooked = true;
             continue;

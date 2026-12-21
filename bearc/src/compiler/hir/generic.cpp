@@ -160,7 +160,7 @@ CanonicalGenericArgsId CanonicalComptArgsTable::canonical(GenericArgIdSliceId id
 }
 
 static std::string gen_arg_slice_to_str(Context& ctx, IdSlice<GenericArgId> args_slice,
-                                        HirSize& nodes_left) {
+                                        TypeToStringState& state) {
     std::string str{};
     str.reserve(7 * args_slice.len()); // decent size, limit uneeded allocs
                                        // 7 here becuz 2 * 14 = 14 chars fits in SSO
@@ -169,7 +169,7 @@ static std::string gen_arg_slice_to_str(Context& ctx, IdSlice<GenericArgId> args
         str += '<';
     }
     for (HirSize i = 0; i < args_slice.len(); ++i) {
-        str += gen_arg_to_str(ctx, ctx.gen_arg_id(args_slice.get(i)), nodes_left);
+        str += gen_arg_to_str(ctx, ctx.gen_arg_id(args_slice.get(i)), state);
         if (i != args_slice.len() - 1) {
             str += ", ";
         }
@@ -180,12 +180,12 @@ static std::string gen_arg_slice_to_str(Context& ctx, IdSlice<GenericArgId> args
     return str;
 }
 
-std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& nodes_left) {
-    return gen_arg_slice_to_str(ctx, ctx.gen_arg_id_slice(args_id), nodes_left);
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, TypeToStringState& state) {
+    return gen_arg_slice_to_str(ctx, ctx.gen_arg_id_slice(args_id), state);
 }
 
 std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did,
-                            HirSize& nodes_left) {
+                            TypeToStringState& state) {
     const auto args_slice = ctx.gen_arg_id_slice(args_id);
     HirSize len = args_slice.len();
     if (const auto maybe_params = ctx.try_generic_params_for_instance_def(instance_did)) {
@@ -201,18 +201,18 @@ std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId ins
             --len;
         }
     }
-    return len > 0 ? gen_arg_slice_to_str(ctx, args_slice.sub_slice_n(len), nodes_left) : "";
+    return len > 0 ? gen_arg_slice_to_str(ctx, args_slice.sub_slice_n(len), state) : "";
 }
 
 std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did) {
-    HirSize nodes_left = TypeToString<DoConsiderMut>::MAX_NODES;
-    return gen_args_to_str(ctx, args_id, instance_did, nodes_left);
+    TypeToStringState state{.nodes_left = TypeToString<DoConsiderMut>::MAX_NODES};
+    return gen_args_to_str(ctx, args_id, instance_did, state);
 }
 
-std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, HirSize& nodes_left) {
+std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, TypeToStringState& state) {
     GenericArg garg = ctx.gen_arg(arg_id);
     if (garg.holds<TypeId>()) {
-        return TypeToString<DoConsiderMut>{ctx, nodes_left}.nested(garg.as<TypeId>());
+        return TypeToString<DoConsiderMut>{ctx, state}.nested(garg.as<TypeId>());
     }
     return exec_to_string(ctx, garg.as<ExecId>());
 }

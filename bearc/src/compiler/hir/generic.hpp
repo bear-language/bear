@@ -15,6 +15,8 @@
 #include <variant>
 namespace hir {
 
+struct TypeToStringState;
+
 using GenericArgValue = std::variant<ExecId, TypeId>;
 struct GenericArg : NodeWithVariantValue<GenericArg> {
     using id_type = GenericArgId;
@@ -115,12 +117,12 @@ class CanonicalComptArgsTable {
 };
 
 /// writes every arg, e.g. for mangled names
-std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, HirSize& nodes_left);
+std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, TypeToStringState& state);
 /// leaves off trailing args that match their param's default ("" if all empty)
 std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did,
-                            HirSize& nodes_left);
+                            TypeToStringState& state);
 std::string gen_args_to_str(Context& ctx, GenericArgIdSliceId args_id, DefId instance_did);
-std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, HirSize& nodes_left);
+std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, TypeToStringState& state);
 
 } // namespace hir
 

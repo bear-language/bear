@@ -237,9 +237,9 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
 
                 str += ')';
             } else {
-                str += context.symbol_id_to_cstr(context.def(t.def_id).name);
+                str += name_of(t.def_id);
                 if (t.gen_args_slice.has_value()) {
-                    str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, nodes_left);
+                    str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, state);
                 }
             }
         },
@@ -249,9 +249,9 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                     str += "mut ";
                 }
             }
-            str += context.symbol_id_to_cstr(context.def(t.def_id).name);
+            str += name_of(t.def_id);
             if (t.generic && t.gen_args_slice.has_value()) {
-                str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, nodes_left);
+                str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, state);
             }
         },
         [&](const TypeUnion& t) {
@@ -260,7 +260,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                     str += "mut ";
                 }
             }
-            str += context.symbol_id_to_cstr(context.def(t.def_id).name);
+            str += name_of(t.def_id);
         },
         [&](const TypeDeftype& t) {
             if constexpr (considers_mut()) {
@@ -268,7 +268,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                     str += "mut ";
                 }
             }
-            str += context.symbol_id_to_cstr(context.def(t.definition).name);
+            str += name_of(t.definition);
         },
         [&](const TypeArr& t) {
             if constexpr (considers_mut()) {
@@ -330,6 +330,8 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                     str += "mut ";
                 }
             }
+            // an inference that failed, which can't be written out
+            state.unnameable = true;
             str += "var";
         },
 
@@ -341,11 +343,34 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
 }
 
 template <ConsiderMut C> std::string TypeToString<C>::nested(TypeId tid) const {
-    if (nodes_left == 0) {
+    if (state.nodes_left == 0) {
         return "...";
     }
-    --nodes_left;
-    return TypeTransformer<TypeToString>{context, nodes_left}(tid).str;
+    --state.nodes_left;
+    return TypeTransformer<TypeToString>{context, state}(tid).str;
+}
+
+template <ConsiderMut C> std::string TypeToString<C>::name_of(DefId did) const {
+    if (state.from.empty()) {
+        return context.symbol_id_to_cstr(context.def(did).name);
+    }
+    // an instance is named by its generic, and the shortest suffix of its path that finds it wins
+    const DefId named = context.original_generic_def(did).get_or(did);
+    const IdSlice<SymbolId> canonical = context.canonical_name(named);
+    llvm::SmallVector<SymbolId> path{};
+    for (const auto sidx : canonical) {
+        path.push_back(context.symbol_id(sidx));
+    }
+    for (HirSize n = 1; n <= path.size(); ++n) {
+        const auto walk = context.walk_path_quietly(
+            state.from.as_id(), llvm::ArrayRef(path).take_back(n), {scope_kind::type});
+        if (walk && walk->resolved == n && walk->last_did == named) {
+            return context.symbol_id_slice_to_string(
+                IdSlice<SymbolId>{canonical.get(canonical.len() - n), n});
+        }
+    }
+    state.unnameable = true;
+    return context.symbol_id_to_cstr(context.def(did).name);
 }
 
 template <ConsiderMut C>
@@ -645,6 +670,14 @@ std::string type_to_string_as_mentioned(Context& ctx, TypeId tid) {
 // converts a TypeId to a string without any muts
 std::string type_to_string_as_mentioned_without_muts(Context& ctx, TypeId tid) {
     return TypeTransformer<TypeToString<DoNotConsiderMut>>{ctx}.invoke_as_mentioned(tid).str;
+}
+
+std::optional<std::string> type_to_string_as_mentioned_from(Context& ctx, TypeId tid,
+                                                            ScopeId from) {
+    TypeToStringState state{.nodes_left = TypeToString<DoConsiderMut>::MAX_NODES, .from = from};
+    std::string str
+        = TypeTransformer<TypeToString<DoConsiderMut>>{ctx, state}.invoke_as_mentioned(tid).str;
+    return state.unnameable ? std::nullopt : std::optional{std::move(str)};
 }
 
 bool builtin_type_has_binary_op(builtin_type type, binary_op op) {

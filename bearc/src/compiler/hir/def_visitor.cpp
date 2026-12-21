@@ -145,7 +145,9 @@ DefId DefVisitor::visit_and_resolve_if_needed(DefId def) {
     const OptId<DefId> resolving_generic = context.enter_resolving(def);
     const Context::InstanceResolution instance = context.enter_instance_diags(def);
     context.set_resol_state_of(def, Def::resol_state::in_progress);
+    const SpanSolve outer_solve = context.enter_solve(def);
     auto d = resolve_def(def);
+    context.exit_solve(outer_solve);
     context.exit_instance_diags(instance);
     context.exit_resolving(resolving_generic);
     context.set_resol_state_of(def, Def::resol_state::resolved);

@@ -75,6 +75,17 @@ class ContextDatabase {
 
     [[nodiscard]] const hir::Exec& exec(hir::ExecId eid) const;
 
+    [[nodiscard]] const hir::Def& def(hir::DefId did) const;
+
+    /// the innermost exec / type / def emplaced at a span containing span, nullptr if there's none
+    /// - a dirty entry's id is only one of the values solved there (by compt evals or instances)
+    [[nodiscard]] const hir::SpanIndexEntry<hir::ExecId>* exec_for_span(Span span);
+    [[nodiscard]] const hir::SpanIndexEntry<hir::TypeId>* type_for_span(Span span);
+    [[nodiscard]] const hir::SpanIndexEntry<hir::DefId>* def_for_span(Span span);
+
+    /// tid, but only mutable at the top level if mut is
+    [[nodiscard]] hir::TypeId with_mut(hir::TypeId tid, bool mut);
+
     [[nodiscard]] int diagnostic_count() const noexcept;
 
     [[nodiscard]] const hir::Diagnostic& diagnostic(hir::DiagnosticId did) const;
@@ -173,6 +184,9 @@ class ContextDatabase {
 
     // make a pretty type string (expands deftypes)
     [[nodiscard]] std::string type_to_string_canonical(hir::TypeId tid);
+
+    /// a type as mentioned, written to resolve where span is, nullopt if it can't be written there
+    [[nodiscard]] std::optional<std::string> type_to_string_at(hir::TypeId tid, Span span);
 
   private:
     std::unique_ptr<const bearc_args> args;

@@ -1050,8 +1050,8 @@ std::string mangled_name(CodeGen& cg, DefId did) {
             gen_args = def.as<DefVariant>().maybe_generic_args;
         }
         if (gen_args.has_value() && gen_args != parent_gen_args) {
-            HirSize nodes_left = std::numeric_limits<HirSize>::max();
-            name += gen_args_to_str(ctx, gen_args.as_id(), nodes_left);
+            TypeToStringState state{.nodes_left = std::numeric_limits<HirSize>::max()};
+            name += gen_args_to_str(ctx, gen_args.as_id(), state);
         }
         parent_gen_args = gen_args;
     }

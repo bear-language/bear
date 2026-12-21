@@ -88,6 +88,22 @@ const hir::Diagnostic& ContextDatabase::diagnostic(hir::DiagnosticId did) const 
 
 const hir::Exec& ContextDatabase::exec(hir::ExecId eid) const { return ctx->exec(eid); }
 
+const hir::Def& ContextDatabase::def(hir::DefId did) const { return ctx->def(did); }
+
+const SpanIndexEntry<ExecId>* ContextDatabase::exec_for_span(Span span) {
+    return ctx->exec_for_span(span);
+}
+
+const SpanIndexEntry<TypeId>* ContextDatabase::type_for_span(Span span) {
+    return ctx->type_for_span(span);
+}
+
+const SpanIndexEntry<DefId>* ContextDatabase::def_for_span(Span span) {
+    return ctx->def_for_span(span);
+}
+
+TypeId ContextDatabase::with_mut(TypeId tid, bool mut) { return ctx->with_mut(tid, mut); }
+
 [[nodiscard]] const llvm::SmallVectorImpl<hir::DiagnosticId>&
 ContextDatabase::diagnostics_for_file(hir::FileId fid) const {
     return ctx->diagnostics_for_file(fid);
@@ -220,4 +236,8 @@ std::string ContextDatabase::type_to_string_as_mentioned(hir::TypeId tid) {
 // make a pretty type string (expands deftypes)
 std::string ContextDatabase::type_to_string_canonical(hir::TypeId tid) {
     return type_to_string(*ctx, tid);
+}
+
+std::optional<std::string> ContextDatabase::type_to_string_at(hir::TypeId tid, Span span) {
+    return type_to_string_as_mentioned_from(*ctx, tid, ctx->scope_for_span(span));
 }

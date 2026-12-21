@@ -347,6 +347,18 @@ OptId<DefId> Context::requested_instance_of(DefId did) const {
     return {};
 }
 
+SpanSolve Context::enter_solve(DefId did) {
+    if (!register_spans) {
+        return solve;
+    }
+    // anything within an instance is solved once per instance
+    bool instance = false;
+    for (OptId<DefId> curr = did; curr.has_value() && !instance; curr = def(curr.as_id()).parent) {
+        instance = original_generic_def(curr.as_id()).has_value();
+    }
+    return std::exchange(solve, SpanSolve{.id = ++solve_cnt, .instance = instance});
+}
+
 Context::InstanceResolution Context::enter_instance_diags(DefId did) {
     const OptId<DefId> instance = requested_instance_of(did);
     active_instances.push_back(instance);
@@ -1603,11 +1615,18 @@ Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
     return maybe_instance_did;
 }
 
+DefId Context::index_def(DefId did) {
+    if (register_spans) {
+        def_spans.record(def(did).span, did, solve);
+    }
+    return did;
+}
+
 DefId Context::register_top_level_def(SymbolId name, bool pub, bool compt, bool statik,
                                       bool generic, Span span, const ast_stmt_t* stmt,
                                       OptId<DefId> parent) {
-    DefId def = defs.emplace_and_get_id(DefUnevaluated{}, name, pub, compt, statik, generic, span,
-                                        parent, /*is top level*/ true);
+    DefId def = index_def(defs.emplace_and_get_id(DefUnevaluated{}, name, pub, compt, statik,
+                                                  generic, span, parent, /*is top level*/ true));
     def_resol_states.bump(Def::resol_state::top_level_visited);
     def_ast_nodes.bump(stmt);
     def_mention_states.bump(Def::mention_state::unused);
@@ -1617,8 +1636,9 @@ DefId Context::register_top_level_def(SymbolId name, bool pub, bool compt, bool 
 DefId Context::register_top_level_def(SymbolId name, bool pub, bool compt, bool statik,
                                       bool generic, Span span, const ast_stmt_t* stmt,
                                       OptId<DefId> parent, uint8_t align_pref, abi_lang abi) {
-    DefId def = defs.emplace_and_get_id(Def{DefUnevaluated{}, name, pub, compt, statik, generic,
-                                            span, parent, align_pref, /*top_level=*/true, abi});
+    DefId def = index_def(
+        defs.emplace_and_get_id(Def{DefUnevaluated{}, name, pub, compt, statik, generic, span,
+                                    parent, align_pref, /*top_level=*/true, abi}));
     def_resol_states.bump(Def::resol_state::top_level_visited);
     def_ast_nodes.bump(stmt);
     def_mention_states.bump(Def::mention_state::unused);
@@ -1627,9 +1647,9 @@ DefId Context::register_top_level_def(SymbolId name, bool pub, bool compt, bool 
 
 DefId Context::register_def(SymbolId name, bool compt, bool statik, uint8_t align_pref, Span span,
                             const ast_stmt_t* stmt, DefValue value, OptId<DefId> parent) {
-    DefId def = defs.emplace_and_get_id(value, name, /*pub*/ false, compt, statik,
-                                        /*generic*/ false, span, parent, align_pref, Def::UNORDERED,
-                                        abi_lang::bear);
+    DefId def = index_def(defs.emplace_and_get_id(value, name, /*pub*/ false, compt, statik,
+                                                  /*generic*/ false, span, parent, align_pref,
+                                                  Def::UNORDERED, abi_lang::bear));
     def_resol_states.bump(Def::resol_state::resolved);
     def_ast_nodes.bump(stmt);
     def_mention_states.bump(Def::mention_state::unused);
@@ -1638,8 +1658,8 @@ DefId Context::register_def(SymbolId name, bool compt, bool statik, uint8_t alig
 
 DefId Context::register_compt_def(SymbolId name, Span span, OptId<DefId> parent, DefValue value,
                                   const ast_stmt_t* stmt) {
-    DefId def
-        = defs.emplace_and_get_id(value, name, true, true, true, /*generic*/ false, span, parent);
+    DefId def = index_def(
+        defs.emplace_and_get_id(value, name, true, true, true, /*generic*/ false, span, parent));
     def_resol_states.bump(Def::resol_state::resolved);
     def_ast_nodes.bump(stmt);
     def_mention_states.bump(Def::mention_state::used); // since this is generated
@@ -1648,7 +1668,8 @@ DefId Context::register_compt_def(SymbolId name, Span span, OptId<DefId> parent,
 
 DefId Context::register_def(SymbolId name, Span span, OptId<DefId> parent, DefValue value,
                             const ast_stmt_t* stmt) {
-    DefId def = defs.emplace_and_get_id(value, name, true, false, false, false, span, parent);
+    DefId def
+        = index_def(defs.emplace_and_get_id(value, name, true, false, false, false, span, parent));
     def_resol_states.bump(Def::resol_state::resolved);
     def_ast_nodes.bump(stmt);
     def_mention_states.bump(Def::mention_state::unused);
@@ -1673,11 +1694,15 @@ void Context::insert_type(ScopeId scope_id, SymbolId sid, DefId did) {
 }
 
 ExecId Context::emplace_exec(const ExecValue& value, Span span, bool should_be_compt) {
-    return execs.emplace_and_get_id(*this, value, span, should_be_compt);
+    const ExecId eid = execs.emplace_and_get_id(*this, value, span, should_be_compt);
+    if (register_spans) {
+        exec_spans.record(span, eid, solve);
+    }
+    return eid;
 }
 
 ExecId Context::emplace_compt_exec(const ExecValue& value, Span span) {
-    return execs.emplace_and_get_id(*this, value, span, true);
+    return emplace_exec(value, span, true);
 }
 
 ExecId Context::reserve_exec(Span span) { return emplace_exec(ExecYield{}, span); }
@@ -1821,39 +1846,22 @@ void Context::register_span_to_scope(Span span, ScopeId scope) {
 ScopeId Context::scope_for_span(Span span) {
     // spans are registered in lowering order, which isn't source order (e.g. every function's scope
     // is registered before any function body's block scope), so sort before the first query
-    // - by start, and for equal starts, outer (longer) spans first
     if (!spans_to_scopes_sorted) {
         for (FileId fid = files.begin_id(); fid != files.end_id(); ++fid) {
-            std::ranges::sort(file_to_spans_to_scopes.at(fid),
-                              [](const SpanScopePair& a, const SpanScopePair& b) {
-                                  return a.span.start != b.span.start ? a.span.start < b.span.start
-                                                                      : a.span.len > b.span.len;
-                              });
+            std::ranges::sort(file_to_spans_to_scopes.at(fid), span_order, &SpanScopePair::span);
         }
         spans_to_scopes_sorted = true;
     }
-
     const std::vector<SpanScopePair>& pairs = file_to_spans_to_scopes.at(span.file_id);
-
-    // of the spans starting at or before this one, the innermost container is the one that starts
-    // last, and scanning backwards only passes over siblings that already ended
-    auto it = std::ranges::upper_bound(pairs, span.start, {},
-                                       [](const SpanScopePair& pair) { return pair.span.start; });
-    while (it != pairs.begin()) {
-        --it;
-        if (span.within_same_file_contained_in(it->span)) {
-            return it->scope;
-        }
-    }
-
+    const auto it = innermost_containing(pairs, span, &SpanScopePair::span);
     // not contained by any registered span (e.g. top-level code, since the root scope has no span)
-    return root_scope();
+    return it == pairs.end() ? root_scope() : it->scope;
 }
 
 DefId Context::register_generated_deftype(ScopeId scope, SymbolId name, TypeId type_id,
                                           DefId parent, Span span) {
-    auto did = defs.emplace_and_get_id(DefDeftype{.type = type_id}, name, false, false, false,
-                                       false, span, parent);
+    auto did = index_def(defs.emplace_and_get_id(DefDeftype{.type = type_id}, name, false, false,
+                                                 false, false, span, parent));
     this->scope(scope).insert_type(name, did);
     def_resol_states.bump(Def::resol_state::resolved);
     def_ast_nodes.bump();
@@ -2338,6 +2346,9 @@ TypeId Context::emplace_type(const TypeValue& value, Span span, bool mut) {
         = types.emplace_and_get_id(value, span, mut && !std::holds_alternative<TypeRef>(value));
     // set canonical
     types.at(tid).canonical = canonical_type_table.canonical(tid);
+    if (register_spans) {
+        type_spans.record(span, tid, solve);
+    }
     return tid;
 }
 [[nodiscard]] const Exec& Context::exec(ExecId id) const { return execs.at(id); }

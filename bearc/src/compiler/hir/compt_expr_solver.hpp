@@ -132,8 +132,14 @@ class ComptExprSolver {
     [[nodiscard]] OptId<ExecId> solve_preunary_exec(unary_op op, Span op_span, ExecId eid);
 
   private:
-    void enter_compt_fn() { ++call_depth; }
-    void exit_compt_fn() { --call_depth; }
+    [[nodiscard]] SpanSolve enter_compt_fn() {
+        ++call_depth;
+        return context.enter_solve();
+    }
+    void exit_compt_fn(SpanSolve outer_solve) {
+        --call_depth;
+        context.exit_solve(outer_solve);
+    }
 
     ///
     /// solve a struct's value at compile-time, this essentially attempts a canonicalization down

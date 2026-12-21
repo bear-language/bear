@@ -319,17 +319,26 @@ struct TypeToStringValue {
     std::string str;
 };
 
+/// shared by every nested printer of one type
+struct TypeToStringState {
+    HirSize nodes_left;
+    /// if set, names are qualified enough to resolve from this scope
+    OptId<ScopeId> from{};
+    /// something can't be written to resolve from `from`, however it's qualified
+    bool unnameable{false};
+};
+
 template <ConsiderMut C> class TypeToString {
     Context& context;
-    HirSize own_nodes_left = MAX_NODES;
-    HirSize& nodes_left;
+    TypeToStringState own_state{.nodes_left = MAX_NODES};
+    TypeToStringState& state;
+    [[nodiscard]] std::string name_of(DefId did) const;
 
   public:
     static constexpr HirSize MAX_NODES = 512;
     using value_type = TypeToStringValue;
-    TypeToString(Context& context) : context(context), nodes_left(own_nodes_left) {}
-    TypeToString(Context& context, HirSize& nodes_left)
-        : context(context), nodes_left(nodes_left) {}
+    TypeToString(Context& context) : context(context), state(own_state) {}
+    TypeToString(Context& context, TypeToStringState& state) : context(context), state(state) {}
     TypeToString(const TypeToString&) = delete;
     TypeToString& operator=(const TypeToString&) = delete;
     [[nodiscard]] std::string nested(TypeId tid) const;
@@ -397,6 +406,9 @@ class CanonicalTypeTable {
 [[nodiscard]] std::string type_to_string_as_mentioned(Context& ctx, TypeId tid);
 // converts a TypeId to a string without any muts
 [[nodiscard]] std::string type_to_string_as_mentioned_without_muts(Context& ctx, TypeId tid);
+/// as mentioned, but written to resolve from a scope, nullopt if that's impossible
+[[nodiscard]] std::optional<std::string> type_to_string_as_mentioned_from(Context& ctx, TypeId tid,
+                                                                          ScopeId from);
 
 [[nodiscard]] bool builtin_type_has_binary_op(builtin_type type, binary_op op);
 

@@ -2290,7 +2290,7 @@ template <IsExprSolver Solver>
 
     const auto prior_diag_cnt = context.diagnostic_count();
     // not known for a generic function until it's instantiated
-    const auto is_poisoned = [func_did] {
+    const auto is_poisoned = [&context, &func_did] {
         const Def& func = context.def(func_did);
         return func.holds<DefFunction>() && func.as<DefFunction>().poisoned();
     };

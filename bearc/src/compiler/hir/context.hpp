@@ -27,6 +27,7 @@
 #include "compiler/hir/layout.hpp"
 #include "compiler/hir/node_vector.hpp"
 #include "compiler/hir/scope.hpp"
+#include "compiler/hir/span_index.hpp"
 #include "compiler/hir/symbol_hash_map.hpp"
 #include "compiler/hir/type.hpp"
 #include "compiler/token.h"
@@ -231,6 +232,29 @@ class Context {
     void register_span_to_scope(Span span, ScopeId scope);
     /// finds the scope within the specified span
     [[nodiscard]] ScopeId scope_for_span(Span span);
+    /// the innermost indexed exec / type / def containing span, nullptr if there's none
+    /// - only indexed when spans are registered
+    [[nodiscard]] const SpanIndexEntry<ExecId>* exec_for_span(Span span) {
+        return exec_spans.innermost(span);
+    }
+    [[nodiscard]] const SpanIndexEntry<TypeId>* type_for_span(Span span) {
+        return type_spans.innermost(span);
+    }
+    [[nodiscard]] const SpanIndexEntry<DefId>* def_for_span(Span span) {
+        return def_spans.innermost(span);
+    }
+    /// starts the solve of a def's resolution, returns the one to restore
+    /// - spans re-emplaced by a different solve are marked dirty in the span indices
+    /// - solves are only tracked when spans are registered
+    [[nodiscard]] SpanSolve enter_solve(DefId did);
+    /// starts a solve within the current one (e.g. a compt evaluation)
+    [[nodiscard]] SpanSolve enter_solve() {
+        return register_spans ? std::exchange(solve, SpanSolve{.id = ++solve_cnt,
+                                                               .instance = solve.instance,
+                                                               .compt = true})
+                              : solve;
+    }
+    void exit_solve(SpanSolve outer) { solve = outer; }
 
     /// generate a deftype and insert into the provided scoep
     /// - this will forward all references of some identifer to an arbitrary type
@@ -1524,6 +1548,13 @@ class Context {
     TypeId var_tid;
     TypeId mut_var_tid;
     bool register_spans{false};
+    SpanIndex<ExecId> exec_spans;
+    SpanIndex<TypeId> type_spans;
+    SpanIndex<DefId> def_spans;
+    /// indexes a def by its span (once emplaced), returns it
+    DefId index_def(DefId did);
+    SpanSolve solve{};
+    HirSize solve_cnt{};
 
     bool compact_diagnostics{false};
     bool terse{false};
