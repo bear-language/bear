@@ -35,6 +35,10 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
     if (maybe_existing.has_value()) {
         return maybe_existing.as_id();
     }
+    // its def may have only been mentioned so far, e.g. as a generic arg or a pointee
+    if (const auto maybe_did = context.try_def_for_type(tid)) {
+        DefVisitor{context}.visit_as_independent(maybe_did.as_id());
+    }
     auto vs = Ovld{
         [&context](const TypeBuiltin& t) -> Layout {
             switch (t.type) {

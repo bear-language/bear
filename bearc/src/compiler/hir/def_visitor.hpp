@@ -25,11 +25,9 @@ class Context;
 
 class DefVisitor {
 
-    static constexpr size_t DEF_STACK_SIZE = 512;
-
     Context& context;
     // for tracking the stack of defs to report circular defs
-    llvm::SmallVector<DefId, DEF_STACK_SIZE> def_stack;
+    std::vector<DefId>& def_stack;
     bool began_resolution;
 
     DefId resolve_def(DefId did);
@@ -95,7 +93,7 @@ class DefVisitor {
     void insert_param(DefId func_did, ScopeId func_scope, DefId param_did);
 
   public:
-    [[nodiscard]] DefVisitor(Context& context) : context{context}, began_resolution{false} {}
+    [[nodiscard]] DefVisitor(Context& context);
     [[nodiscard]] Context& get_context() { return context; }
     DefId visit_and_resolve_if_needed(DefId def);
     void resolve_top_level_definitions();

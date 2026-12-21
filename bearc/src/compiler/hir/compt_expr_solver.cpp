@@ -3240,6 +3240,16 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     return {};
 }
 
+bool ComptExprSolver::layout_is_known(TypeId tid) {
+    // one that's still resolving can be laid out once its members are set, e.g. in its methods
+    if (const auto maybe_did = context.try_held_def_for_type(tid);
+        maybe_did.has_value() && !context.is_poisoned_aggregate(maybe_did.as_id())
+        && !context.def(maybe_did.as_id()).holds_any_of<DefStruct, DefVariant, DefUnion>()) {
+        def_visitor.visit_as_dependent(maybe_did.as_id());
+    }
+    return !context.type_is_poisoned_aggregate(tid);
+}
+
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_sizeof(FileId fid, ScopeId scope,
                                                           const ast_expr_t* expr) {
     assert(expr->type == AST_EXPR_SIZEOF);
@@ -3247,7 +3257,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     OptId<TypeId> maybe_tid
         = resolve_type(fid, scope, expr->expr.size_of.type, true); // need layout info
 
-    if (maybe_tid.empty() || context.type_is_poisoned_aggregate(maybe_tid.as_id())) {
+    if (maybe_tid.empty() || !layout_is_known(maybe_tid.as_id())) {
         return {}; // poisoned
     }
 
@@ -3265,7 +3275,7 @@ ComptExprSolver::lower_generic_arg(FileId fid, ScopeId scope, const ast_generic_
     OptId<TypeId> maybe_tid
         = resolve_type(fid, scope, expr->expr.align_of.type, true); // need layout info
 
-    if (maybe_tid.empty() || context.type_is_poisoned_aggregate(maybe_tid.as_id())) {
+    if (maybe_tid.empty() || !layout_is_known(maybe_tid.as_id())) {
         return {}; // poisoned
     }
 

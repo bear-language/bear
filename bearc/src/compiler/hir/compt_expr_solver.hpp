@@ -316,6 +316,8 @@ class ComptExprSolver {
     [[nodiscard]] OptId<ExecId> solve_reflected_scoped_id(FileId fid, ScopeId scope,
                                                           const ast_expr_t* expr);
 
+    /// resolves what a type holds by value, false if it can't be laid out, e.g. since it's circular
+    [[nodiscard]] bool layout_is_known(TypeId tid);
     [[nodiscard]] OptId<ExecId> solve_sizeof(FileId fid, ScopeId scope, const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> solve_alignof(FileId fid, ScopeId scope, const ast_expr_t* expr);

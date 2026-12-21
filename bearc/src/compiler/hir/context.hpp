@@ -999,6 +999,8 @@ class Context {
 
     [[nodiscard]] Span span_for_gen_args(GenericArgIdSliceId gen_arg_slice) const;
 
+    /// the defs being resolved, innermost last, shared by every visitor so any can report a cycle
+    [[nodiscard]] std::vector<DefId>& def_stack() { return resolving_def_stack; }
     [[nodiscard]] OptId<DefId> enter_resolving(DefId did);
     void exit_resolving(OptId<DefId> generic_did);
     struct InstanceResolution {
@@ -1113,6 +1115,8 @@ class Context {
     }
     /// whether a type is (thru arrays and deftypes) a poisoned aggregate
     [[nodiscard]] bool type_is_poisoned_aggregate(TypeId tid) const;
+    /// the struct, union, or variant a type holds by value (thru arrays and deftypes)
+    [[nodiscard]] OptId<DefId> try_held_def_for_type(TypeId tid) const;
 
     /// a struct or variant whose `requires` is false, so that its methods (and its nested structs'
     /// methods) aren't checked, since they'd only cascade
@@ -1374,6 +1378,7 @@ class Context {
     IdHashMap<CanonicalTypeId, ScopeId> canon_tid_to_method_scope;
     std::vector<DefId> contract_impl_dids;
     std::vector<DefId> use_dids;
+    std::vector<DefId> resolving_def_stack;
     BackedInlineIdSet<DefId> poisoned_aggregates;
     BackedInlineIdSet<DefId> requires_unmet_dids;
     bool resolving_contract_impls = false;

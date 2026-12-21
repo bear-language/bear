@@ -101,6 +101,9 @@ const ast_expr_t* without_opt_out(const ast_expr_t* contract) {
 
 } // namespace
 
+DefVisitor::DefVisitor(Context& context)
+    : context{context}, def_stack{context.def_stack()}, began_resolution{false} {}
+
 void DefVisitor::resolve_top_level_definitions() {
     assert(!this->began_resolution && "already began resolving top level declarations");
     this->began_resolution = true;

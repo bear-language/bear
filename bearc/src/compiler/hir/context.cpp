@@ -4608,7 +4608,7 @@ LayoutId Context::layout_id_for_type(TypeId tid) {
 
 Layout Context::layout_for_type(TypeId tid) { return layouts.at(layout_id_for_type(tid)); }
 
-bool Context::type_is_poisoned_aggregate(TypeId tid) const {
+OptId<DefId> Context::try_held_def_for_type(TypeId tid) const {
     while (true) {
         const Type& ty = type(tid);
         if (ty.holds<TypeArr>()) {
@@ -4619,7 +4619,11 @@ bool Context::type_is_poisoned_aggregate(TypeId tid) const {
             break;
         }
     }
-    const auto maybe_did = try_def_for_type(tid);
+    return try_def_for_type(tid);
+}
+
+bool Context::type_is_poisoned_aggregate(TypeId tid) const {
+    const auto maybe_did = try_held_def_for_type(tid);
     return maybe_did.has_value() && is_poisoned_aggregate(maybe_did.as_id());
 }
 
