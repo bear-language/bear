@@ -1239,6 +1239,12 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         return context.emplace_exec(ExecCast{.exec = eid, .target_tid = into_tid},
                                     Span::combine(exec.span, type.span));
     }
+    if (const auto maybe_from_tid = infer_type_from_exec(eid);
+        type.holds<TypeFnPtr>() && maybe_from_tid
+        && context.type_castable_to(maybe_from_tid.as_id(), into_tid)) {
+        return context.emplace_exec(ExecCast{.exec = eid, .target_tid = into_tid},
+                                    Span::combine(context.exec(eid).span, type.span));
+    }
     if (!exec.holds<ExecConst>() || !type.holds<TypeBuiltin>()) {
         context.emplace_diagnostic_with_message_value(
             exec.span, diag_code::cannot_convert_expression_to_type, diag_type::error,

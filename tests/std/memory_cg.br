@@ -22,7 +22,7 @@ fn bump(&mut std..Box<i64> b) { b.get_mut() += 1; }
 
 // used only through the contract
 fn squares<A has std..TypedAllocator<i64>>(&mut A a, usize n) -> *mut i64 {
-    *mut i64 out = a.alloc_n(n);
+    *mut i64 out = a.alloc(n);
     for usize i in 0...n {
         out[i] = (i * i) as i64;
     }
@@ -38,7 +38,7 @@ var _5 = @static_assert @same_type(std..HeapAllocator, std..CheckedHeapAllocator
 
 fn test_free_alloc_funcs() -> i32 {
     // one element
-    *mut [3]i64 arr = std..alloc();
+    *mut [3]i64 arr = std..alloc(1);
     @ptr_write(arr, [1, 2, 3]);
     i64 sum = arr.*[0] + arr.*[1] + arr.*[2];
     std..dealloc(arr);
@@ -47,7 +47,7 @@ fn test_free_alloc_funcs() -> i32 {
     }
 
     // growing keeps the old elements
-    mut *mut i32 many = std..alloc_n(4);
+    mut *mut i32 many = std..alloc(4);
     for var i in 0...4 {
         many[i as usize] = i;
     }
@@ -123,7 +123,7 @@ fn test_heap_allocator() -> i32 {
     mut var heap = std..HeapAllocator..checked::<i64>();
 
     // typed allocations are counted until freed
-    *mut i64 one = heap.alloc();
+    *mut i64 one = heap.alloc(1);
     one.* = 5;
     *mut i64 sq = squares(&mut heap, 4);
     if heap.active_allocs != 2 || one.* != 5 || sq[3] != 9 {
@@ -138,7 +138,7 @@ fn test_heap_allocator() -> i32 {
     }
 
     // bytes share the count
-    mut *mut u8 bytes = heap.alloc_n_bytes(3);
+    mut *mut u8 bytes = heap.alloc_bytes(3);
     bytes[2] = 7;
     bytes = heap.realloc_bytes(bytes, 3, 16);
     if heap.active_allocs != 3 || bytes[2] != 7 {
@@ -149,6 +149,17 @@ fn test_heap_allocator() -> i32 {
     heap.dealloc(grown);
     heap.dealloc_bytes(bytes);
     return 0;
+}
+
+fn test_any_allocator() {
+    mut var heap = std..HeapAllocator..new();
+    *i32 a = heap.alloc(@sizeof(i32)) as *i32;
+    heap.dealloc(a as *mut u8);
+
+    mut std..AnyAllocator any = std..AnyAllocator..new(&mut heap);
+    *mut u8 b = any.alloc_bytes(1);
+
+    any.dealloc_bytes(b);
 }
 
 fn main() -> i32 {

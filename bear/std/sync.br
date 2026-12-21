@@ -95,7 +95,7 @@ hid fn new_job<T, R>(*mut R result, *fn(T...) -> R f, T args) -> Job
     => Job..new(BoundCall{.f = f, .result = result, .args = args})
 
 hid fn start_thread<T, R>(*mut R result, *fn(T...) -> R f, T args) -> CPthread {
-    *mut Job job = alloc();
+    *mut Job job = alloc(1);
     @ptr_write(job, new_job(result, f, args));
     mut CPthread id = 0;
     if pthread_create(^mut id, null, bear_std_thread_entry, job as *mut void) != 0 {
@@ -128,7 +128,7 @@ struct Thread<R> has Destruct {
 }
 
 fn spawn<T, R>(*fn(T...) -> R f, T ... args) -> Thread<R> {
-    *mut R result = alloc();
+    *mut R result = alloc(1);
     return {.id = start_thread(result, f, args), .result = result, .joined = false};
 }
 
@@ -139,21 +139,21 @@ struct Future<R> has Destruct {
     hid bool joinable;
 
     fn ready(R value) -> Self {
-        *mut R result = alloc();
+        *mut R result = alloc(1);
         @ptr_write(result, value);
         return {.result = result, .job = None, .thread = 0, .joinable = false};
     }
 
     /// runs `f` on a new thread now
     fn eager::<T>(*fn(T...) -> R f, T ... args) -> Self {
-        *mut R result = alloc();
+        *mut R result = alloc(1);
         return {.result = result, .job = None, .thread = start_thread(result, f, args),
                 .joinable = true};
     }
 
     /// runs `f` on the thread that first resolves the future
     fn lazy::<T>(*fn(T...) -> R f, T ... args) -> Self {
-        *mut R result = alloc();
+        *mut R result = alloc(1);
         return {.result = result, .job = new_job(result, f, args), .thread = 0,
                 .joinable = false};
     }

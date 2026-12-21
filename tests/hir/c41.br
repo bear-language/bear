@@ -1,0 +1,17 @@
+// tests/hir/c41.br
+
+// fn ptrs cast when their params and returns differ only in what they point to
+
+struct S { i32 v; mt get() -> i32 => self.v }
+fn first(*i32 p, usize n) -> *i32 { var _ = n; return p; }
+
+fn casts(*fn(*i32, usize) -> *i32 f) {
+    var _0 = S..get as *fn(*void) -> i32;
+    var _1 = first as *fn(*u8, usize) -> *void;
+    var _2 = f as *fn(&i32, usize) -> *void; // at runtime too
+
+    var _3 = first as *fn(*u8, i64) -> *void; // oops, usize isn't a pointer
+    var _4 = first as *fn(*u8) -> *void;      // oops, too few params
+    var _5 = S..get as *fn(*void);            // oops, drops the return
+    var _6 = f as *fn(*i32, usize) -> i64;    // oops, the return isn't a pointer
+}

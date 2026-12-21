@@ -3268,6 +3268,27 @@ bool Context::type_castable_to(TypeId from, TypeId to) const {
         const builtin_type bt = type(to).as<TypeBuiltin>().type;
         return bt == builtin_usize_type() || bt == builtin_isize_type();
     }
+    // fn ptrs cast when their params and returns differ only in what they point to
+    if (type(from).holds<TypeFnPtr>() && type(to).holds<TypeFnPtr>()) {
+        const TypeFnPtr& f = type(from).as<TypeFnPtr>();
+        const TypeFnPtr& t = type(to).as<TypeFnPtr>();
+        const auto points_alike = [this](TypeId a, TypeId b) {
+            return equivalent_type(a, b)
+                   || (type(a).holds_any_of<TypePtr, TypeRef>()
+                       && type(b).holds_any_of<TypePtr, TypeRef>());
+        };
+        if (f.param_types.len() != t.param_types.len()
+            || f.return_type.has_value() != t.return_type.has_value()
+            || (f.return_type && !points_alike(f.return_type.as_id(), t.return_type.as_id()))) {
+            return false;
+        }
+        for (HirSize i = 0; i < f.param_types.len(); ++i) {
+            if (!points_alike(type_id(f.param_types.get(i)), type_id(t.param_types.get(i)))) {
+                return false;
+            }
+        }
+        return true;
+    }
     return type(from).castable_to(type(to));
 }
 

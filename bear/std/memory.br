@@ -13,17 +13,15 @@ import "std/c/stdlib.br";
 mod std {
 
 contract TypedAllocator<T> {
-    mt mut alloc() -> *mut T;
+    mt mut alloc(usize n) -> *mut T;
     mt mut dealloc(*mut T ptr);
-    mt mut alloc_n(usize n) -> *mut T;
     // keeps the first min(old_n, n) elements
     mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T;
 }
 
 contract Allocator {
-    mt mut alloc_bytes() -> *mut u8;
+    mt mut alloc_bytes(usize n) -> *mut u8;
     mt mut dealloc_bytes(*mut u8 ptr);
-    mt mut alloc_n_bytes(usize n) -> *mut u8;
     // keeps the first min(old_n, n) bytes
     mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8;
 }
@@ -71,34 +69,26 @@ struct HeapAllocator
         }
     }
 
-    mt mut alloc() -> *mut T {
+    mt mut alloc(usize n) -> *mut T {
         self.on_alloc();
-        return std..alloc();
+        return std..alloc(n);
     }
     mt mut dealloc(*mut T ptr) {
         self.on_dealloc();
         std..dealloc(ptr);
-    }
-    mt mut alloc_n(usize n) -> *mut T {
-        self.on_alloc();
-        return std..alloc_n(n);
     }
     mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T {
         &var _ = &self;
         var _ = old_n;
         return std..realloc(ptr, n);
     }
-    mt mut alloc_bytes() -> *mut u8 {
+    mt mut alloc_bytes(usize n) -> *mut u8 {
         self.on_alloc();
-        return std..alloc();
+        return std..alloc(n);
     }
     mt mut dealloc_bytes(*mut u8 ptr) {
         self.on_dealloc();
         std..dealloc(ptr);
-    }
-    mt mut alloc_n_bytes(usize n) -> *mut u8 {
-        self.on_alloc();
-        return std..alloc_n(n);
     }
     mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
         &var _ = &self;
@@ -107,15 +97,35 @@ struct HeapAllocator
     }
 }
 
-deftype CheckedHeapAllocator = HeapAllocator<u8, (AllocCheck..On)>;
+struct AnyAllocator has Allocator {
 
-fn alloc<T>() -> *mut T {
-    *mut T ptr = malloc(@sizeof(T)) as *mut T;
-    if ptr == null {
-        @panic("std..alloc: out of memory");
+    *mut void erased_allocator;
+    
+    fn new::<T has Allocator>(&mut T from_allocator) -> Self {
+        return {
+            .erased_allocator = (^mut from_allocator) as *mut void,
+            .alloc_bytes_erased = T..alloc_bytes as typeof alloc_bytes_erased,
+            .dealloc_bytes_erased = T..dealloc_bytes as typeof dealloc_bytes_erased,
+            .realloc_bytes_erased = T..realloc_bytes as typeof realloc_bytes_erased,
+        };
     }
-    return ptr;
+
+    hid *fn(*mut void, usize)->*mut u8 alloc_bytes_erased; 
+    hid *fn(*mut void, *mut u8) dealloc_bytes_erased;
+    hid *fn(*mut void, *mut u8, usize, usize)->(*mut u8) realloc_bytes_erased;
+
+    mt mut alloc_bytes(usize n) -> *mut u8 {
+        return self.alloc_bytes_erased(self.erased_allocator, n);
+    }
+    mt mut dealloc_bytes(*mut u8 ptr) {
+        self.dealloc_bytes_erased(self.erased_allocator, ptr);
+    }
+    mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
+        return self.realloc_bytes_erased(self.erased_allocator, ptr, old_n, n);
+    }
 }
+
+deftype CheckedHeapAllocator = HeapAllocator<u8, (AllocCheck..On)>;
 
 fn dealloc<T>(*mut T ptr) => free(ptr as *mut void)
 
@@ -126,13 +136,13 @@ hid fn bytes_for<T>(usize n) -> usize {
     return n * @sizeof(T);
 }
 
-fn alloc_n<T>(usize n) -> *mut T {
+fn alloc<T>(usize n) -> *mut T {
     if n == 0 {
         return null;
     }
     *mut T ptr = malloc(bytes_for::<T>(n)) as *mut T;
     if ptr == null {
-        @panic("std..alloc_n: out of memory");
+        @panic("std..alloc: out of memory");
     }
     return ptr;
 }
@@ -149,7 +159,7 @@ fn realloc<T>(*mut T ptr, usize n) -> *mut T {
     return grown;
 }
 
-fn alloc_slice<T>(usize n) -> [&]mut T => alloc_n::<T>(n)[0...n]
+fn alloc_slice<T>(usize n) -> [&]mut T => alloc::<T>(n)[0...n]
 
 fn dealloc_slice<T>([&]mut T sl) {
     if sl.len != 0 {
@@ -167,7 +177,7 @@ struct Box<T> has Destruct {
     hid *mut T ptr;
 
     fn new(T value) -> Self {
-        *mut T ptr = alloc();
+        *mut T ptr = alloc(1);
         @ptr_write(ptr, value);
         return {.ptr = ptr};
     }
@@ -211,7 +221,7 @@ struct Rc<T> has Destruct {
 
     /// moves `value` to the heap with a strong count of 1
     fn new(T value) -> Self {
-        *mut internal..RcInner<T> inner = alloc();
+        *mut internal..RcInner<T> inner = alloc(1);
         @ptr_write(inner, internal..RcInner::<T>{.strong = 1, .weak = 1, .value = value});
         return {.inner = inner};
     }

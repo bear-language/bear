@@ -36,7 +36,7 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
             @panic("std..Arena: allocation size overflows usize");
         }
         // meta data head + data
-        *mut ArenaChunk chunk = std..alloc_n::<u8>(@sizeof(ArenaChunk) + chunk_cap_bytes) as *mut ArenaChunk;
+        *mut ArenaChunk chunk = std..alloc::<u8>(@sizeof(ArenaChunk) + chunk_cap_bytes) as *mut ArenaChunk;
         chunk->used = 0; // set filled size to zero
         chunk->cap = chunk_cap_bytes;
         chunk->data
@@ -128,33 +128,29 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
         return moved;
     }
 
-    mt mut alloc() -> *mut T => self.bump(@sizeof(T), @alignof(T)) as *mut T
+    mt mut alloc(usize n) -> *mut T => self.bump(bytes_for_n(n), @alignof(T)) as *mut T
 
     mt mut dealloc(*mut T ptr) {
         &var _ = &self;
         var _ = ptr;
     }
 
-    mt mut alloc_n(usize n) -> *mut T => self.bump(bytes_for_n(n), @alignof(T)) as *mut T
-
     mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T
         => self.rebump(ptr as *mut u8, bytes_for_n(old_n), bytes_for_n(n), @alignof(T)) as *mut T
 
-    mt mut alloc_slice(usize n) -> [&]mut T => self.alloc_n(n)[0...n]
+    mt mut alloc_slice(usize n) -> [&]mut T => self.alloc(n)[0...n]
 
     mt mut dealloc_slice([&]mut T sl) {
         &var _ = &self;
         var _ = sl;
     }
 
-    mt mut alloc_bytes() -> *mut u8 => self.bump(1, BYTE_ALIGN)
+    mt mut alloc_bytes(usize n) -> *mut u8 => self.bump(n, BYTE_ALIGN)
 
     mt mut dealloc_bytes(*mut u8 ptr) {
         &var _ = &self;
         var _ = ptr;
     }
-
-    mt mut alloc_n_bytes(usize n) -> *mut u8 => self.bump(n, BYTE_ALIGN)
 
     mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8
         => self.rebump(ptr, old_n, n, BYTE_ALIGN)

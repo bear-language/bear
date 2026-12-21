@@ -7,7 +7,7 @@ struct Pair { i64 x; i64 y; }
 fn main() -> i32 {
     mut std..Arena<Pair> a = std..Arena..new::<Pair>(64);
 
-    *mut Pair p = a.alloc();
+    *mut Pair p = a.alloc(1);
     p.* = Pair{.x = 1, .y = 2};
 
     [&]mut Pair ps = a.alloc_slice(100);
@@ -18,7 +18,7 @@ fn main() -> i32 {
         return 1;
     }
 
-    *mut Pair g = a.alloc_n(2);
+    *mut Pair g = a.alloc(2);
     if (a.realloc(g, 2, 4) != g) {
         return 2;
     }
@@ -28,8 +28,8 @@ fn main() -> i32 {
         return 3;
     }
 
-    *mut u8 b = a.alloc_n_bytes(3);
-    *mut Pair q = a.alloc();
+    *mut u8 b = a.alloc_bytes(3);
+    *mut Pair q = a.alloc(1);
     if ((b as usize) % 16 != 0 || (q as usize) % @alignof(Pair) != 0) {
         return 4;
     }

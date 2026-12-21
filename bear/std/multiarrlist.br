@@ -59,7 +59,7 @@ struct MultiArrList<T> has Default + Destruct {
         if new_cap <= self.cap {
             return;
         }
-        *mut u8 new_bytes = alloc_n(bytes_for(new_cap));
+        *mut u8 new_bytes = alloc(bytes_for(new_cap));
         if self.len != 0 {
             for compt var f in 0...N {
                 memcpy(col::<f>(new_bytes, new_cap) as *mut void,
