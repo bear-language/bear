@@ -1,0 +1,24 @@
+// tests/cg/67.br
+
+// testing calls thru fn ptr fields that stand in for methods, where an rvalue owner is made once
+
+import "std/print.br";
+
+contract Shape { mt area() -> i32; mt mut grow(i32 by); }
+fn sq_area(&Sq s) -> i32 => s.side * s.side
+fn sq_grow(&mut Sq s, i32 by) { s.side += by; }
+fn seven() -> i32 => 7
+fn ignore(i32 _) {;}
+struct Sq has Shape { i32 side; *fn(&Self) -> i32 area; *fn(&mut Self, i32) grow; }
+struct Fixed has Shape { *fn() -> i32 area; *fn(i32) grow; }
+fn grown_area<S has Shape>(&mut S s) -> i32 { s.grow(1); return s.area(); }
+
+fn add_base(&Offset p, i32 x) -> i32 => p.base + x
+struct Offset { i32 base; *fn(&Self, i32) -> i32 invoke; }
+fn make(i32 base) -> Offset { std..println("make"); return {.base = base, .invoke = add_base}; }
+
+fn main() -> i32 {
+    mut Sq sq = {.side = 2, .area = sq_area, .grow = sq_grow};
+    mut Fixed fixed = {.area = seven, .grow = ignore};
+    return grown_area(&mut sq) + grown_area(&mut fixed) + make(10)(1) + make(30).invoke(2); // 59
+}
