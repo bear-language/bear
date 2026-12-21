@@ -188,6 +188,8 @@ typedef struct ast_stmt_fn_decl {
     token_t* ret_arrow;
     /// NULLable if no return type
     ast_type_t* return_type;
+    /// NULL if no `requires` clause
+    ast_expr_t* requires_expr;
     ast_stmt_t* block_stmt;
     ast_expr_t* expr;
     bool only_expr;

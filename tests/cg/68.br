@@ -1,0 +1,20 @@
+// tests/cg/68.br
+
+// testing `@forward` passing references on as themselves, both as values and as places
+
+struct Counter { i32 n; mt mut bump() { self.n += 1; } }
+struct Holder<A> {
+    A a;
+    fn new(A a) -> Self => {.a = @forward(a)}
+    fn copy_out(&Self self) -> A => @ptr_read(^@forward(self.a))
+}
+
+fn main() -> i32 {
+    mut Counter c = {.n = 0};
+    mut Holder<&mut Counter> by_ref = Holder..new::<&mut Counter>(&mut c);
+    by_ref.a.bump();
+    &mut Counter again = &mut Holder..copy_out::<&mut Counter>(&by_ref);
+    again.bump();
+    Holder<Counter> owned = Holder..new::<Counter>(Counter{.n = 40});
+    return c.n + owned.a.n;
+}

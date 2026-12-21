@@ -269,6 +269,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_FORGET:
         maybe_eid = handle_forget(fid, lctx, expr);
         break;
+    case AST_EXPR_FORWARD:
+        maybe_eid = handle_forward(fid, lctx, expr);
+        break;
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         maybe_eid = handle_panic(fid, lctx, expr, into_tid);
@@ -1762,6 +1765,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ptr_read(fid, lctx, expr);
     case AST_EXPR_FORGET:
         return handle_forget(fid, lctx, expr);
+    case AST_EXPR_FORWARD:
+        return handle_forward(fid, lctx, expr);
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         return handle_panic(fid, lctx, expr);
@@ -2753,6 +2758,22 @@ OptId<ExecId> RuntimeSolver::handle_ptr_read(FileId fid, LexicalCtx lctx, const 
     return context.emplace_exec(
         ExecDeref{.dereferenced = maybe_ptr_eid.as_id(), .mut = false, .read = true},
         Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::handle_forward(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    const auto maybe_eid = solve_addressable(fid, lctx, expr->expr.ptr_intrinsic.ptr);
+    if (maybe_eid.empty()) {
+        return {};
+    }
+    // a reference is passed on as itself rather than as what it refers to
+    if (const auto deref = context.exec(maybe_eid.as_id()).try_as<ExecDeref>();
+        deref && !deref.value().read) {
+        const auto maybe_tid = infer_type_from_exec(deref.value().dereferenced);
+        if (maybe_tid.has_value() && context.type(maybe_tid.as_id()).holds<TypeRef>()) {
+            return deref.value().dereferenced;
+        }
+    }
+    return maybe_eid;
 }
 
 OptId<ExecId> RuntimeSolver::handle_forget(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {

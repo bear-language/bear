@@ -758,6 +758,15 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
 
+        bool requires_unmet = false;
+        if (fn_decl.requires_expr) {
+            const auto maybe_eid = ComptExprSolver{context, *this}.solve_expr(
+                fid, scope, fn_decl.requires_expr, context.type_for_builtin(builtin_type::boolean));
+            requires_unmet = maybe_eid.empty()
+                             || !context.exec(maybe_eid.as_id()).holds<ExecConst>()
+                             || !context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>();
+        }
+
         context.def(did).set_value(DefFunction{.params = params,
                                                .param_types = param_types,
                                                .return_type = return_tid,
@@ -766,11 +775,12 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .maybe_generic_args = maybe_generic_args,
                                                .discardable = fn_decl.discardable,
                                                .takes_self = takes_self,
-                                               .posioned = poisoned});
+                                               .posioned = poisoned,
+                                               .requires_unmet = requires_unmet});
 
         if (!def.compt || (def.compt && !fn_decl.only_expr)) {
             context.set_resol_state_of(did, Def::resol_state::resolved);
-            if (context.parent_failed_member_check(did)) {
+            if (requires_unmet || context.parent_failed_member_check(did)) {
                 for (auto didx = params.begin(); didx != params.end(); ++didx) {
                     context.promote_mention_state_of(context.def_id(didx),
                                                      Def::mention_state::used);
@@ -1387,6 +1397,14 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             note_if_from_other_impl();
             cooked = true;
             continue;
+        }
+        // a method whose `requires` is false only means the type lacks the contract
+        if (matching_def.as<DefFunction>().requires_unmet) {
+            if (owner_is_struct) {
+                context.contract_set_for_struct_did(owner_did).insert(contract_did,
+                                                                      OptTombId<DefId>{Opt::tomb});
+            }
+            return true;
         }
 
         if (contract_def.compt && !matching_def.compt) {

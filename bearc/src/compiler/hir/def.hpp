@@ -52,6 +52,8 @@ struct DefFunction {
     bool takes_self = false;
     bool variadic = false;
     bool posioned = false;
+    /// its `requires` is false, so its body is unchecked and any use errors
+    bool requires_unmet = false;
     bool infinite_recursion = false;
     bool drop_glue = false;
     void poison() { posioned = true; }

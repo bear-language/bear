@@ -14,7 +14,7 @@ import "std/type.br";
 
 mod std {
 
-struct ArrList<T, A has Allocator + Default = GlobalAllocator>
+struct ArrList<T, A has Allocator = GlobalAllocator>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
     compt var _ = @err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
@@ -28,16 +28,16 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
     compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
     compt usize GROWTH_FACTOR = 2;
 
-    fn new() -> Self => new_with_allocator(A..default())
+    fn new() -> Self requires @has_contract(A, Default) => new_with_allocator(A..default())
 
     fn new_with_allocator(A allocator) -> Self => {
         .elems = null,
         .sz = 0,
         .cap = DEFAULT_STARTING_CAP,
-        .allocator = allocator,
+        .allocator = @forward(allocator),
     }
 
-    fn with::<P>(P ... args) -> Self {
+    fn with::<P>(P ... args) -> Self requires @has_contract(A, Default) {
         mut Self list = new();
         list.push_with(args...);
         return list;
@@ -51,15 +51,15 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         }
     }
 
-    fn from<P>(P val) -> Self {
+    fn from<P>(P val) -> Self requires @has_contract(A, Default) {
         mut Self list = new();
         list.push_from(val);
         return list;
     }
 
-    fn from_arr<usize N>([N]T arr) -> Self => from(arr)
+    fn from_arr<usize N>([N]T arr) -> Self requires @has_contract(A, Default) => from(arr)
 
-    fn from_iter<I has(Iterator<T>)>(I iter) -> Self => from(iter)
+    fn from_iter<I has(Iterator<T>)>(I iter) -> Self requires @has_contract(A, Default) => from(iter)
 
     /// makes room for `n` more, at least doubling when full so that repeated pushes stay cheap
     hid mt mut grow_for(usize n) {
@@ -83,7 +83,7 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         self.cap = cap;
     }
 
-    fn default() -> Self => new()
+    fn default() -> Self requires @has_contract(A, Default) => new()
 
     mt size() -> usize => self.sz
 
@@ -154,7 +154,7 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
 
     /// takes the buffer and allocator, so the list itself is forgotten rather than destructed
     fn into_iter(Self self) -> IntoIter {
-        var it = IntoIter..new(self.elems, self.sz, @ptr_read(^self.allocator));
+        var it = IntoIter..new(self.elems, self.sz, @ptr_read(^@forward(self.allocator)));
         @forget(self);
         return it;
     }
@@ -197,7 +197,7 @@ struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         hid A allocator;
 
         fn new(*mut T elems, usize sz, A allocator) -> Self
-            => {.elems = elems, .sz = sz, .allocator = allocator}
+            => {.elems = elems, .sz = sz, .allocator = @forward(allocator)}
 
         mt mut next() -> Opt<T> {
             if self.i == self.sz {

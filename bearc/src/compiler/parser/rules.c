@@ -66,6 +66,7 @@ static uint8_t preunary_prec_map[TOK__NUM] = {
     [TOK_PTR_WRITE] = 3,
     [TOK_PTR_READ] = 3,
     [TOK_FORGET] = 3,
+    [TOK_FORWARD] = 3,
     [TOK_PANIC] = 3,
     [TOK_IN_COMPT] = 3,
     [TOK_DEBUG] = 3,

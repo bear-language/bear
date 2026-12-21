@@ -850,8 +850,10 @@ void pretty_print_expr(const ast_expr_t* expression) {
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
+    case AST_EXPR_FORWARD:
         print_title(expr.type == AST_EXPR_PTR_WRITE ? "@ptr_write"
                     : expr.type == AST_EXPR_FORGET  ? "@forget"
+                    : expr.type == AST_EXPR_FORWARD ? "@forward"
                                                     : "@ptr_read");
         pretty_print_expr(expr.expr.ptr_intrinsic.ptr);
         if (expr.expr.ptr_intrinsic.value) {
@@ -971,6 +973,10 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
             }
             printer_deindent();
             print_type(fn.return_type);
+        }
+        if (fn.requires_expr) {
+            print_delineator_from_type(TOK_REQUIRES);
+            pretty_print_expr(fn.requires_expr);
         }
         printer_do_indent();
         if (fn.only_expr) {

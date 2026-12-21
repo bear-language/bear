@@ -271,6 +271,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "does not satisfy the requires clause of";
     case diag_code::requires_clause_is_false:
         return "requires clause is false";
+    case diag_code::is_unavailable_since_its_requires_clause_is_false:
+        return "is unavailable since its requires clause is false";
     case diag_code::invalid_return_type:
         return "invalid return type";
     case diag_code::return_type_must_be_an_explicit_type:

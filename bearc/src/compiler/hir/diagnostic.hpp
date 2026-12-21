@@ -147,6 +147,7 @@ enum class diag_code : uint16_t {
     associated_type_named_here_as,
     does_not_satisfy_requires_clause_of,
     requires_clause_is_false,
+    is_unavailable_since_its_requires_clause_is_false,
     invalid_return_type,
     return_type_must_be_an_explicit_type,
     replace_occurences_of_var_with_an_explicit_type,

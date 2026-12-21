@@ -162,6 +162,8 @@ TESTS = [
     (["cg/66.br", "-g"], PANIC, ("unresolved todo", "cg/66.br:3:22")),
     (["cg/67.br"], 42, "drop\n"),
     (["cg/67.br", "-g"], 42, "drop\n"),
+    (["cg/68.br"], 42),
+    (["cg/68.br", "-g"], 42),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],

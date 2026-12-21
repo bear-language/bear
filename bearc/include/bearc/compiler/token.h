@@ -149,6 +149,7 @@ typedef enum token_type {
     TOK_PTR_WRITE,                 // @ptr_write
     TOK_PTR_READ,                  // @ptr_read
     TOK_FORGET,                    // @forget
+    TOK_FORWARD,                   // @forward
     TOK_PANIC,                     // @panic
     TOK_ASSERT,                    // @assert
     TOK_IN_COMPT,                  // @in_compt

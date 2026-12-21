@@ -330,6 +330,7 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
+    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_POST_UNARY:
@@ -672,6 +673,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
+    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_STATICS_OF:
@@ -1104,6 +1106,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
+    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_INVALID:
@@ -1890,6 +1893,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
+    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_GROUPING:

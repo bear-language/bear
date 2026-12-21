@@ -1,0 +1,22 @@
+// tests/hir/c43.br
+
+// a false `requires` leaves a fn's body unchecked and its contract unsatisfied, erroring only where
+// it's used, and `@forward` moves what isn't a reference
+
+struct NoDef { i32 x; }
+struct Owned has Destruct { i32 x; mt mut destruct() { var _ = self.x; } }
+struct Wrap<T> has Default {
+    T v;
+    fn default() -> Self requires @has_contract(T, Default) => {.v = T..default()}
+    fn wrap(T v) -> Self => {.v = @forward(v)}
+}
+var _0 = @static_assert @has_contract(Wrap<i32>, Default);
+var _1 = @static_assert !@has_contract(Wrap<NoDef>, Default);
+
+fn uses() {
+    var _ = Wrap..wrap::<NoDef>(NoDef{.x = 1});
+    var _ = Wrap..default::<NoDef>(); // oops, `NoDef` has no `Default`
+    Owned n = {.x = 2};
+    var _ = @forward(n);
+    var _ = n.x;                      // oops, already forwarded
+}

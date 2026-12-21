@@ -75,6 +75,7 @@ ast_stmt_t* parser_alloc_stmt(parser_t* p) { return arena_alloc(p->arena, sizeof
 ast_stmt_fn_decl_t* parser_alloc_fn_stmt(parser_t* p) {
     ast_stmt_fn_decl_t* fn = arena_alloc(p->arena, sizeof(ast_stmt_fn_decl_t));
     fn->variadic = NULL;
+    fn->requires_expr = NULL;
     return fn;
 }
 
@@ -374,6 +375,11 @@ ast_stmt_t* parse_fn_decl(parser_t* p) {
     } else {
         decl->stmt.fn_decl->ret_arrow = NULL;
         decl->stmt.fn_decl->return_type = NULL;
+    }
+    if (parser_match_token(p, TOK_REQUIRES)) {
+        ast_expr_t* requires_expr = parse_expr_before_opening_brace(p);
+        cooked |= requires_expr->type == AST_EXPR_INVALID;
+        decl->stmt.fn_decl->requires_expr = requires_expr;
     }
     bool only_expr = parser_match_token(p, TOK_EQ_ARROW);
 

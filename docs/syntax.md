@@ -85,6 +85,7 @@
         - `@ptr_write` `(` Expression `,` Expression `)`
         - `@ptr_read` `(` Expression `)`
         - `@forget` `(` Expression `)`
+        - `@forward` `(` Expression `)`
         - `@panic` \[`(` Expression `)`]?
         - `@assert` `(` Expression \[, Expression]? `)`, parentheses may be elided
         - `@in_compt`
@@ -96,14 +97,14 @@
     - | *ModuleDeclaration*: Visibility `mod` Identifier `;` | `{` TopLevelStatement(s) `}` 
     - | ImportStatement: `import` ExternalLanguage? PathLiteral `;` 
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
-    - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]?  `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
+    - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
         - PackParameter: Type `...` Identifier
             - not allowed in prototypes except a contract's, where Type (a tuple) matches an implementor's expanded params
     - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
         - *StructHasClause*: `has` `(` \[`!`? Contract\] `+`? \[`!`? Contract\](s) `)`
     - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
-    - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` `;` | `{` BodyStatement(s) `}`
+    - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}`
     - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: `implicit`? Identifier \[`(` \[Type Identifier?\](s) `)`\]?, `implicit` requires exactly one member; unnamed members are named by their index
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `;` | `{` \[MethodPrototype | AssociatedType\](s) `}`
