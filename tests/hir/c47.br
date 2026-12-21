@@ -1,0 +1,26 @@
+// tests/hir/c47.br
+
+// `Animal` is first used as a generic arg, before its fields resolve, which used to crash layout
+
+import "std/string.br";
+import "std/arrlist.br";
+
+compt var main = test..main;
+
+mod test;
+
+use std..String;
+use std..ArrList;
+
+fn main([&]str args) {
+    ArrList::Animal anims;
+    for (usize i = 0; i < args.len; ++i) {
+        str s = args[i];
+        String s = String..from(arg);
+    }
+}
+
+variant Animal {
+    Dog(String name, i32 speed),
+    Cat(String name, i32 jump_height),
+}

@@ -1,0 +1,46 @@
+// tests/cg/70.br
+
+// layouts of types that are only mentioned (as a generic arg or a pointee) before they're declared
+
+struct Layout<T> {
+    *T p;
+    compt usize SIZE = @sizeof(T);
+    compt usize ALIGN = @alignof(T);
+}
+
+struct Box<T> {
+    T t;
+}
+
+fn next(*Late p) -> usize => (p + 1) as usize - p as usize
+
+fn main() -> i32 {
+    if Layout..SIZE::<Late> != 24 || Layout..ALIGN::<Late> != 8 {
+        return 1;
+    }
+    if Layout..SIZE::<Box<LateToo>> != 16 {
+        return 2;
+    }
+    if Layout..SIZE::<LateVariant> != 8 {
+        return 3;
+    }
+    if next(null) != 24 {
+        return 4;
+    }
+    return 42;
+}
+
+struct Late {
+    i64 a;
+    [2]LateVariant b;
+}
+
+struct LateToo {
+    i64 a;
+    i64 b;
+}
+
+variant LateVariant {
+    A(i32 x),
+    B(i16 y),
+}

@@ -1,0 +1,26 @@
+// tests/hir/c46.br
+
+// a size that depends on itself thru a generic arg is circular
+
+struct SizeOf<T> {
+    *T p;
+    compt usize VALUE = @sizeof(T);
+}
+
+variant V {
+    A([SizeOf..VALUE::<V>]u8 x), // oops
+}
+
+struct Outer {
+    [SizeOf..VALUE::<Inner>]u8 x; // oops
+}
+
+struct Inner {
+    Outer o;
+}
+
+/// fine, since a pointer's size is known
+struct Node {
+    *Node next;
+    fn size() -> usize => SizeOf..VALUE::<Node>
+}
