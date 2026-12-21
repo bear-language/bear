@@ -199,6 +199,10 @@ class ContextDatabase {
     /// a type as mentioned, written to resolve where span is, nullopt if it can't be written there
     [[nodiscard]] std::optional<std::string> type_to_string_at(hir::TypeId tid, Span span);
 
+    /// how an `@` builtin (e.g. "@sizeof") is written and what it does, as markdown, nullopt if
+    /// there's no such builtin
+    [[nodiscard]] static std::optional<std::string> builtin_doc(std::string_view name);
+
   private:
     std::unique_ptr<const bearc_args> args;
     /// owned {path, src} copies of the source overlays that ctx reads from

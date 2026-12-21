@@ -9,6 +9,7 @@
 #include "compiler/hir/context_database.hpp"
 #include "compiler/hir/indexing.hpp"
 #include "llvm/ADT/DenseSet.h"
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 
@@ -307,4 +308,90 @@ std::string ContextDatabase::type_to_string_canonical(hir::TypeId tid) {
 
 std::optional<std::string> ContextDatabase::type_to_string_at(hir::TypeId tid, Span span) {
     return type_to_string_as_mentioned_from(*ctx, tid, ctx->scope_for_span(span));
+}
+
+namespace {
+
+struct BuiltinDoc {
+    std::string_view name;
+    std::string_view usage;
+    std::string_view description;
+};
+
+constexpr BuiltinDoc BUILTIN_DOCS[] = {
+    {"@sizeof", "@sizeof(Type)", "The size of `Type` in bytes, as a compt `usize`."},
+    {"@alignof", "@alignof(Type)", "The alignment of `Type` in bytes, as a compt `usize`."},
+    {"@same_type", "@same_type(Type, Type)",
+     "Whether both types are exactly the same, including `mut` and references, as a compt "
+     "`bool`."},
+    {"@type_to_str", "@type_to_str(Type)", "The name of `Type`, as a compt `str`."},
+    {"@type_id", "@type_id(Type)",
+     "A compt id unique to `Type`, e.g. to `match` on types in generic code."},
+    {"@static_assert", "@static_assert(condition)\n@static_assert(condition, message)",
+     "Errors at compile-time if the compt `condition` is false, optionally with `message`."},
+    {"@assert", "@assert(condition)\n@assert(condition, message)",
+     "Panics if `condition` is false, optionally with `message`. Only checked in debug builds."},
+    {"@defined", "@defined(name)",
+     "Whether `name` (which may be scoped, e.g. `T..push`) names anything, as a compt `bool`."},
+    {"@has_contract", "@has_contract(Type, Contract)",
+     "Whether `Type` has (or gains) `Contract`, as a compt `bool`."},
+    {"@all_members_have_contract", "@all_members_have_contract(Type, Contract)",
+     "Whether every member of `Type` has `Contract`, as a compt `bool`, e.g. in a contract's "
+     "`requires`."},
+    {"@inferable_as", "@inferable_as(Type, Pattern)",
+     "Whether `Type` can be inferred as `Pattern` (which may contain `var`, e.g. `*var`), as a "
+     "compt `bool`."},
+    {"@is_struct", "@is_struct(Type)", "Whether `Type` is a struct, as a compt `bool`."},
+    {"@is_union", "@is_union(Type)", "Whether `Type` is a union, as a compt `bool`."},
+    {"@is_variant", "@is_variant(Type)", "Whether `Type` is a variant, as a compt `bool`."},
+    {"@is_fn_ptr", "@is_fn_ptr(Type)", "Whether `Type` is a function pointer, as a compt `bool`."},
+    {"@err", "@err(condition, message)",
+     "Errors at compile-time with `message` if the compt `condition` is true, and yields "
+     "`condition`. Has no span, use `@static_assert` when one is wanted."},
+    {"@warn", "@warn(condition, message)",
+     "Warns at compile-time with `message` if the compt `condition` is true, and yields "
+     "`condition`."},
+    {"@note", "@note(condition, message)",
+     "Notes `message` at compile-time if the compt `condition` is true, and yields `condition`."},
+    {"@help", "@help(condition, message)",
+     "Emits `message` as help at compile-time if the compt `condition` is true, and yields "
+     "`condition`."},
+    {"@members_of", "@members_of(Type)",
+     "The names of `Type`'s members, in order, as a compt slice of `str`."},
+    {"@statics_of", "@statics_of(Type)",
+     "The names of `Type`'s static members (functions, constants, ...), as a compt slice of "
+     "`str`."},
+    {"@id", "@id(name)",
+     "The identifier named by the compt `str` `name`, e.g. `@id(\"x\")` is `x`."},
+    {"@scoped_id", "@scoped_id(Scope, name)",
+     "The member of `Scope` named by the compt `str` `name`, e.g. `@scoped_id(Foo, \"bar\")` is "
+     "`Foo..bar`."},
+    {"@todo", "@todo\n@todo(message)",
+     "Marks unfinished code: errors when evaluated at compile-time, otherwise warns and panics "
+     "when reached."},
+    {"@panic", "@panic\n@panic(message)", "Aborts the program, optionally printing `message`."},
+    {"@ptr_read", "@ptr_read(ptr)",
+     "A bitwise copy of what `ptr` points to. The pointee is still owned, so the copy and the "
+     "original must not both be destructed."},
+    {"@ptr_write", "@ptr_write(ptr, value)",
+     "Moves `value` into where `ptr` points without destructing what was there."},
+    {"@forget", "@forget(value)",
+     "Consumes `value` without destructing it. Its bytes aren't touched, so what it owned is "
+     "leaked unless something else (e.g. a `@ptr_read` copy) took it."},
+    {"@forward", "@forward(value)",
+     "Passes `value` on as whatever it is: a reference stays a reference rather than being "
+     "auto-dereferenced, and anything else is moved or copied as usual. For generic code where a "
+     "type may be a reference, also as a place: `^@forward(self.field)`."},
+    {"@in_compt", "@in_compt", "Whether the code is being evaluated at compile-time, as a `bool`."},
+    {"@debug", "@debug", "Whether this is a debug build, as a compt `bool`."},
+};
+
+} // namespace
+
+std::optional<std::string> ContextDatabase::builtin_doc(std::string_view name) {
+    const auto* it = std::ranges::find(BUILTIN_DOCS, name, &BuiltinDoc::name);
+    if (it == std::end(BUILTIN_DOCS)) {
+        return std::nullopt;
+    }
+    return "```bear\n" + std::string{it->usage} + "\n```\n\n" + std::string{it->description};
 }
