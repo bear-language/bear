@@ -65,8 +65,8 @@ fn main() -> i32 {
 
     // a itself `Callable`, so can be wrapped
     var inner = Fn..from_fn_ptr(twice);
-    mut var outer = Fn..new(inner);
-    if outer.invoke(4) != 8 {
+    var outer = Fn..new(inner);
+    if outer(4) != 8 {
         return 6;
     }
 
@@ -84,7 +84,7 @@ fn main() -> i32 {
     if apply(dref, 5) != 10 || apply(FnRef..new(&mut dbl), 6) != 12 {
         return 8;
     }
-    if dref.invoke(1) != 2 {
+    if dref(1) != 2 {
         return 9;
     }
 
