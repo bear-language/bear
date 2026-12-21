@@ -13,7 +13,7 @@ import "std/c/string.br";
 
 mod std {
 
-struct Arena has Allocator + Destruct {
+struct Arena has Allocator + Default + Destruct {
     *mut ArenaChunk head;
     usize chunk_size;
 
@@ -29,6 +29,7 @@ struct Arena has Allocator + Destruct {
     compt usize MAX_USIZE = (0 as usize) - 1;
     // like malloc, so byte allocations can hold anything
     compt usize BYTE_ALIGN = 16;
+    compt usize DEFAULT_CHUNK_SIZE = 1 << 14;
 
     // ctor for an arena chunk, private helper
     hid fn arena_chunk_new(usize chunk_cap_bytes) -> *mut ArenaChunk {
@@ -70,6 +71,8 @@ struct Arena has Allocator + Destruct {
     }
 
     fn new(usize chunk_cap_bytes) -> Self => Self{.chunk_size = chunk_cap_bytes, .head = arena_chunk_new(chunk_cap_bytes)} 
+
+    fn default() -> Self => Self..new(DEFAULT_CHUNK_SIZE);
 
     mt mut destruct() { arena_destroy_chunk_chain(self.head); }
 

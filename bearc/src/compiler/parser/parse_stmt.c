@@ -335,6 +335,7 @@ ast_stmt_t* parse_fn_decl(parser_t* p) {
         cooked = true;
     }
     decl->stmt.fn_decl->is_generic = false;
+    decl->stmt.fn_decl->generic_params = (ast_slice_of_generic_params_t){0};
     parser_match_token(p, TOK_GENERIC_SEP); // this is fine
     if (parser_match_token(p, TOK_LT)) {
         ast_slice_of_generic_params_t params = parse_generic_params(p);
@@ -1311,7 +1312,8 @@ ast_stmt_t* parse_stmt_variant_field_decl(parser_t* p) {
     }
     s->stmt.variant_field_decl.name = name;
     if (parser_match_token(p, TOK_LPAREN)) {
-        s->stmt.variant_field_decl.params = parse_slice_of_params_call(p, TOK_COMMA, TOK_RPAREN, &parse_maybe_unnamed_param);
+        s->stmt.variant_field_decl.params
+            = parse_slice_of_params_call(p, TOK_COMMA, TOK_RPAREN, &parse_maybe_unnamed_param);
         parser_expect_token(p, TOK_RPAREN);
     } else {
         ast_slice_of_params_t params = {.start = NULL, .len = 0};

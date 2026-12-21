@@ -72,6 +72,7 @@ typedef enum ast_expr_type {
 
     AST_EXPR_PTR_WRITE,
     AST_EXPR_PTR_READ,
+    AST_EXPR_FORGET, // shares ptr_intrinsic, its `ptr` being the forgotten value
 
     AST_EXPR_PANIC,
     AST_EXPR_ASSERT, // shares static_assert_expr

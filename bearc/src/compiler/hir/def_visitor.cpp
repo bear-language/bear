@@ -432,6 +432,10 @@ DefId DefVisitor::resolve_def(DefId did) {
 
             goto cleanup;
         }
+        // a template's member struct only resolves within instances, where outer params exist
+        if (context.def_has_unspecialed_generic_parent(did)) {
+            goto cleanup;
+        }
 
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
         ScopeId structs_scope = context.scope_for_def(did);

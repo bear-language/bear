@@ -849,7 +849,10 @@ void pretty_print_expr(const ast_expr_t* expression) {
         break;
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
-        print_title(expr.type == AST_EXPR_PTR_WRITE ? "@ptr_write" : "@ptr_read");
+    case AST_EXPR_FORGET:
+        print_title(expr.type == AST_EXPR_PTR_WRITE ? "@ptr_write"
+                    : expr.type == AST_EXPR_FORGET  ? "@forget"
+                                                    : "@ptr_read");
         pretty_print_expr(expr.expr.ptr_intrinsic.ptr);
         if (expr.expr.ptr_intrinsic.value) {
             pretty_print_expr(expr.expr.ptr_intrinsic.value);

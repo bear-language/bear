@@ -14,7 +14,7 @@ import "std/type.br";
 
 mod std {
 
-struct ArrList<T>
+struct ArrList<T, A has Allocator + Default = GlobalAllocator>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
     compt var _ = @err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
@@ -23,14 +23,18 @@ struct ArrList<T>
     hid *mut T elems;
     hid usize sz;
     hid usize cap;
+    hid A allocator;
     
     compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
     compt usize GROWTH_FACTOR = 2;
 
-    fn new() -> Self => {
+    fn new() -> Self => new_with_allocator(A..default())
+
+    fn new_with_allocator(A allocator) -> Self => {
         .elems = null,
         .sz = 0,
         .cap = DEFAULT_STARTING_CAP,
+        .allocator = allocator,
     }
 
     fn with::<P>(P ... args) -> Self {
@@ -71,7 +75,11 @@ struct ArrList<T>
             return;
         }
 
-        self.elems = std..realloc(self.elems, cap);
+        if self.elems == null {
+            self.elems = self.allocator.alloc_n(cap);
+        } else {
+            self.elems = self.allocator.realloc(self.elems, self.cap, cap);
+        }
         self.cap = cap;
     }
 
@@ -144,11 +152,10 @@ struct ArrList<T>
 
     mt mut iter_mut() -> IterMut<T> => IterMut..new::<T>(self.elems, self.sz)
 
-    /// takes the elements, leaving `self` empty for its destructor
-    fn into_iter(mut Self self) -> IntoIter<T> {
-        var it = IntoIter..new::<T>(self.elems, self.sz);
-        self.elems = null;
-        self.sz = 0;
+    /// takes the buffer and allocator, so the list itself is forgotten rather than destructed
+    fn into_iter(Self self) -> IntoIter {
+        var it = IntoIter..new(self.elems, self.sz, @ptr_read(^self.allocator));
+        @forget(self);
         return it;
     }
 
@@ -183,12 +190,14 @@ struct ArrList<T>
     }
 
     /// drops whatever's left
-    struct IntoIter<T> has Iterator<T> + Destruct {
+    struct IntoIter has Iterator<T> + Destruct {
         hid *mut T elems;
         hid usize sz;
         hid usize i = 0;
+        hid A allocator;
 
-        fn new(*mut T elems, usize sz) -> Self => {.elems = elems, .sz = sz}
+        fn new(*mut T elems, usize sz, A allocator) -> Self
+            => {.elems = elems, .sz = sz, .allocator = allocator}
 
         mt mut next() -> Opt<T> {
             if self.i == self.sz {
@@ -201,7 +210,9 @@ struct ArrList<T>
             for (; self.i < self.sz; self.i++) {
                 drop(@ptr_read(self.elems + self.i));
             }
-            dealloc(self.elems);
+            if self.elems != null {
+                self.allocator.dealloc(self.elems);
+            }
         }
     }
 
@@ -209,7 +220,9 @@ struct ArrList<T>
         for (mut usize i = 0; i < self.sz; i++) {
             drop(@ptr_read(self.elems + i));
         }
-        dealloc(self.elems);
+        if self.elems != null {
+            self.allocator.dealloc(self.elems);
+        }
     }
 }
 

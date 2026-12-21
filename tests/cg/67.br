@@ -1,0 +1,17 @@
+// tests/cg/67.br
+
+// testing `@forget` skipping destructors, and untyped literals of structs nested in generics
+
+import "std/print.br";
+
+struct Loud has Destruct { i32 id; mt mut destruct() { std..println("drop"); var _ = self.id; } }
+struct Out<T> { T v; struct In { T w; } fn into_in(Self self) -> In { In it = {.w = self.v}; return it; } }
+
+fn main() -> i32 {
+    Loud kept = {.id = 1};
+    @forget(kept);
+    @forget(Loud{.id = 2});
+    Loud dropped = {.id = 3};
+    Out<i32> out = {.v = 42};
+    return Out..into_in::<i32>(out).w;
+}

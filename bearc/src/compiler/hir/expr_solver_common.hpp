@@ -491,6 +491,10 @@ handle_struct_or_union_init_impl(Solver& solver, FileId fid, ScopeId scope,
             return {};
         }
         maybe_struct_did = context.try_def_for_type(into_tid.as_id());
+        // it may not be resolved yet, e.g. when nested in a generic instance
+        if (maybe_struct_did.has_value()) {
+            maybe_struct_did = def_visitor.visit_as_independent(maybe_struct_did.as_id());
+        }
         if (maybe_struct_did.has_value()
             && context.def(maybe_struct_did.as_id()).template holds<DefUnion>()) {
             return solve_union_init(solver, fid, scope, maybe_move_map, maybe_struct_did.as_id(),
@@ -1779,12 +1783,20 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
     }
     const GuideSurroundings surroundings{.generic_struct = struct_did,
                                          .bounds = fn_decl->generic_params};
-    if (const auto maybe_guide
-        = maybe_gen_args.has_value()
-              ? OptId<DeductionGuideId>{}
-              : context.try_deduction_guide_for_params(
-                    fn_decl->params, context.def(struct_did).as<DefGenericStruct>().generic_params,
-                    true, &surroundings)) {
+    const IdSlice<GenericParamId> params
+        = context.def(struct_did).as<DefGenericStruct>().generic_params;
+    auto maybe_guide = maybe_gen_args.has_value()
+                           ? OptId<DeductionGuideId>{}
+                           : context.try_deduction_guide_for_params(fn_decl->params, params, true,
+                                                                    &surroundings);
+    // only deduce up to the defaults when all can't be
+    if (const HirSize required = context.num_required_gen_params(params);
+        maybe_gen_args.empty() && maybe_guide.empty() && required != 0 && required < params.len()) {
+        maybe_guide = context.try_deduction_guide_for_params(
+            fn_decl->params, IdSlice<GenericParamId>{params.begin(), required}, true,
+            &surroundings);
+    }
+    if (maybe_guide.has_value()) {
         bool poisoned = false;
         maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
                                                           maybe_guide.as_id(), presolved, poisoned);
@@ -1792,9 +1804,14 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
             return OptId<ExecId>{};
         }
     }
-    if (maybe_gen_args.empty()) {
-        maybe_gen_args = context.try_with_default_gen_args(def_visitor, struct_did, {},
-                                                           Span{context, fid, fn_call_expr});
+    if (const HirSize deduced
+        = maybe_gen_args ? context.gen_arg_id_slice(maybe_gen_args.as_id()).len() : 0;
+        deduced < params.len()) {
+        maybe_gen_args = context.try_with_default_gen_args(
+            def_visitor, struct_did,
+            maybe_gen_args ? context.gen_arg_id_slice(maybe_gen_args.as_id())
+                           : IdSlice<GenericArgId>{},
+            Span{context, fid, fn_call_expr});
     }
     if (maybe_gen_args.empty()) {
         const SymbolId struct_name = context.def(struct_did).name;

@@ -266,6 +266,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_PTR_READ:
         maybe_eid = handle_ptr_read(fid, lctx, expr);
         break;
+    case AST_EXPR_FORGET:
+        maybe_eid = handle_forget(fid, lctx, expr);
+        break;
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         maybe_eid = handle_panic(fid, lctx, expr, into_tid);
@@ -1176,7 +1179,7 @@ OptId<ExecId> RuntimeSolver::handle_expr_stmt(FileId fid, LexicalCtx lctx, InPro
     // guard unused expr result
     const ast_expr_type_e expr_type = get_canon_expr(stmt->stmt.stmt_expr.expr)->type;
     if (expr_type != AST_EXPR_ASSERT && expr_type != AST_EXPR_STATIC_ASSERT
-        && !exec_result_is_used(context, maybe_eid.as_id())) {
+        && expr_type != AST_EXPR_FORGET && !exec_result_is_used(context, maybe_eid.as_id())) {
         dl.link(context.emplace_diagnostic(
             context.exec(maybe_eid.as_id()).span, diag_code::result_of_expression_is_unused,
             diag_type::warning,
@@ -1757,6 +1760,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ptr_write(fid, lctx, expr);
     case AST_EXPR_PTR_READ:
         return handle_ptr_read(fid, lctx, expr);
+    case AST_EXPR_FORGET:
+        return handle_forget(fid, lctx, expr);
     case AST_EXPR_TUDU:
     case AST_EXPR_PANIC:
         return handle_panic(fid, lctx, expr);
@@ -2748,6 +2753,17 @@ OptId<ExecId> RuntimeSolver::handle_ptr_read(FileId fid, LexicalCtx lctx, const 
     return context.emplace_exec(
         ExecDeref{.dereferenced = maybe_ptr_eid.as_id(), .mut = false, .read = true},
         Span{context, fid, expr});
+}
+
+OptId<ExecId> RuntimeSolver::handle_forget(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    const auto maybe_eid = solve_expr(fid, lctx, expr->expr.ptr_intrinsic.ptr);
+    const auto maybe_moved = maybe_eid ? consume(lctx, maybe_eid.as_id()) : OptId<ExecId>{};
+    if (maybe_moved.empty()) {
+        return {};
+    }
+    // moved into a void block, so it's never destructed
+    InProgressBlock block{.defs = {}, .execs = {maybe_moved.as_id()}};
+    return emplace_block_exec(block, lctx, Span{context, fid, expr});
 }
 
 OptId<ExecId> RuntimeSolver::handle_panic(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,

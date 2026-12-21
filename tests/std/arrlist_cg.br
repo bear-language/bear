@@ -1,5 +1,6 @@
 // tests/std/arrlist_cg.br
 
+import "std/arena.br";
 import "std/arrlist.br";
 
 struct Ticket has Destruct {
@@ -214,6 +215,27 @@ fn main() -> i32 {
     }
     if drops != 3 {
         return 26;
+    }
+
+    // other allocators: a checked heap panics on a leak or double free, even thru `into_iter`
+    {
+        mut ArrList<i32, std..CheckedHeapAllocator> checked = ArrList..new::<i32, std..CheckedHeapAllocator>();
+        checked.push_from([1, 2, 3]);
+        mut i32 sum = 0;
+        for var x in checked.into_iter() {
+            sum += x;
+        }
+        mut std..Arena arena = std..Arena..new(16);
+        mut ArrList<i64, std..AnyAllocator> on_arena
+            = ArrList..new_with_allocator::<i64, std..AnyAllocator>(std..AnyAllocator..new(&mut arena));
+        mut ArrList<i64, std..AnyAllocator> on_heap = ArrList..new::<i64, std..AnyAllocator>();
+        for var i in 0...100 {
+            on_arena.push(i as i64);
+            on_heap.push(i as i64);
+        }
+        if sum != 6 || on_arena.at(99) != 99 || on_heap.at(99) != 99 {
+            return 29;
+        }
     }
     return 42;
 }

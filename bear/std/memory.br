@@ -23,6 +23,8 @@ variant AllocCheck { On, Off }
 
 hid compt fn alloc_check() -> AllocCheck => AllocCheck..On if @debug else AllocCheck..Off
 
+deftype GlobalAllocator = HeapAllocator<AllocCheck..Off()>;
+
 struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default + Destruct {
     compt bool CHECKED = CHECK is AllocCheck..On;
 
@@ -82,7 +84,7 @@ struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default +
         => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
 }
 
-struct AnyAllocator has Allocator + Destruct {
+struct AnyAllocator has Allocator + Default + Destruct {
 
     *mut void erased_allocator;
     
@@ -104,6 +106,9 @@ struct AnyAllocator has Allocator + Destruct {
         any.destroy_erased = destroy_boxed::<T>;
         return any;
     }
+
+    /// owns a `GlobalAllocator`
+    fn default() -> Self => from(GlobalAllocator..default())
 
     hid fn keep_borrowed(*mut void erased) { var _ = erased; }
     hid fn destroy_boxed<T>(*mut void erased) {

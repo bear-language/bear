@@ -359,7 +359,9 @@ static ast_expr_t* parse_expr_ptr_intrinsic(parser_t* p) {
     ast_expr_t* ex = parser_alloc_expr(p);
     token_t* first_tkn = parser_eat(p);
     const bool write = first_tkn->type == TOK_PTR_WRITE;
-    ex->type = write ? AST_EXPR_PTR_WRITE : AST_EXPR_PTR_READ;
+    ex->type = write                           ? AST_EXPR_PTR_WRITE
+               : first_tkn->type == TOK_FORGET ? AST_EXPR_FORGET
+                                               : AST_EXPR_PTR_READ;
 
     if (!parser_expect_token(p, TOK_LPAREN)) {
         return parser_sync_expr(p);
@@ -516,6 +518,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
         return parse_expr_todo_or_panic(p);
     case TOK_PTR_WRITE:
     case TOK_PTR_READ:
+    case TOK_FORGET:
         return parse_expr_ptr_intrinsic(p);
     case TOK_IN_COMPT:
         return parse_expr_nullary_builtin(p, TOK_IN_COMPT, AST_EXPR_IN_COMPT);

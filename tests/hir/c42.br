@@ -1,0 +1,18 @@
+// tests/hir/c42.br
+
+// `@forget` consumes a value without destructing it, and a generic struct's static fn deduces up to
+// its defaults
+
+struct Loud has Destruct { i32 id; mt mut destruct() { var _ = self.id; } }
+struct Two { Loud a; }
+
+struct Of<T, U = u8> { T v; U u; fn of(T v) -> Self => {.v = v, .u = 0} }
+var _0 = @static_assert @same_type(typeof(Of..of(1 as i32)), Of<i32, u8>);
+
+fn forgets() {
+    Loud x = {.id = 1};
+    @forget(x);
+    var _ = x.id;          // oops, used after being forgotten
+    Two t = {.a = {.id = 2}};
+    @forget(t.a);          // oops, can't move a member out
+}

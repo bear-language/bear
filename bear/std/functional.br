@@ -73,7 +73,7 @@ fn sum<I has Iterator>(I iter) -> decay I..Held {
 }
 
 /// `iter.filter(f)`, where `iter` is an `Iterator` and `f` has `Plus` or is numeric
-fn filter<I has Iterator, F has Callable>(I iter, F f) -> std..ArrList..IntoIter<decay I..Held, decay I..Held> {
+fn filter<I has Iterator, F has Callable>(I iter, F f) -> std..ArrList..IntoIter<decay I..Held> {
     deftype Ty = decay I..Held;
 
     compt var FAIL = @err(!@same_type(F..ReturnType, bool), "`f` of type `F` aka `" + @type_to_str(decay F) + "` is not a predicate since it does not return `bool`");

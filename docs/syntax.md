@@ -84,6 +84,7 @@
         - `@todo` \[`(` Expression `)`]?
         - `@ptr_write` `(` Expression `,` Expression `)`
         - `@ptr_read` `(` Expression `)`
+        - `@forget` `(` Expression `)`
         - `@panic` \[`(` Expression `)`]?
         - `@assert` `(` Expression \[, Expression]? `)`, parentheses may be elided
         - `@in_compt`

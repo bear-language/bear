@@ -351,6 +351,7 @@ class RuntimeSolver {
                                              OptId<TypeId> maybe_into_tid = {});
     /// `true if cond else @panic(msg)` in debug, else just `true`
     [[nodiscard]] OptId<ExecId> handle_assert(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
+    [[nodiscard]] OptId<ExecId> handle_forget(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_ptr_read(FileId fid, LexicalCtx lctx,
                                                 const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_preunary(FileId fid, LexicalCtx lctx,
