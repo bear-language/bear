@@ -74,8 +74,11 @@ class DefVisitor {
     bool try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId self_tid, DefId contract_did,
                               bool diag = true, bool gaining = false);
 
-    /// resolves `@err`, `@static_assert`, etc. members in order, until one errors
-    bool any_member_check_fails(IdSlice<DefId> static_defs);
+    /// whether a `requires` (nullable) doesn't come out true
+    [[nodiscard]] bool requires_unmet(FileId fid, ScopeId scope, const ast_expr_t* requires_expr);
+    /// checks a struct or variant's `requires` (nullable), diagnosing unless it did so itself, e.g.
+    /// thru `@err`
+    void check_requires(DefId did, ScopeId scope, const ast_expr_t* requires_expr);
 
     /// try to satisfy contracts for a struct upon construction
     bool try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,

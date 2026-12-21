@@ -1,0 +1,24 @@
+// tests/hir/c44.br
+
+// a false `requires` on a struct or variant errors once per instance, w/o checking its methods
+
+struct Small<T> requires @sizeof(T) <= 4 {
+    T v;
+    mt get() -> i32 => self.v
+}
+struct Outer<T> {
+    variant Nested requires @sizeof(T) <= 4 { Only(T t), }
+    Nested n;
+}
+variant Few<T> requires !@err(@sizeof(T) > 4, "too big") {
+    One(T t),
+    mt get() -> i32 => match (self) { One(T t) => t }
+}
+struct Bounded<T> has Default requires @has_contract(Self, Default) { T v; fn default() -> Self => {.v = 0} }
+
+fn fine(Small<i32> s, Few<i32> f, Bounded<i32> b, Outer<i32> _o) -> i32 => s.get() + f.get() + b.v
+
+fn uses(Small<str> s, Few<str> f) { // oops, both too big
+    var _ = s.get();
+    var _ = f.get();
+}

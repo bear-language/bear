@@ -14,11 +14,10 @@ import "std/type.br";
 mod std;
 
 /// lazily calls `f` on each item of `iter`
-struct Map<I has(Iterator), F has(Callable)> has Iterator<F..ReturnType> {
-    hid compt var _HELD_CHECK = @err(!takes_held::<I, F>(),
+struct Map<I has(Iterator), F has(Callable)> has Iterator<F..ReturnType>
+        requires !@err(!takes_held::<I, F>(),
                        "`F` must take what `I` holds: `" + @type_to_str(decay struct(I..Held))
-                       + "`, but its `invoke` is: `" + @type_to_str(decay typeof F..invoke) + "`");
-
+                       + "`, but its `invoke` is: `" + @type_to_str(decay typeof F..invoke) + "`") {
     hid I iter;
     hid F f;
 

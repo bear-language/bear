@@ -1087,6 +1087,10 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         }
         printer_deindent();
         print_any_has_contracts_clause(st.contracts);
+        if (st.requires_expr) {
+            print_delineator_from_type(TOK_REQUIRES);
+            pretty_print_expr(st.requires_expr);
+        }
         printer_do_indent();
         print_indent();
         printf("fields: %s{%s\n", ansi_bold_green(), ansi_reset());
@@ -1254,6 +1258,10 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         printer_do_indent();
         if (vari.is_generic) {
             print_generic_params(vari.generic_params);
+        }
+        if (vari.requires_expr) {
+            print_delineator_from_type(TOK_REQUIRES);
+            pretty_print_expr(vari.requires_expr);
         }
         print_indent();
         print_title("fields");

@@ -14,9 +14,8 @@ mod std;
 
 /// an owning, type-erased callable: 
 /// - can store either a boxed `F has Callable<A, R>` or a function pointer
-struct Fn<A, R> has Destruct + Callable<A, R> {
-    compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
-
+struct Fn<A, R> has Destruct + Callable<A, R>
+        requires !@err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`") {
     deftype FnPtr = *fn(A...) -> R;
 
     hid *mut void functor;
@@ -41,9 +40,8 @@ struct Fn<A, R> has Destruct + Callable<A, R> {
 
 /// a non-owning, type-erased callable, copyable and without a destructor:
 /// - can refer to an `F has Callable<A, R>` that must outlive it, or hold a function pointer
-struct FnRef<A, R> has Callable<A, R> {
-    compt var _ = @err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`");
-
+struct FnRef<A, R> has Callable<A, R>
+        requires !@err(!@is_struct(A), "`A` must be a struct, but got: `" + @type_to_str(decay A) + "`") {
     deftype FnPtr = *fn(A...) -> R;
 
     hid internal..ErasedRef<A, R> target;

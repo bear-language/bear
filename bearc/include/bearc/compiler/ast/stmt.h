@@ -254,6 +254,8 @@ typedef struct ast_stmt_struct_decl {
     ast_slice_of_generic_params_t generic_params;
     /// contracts.len == 0 indicates no contracts
     ast_slice_of_exprs_t contracts;
+    /// NULL if no `requires` clause
+    ast_expr_t* requires_expr;
     ast_slice_of_stmts_t fields;
     bool is_generic;
 } ast_stmt_struct_decl_t;
@@ -294,6 +296,8 @@ typedef struct ast_stmt_union_decl {
 typedef struct ast_stmt_variant_decl {
     token_t* name;
     ast_slice_of_generic_params_t generic_params;
+    /// NULL if no `requires` clause
+    ast_expr_t* requires_expr;
     ast_slice_of_stmts_t fields;
     bool is_generic;
 } ast_stmt_variant_decl_t;

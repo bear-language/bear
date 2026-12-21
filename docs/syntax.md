@@ -103,9 +103,9 @@
     - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
         - *StructHasClause*: `has` `(` \[`!`? Contract\] `+`? \[`!`? Contract\](s) `)`
-    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
+    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? \[`requires` Expression]? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
     - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}`
-    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
+    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? \[`requires` Expression]? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: `implicit`? Identifier \[`(` \[Type Identifier?\](s) `)`\]?, `implicit` requires exactly one member; unnamed members are named by their index
     - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `;` | `{` \[MethodPrototype | AssociatedType\](s) `}`
         - *AssociatedType*: `deftype` Identifier `;`

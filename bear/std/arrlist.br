@@ -16,12 +16,11 @@ mod std {
 
 struct ArrList<T, A has Allocator = GlobalAllocator>
         has Default + Destruct
-            + std..Iter<T> + std..IterMut<T> + std..IntoIter<T> {
-    compt var _0 = @err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
-                                       + ("*mut " if is_mut_ref::<T>() else "*") + @type_to_str(decay T) + "`");
-    compt var _1 = @err(is_ref::<A>() && !is_mut_ref::<A>(),
-                        "`ArrList` allocates thru `A`, so borrow it mutably: `&mut " + @type_to_str(decay A) + "`");
-
+            + std..Iter<T> + std..IterMut<T> + std..IntoIter<T>
+        requires !@err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
+                                      + ("*mut " if is_mut_ref::<T>() else "*") + @type_to_str(decay T) + "`")
+              && !@err(is_ref::<A>() && !is_mut_ref::<A>(),
+                       "`ArrList` allocates thru `A`, so borrow it mutably: `&mut " + @type_to_str(decay A) + "`") {
     hid *mut T elems;
     hid usize sz;
     hid usize cap;

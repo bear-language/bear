@@ -16,14 +16,14 @@ mod std {
 
 /// stores each field of `T` in its own contiguously laid-out column 
 /// - best for small `T` with trivially copyable fields of varying alignment
-struct MultiArrList<T> has Default + Destruct {
+struct MultiArrList<T> has Default + Destruct
+        requires !@err(!@members_of(T).len, "`T` aka " + @type_to_str(decay T)
+                                            + " is not a struct or is a struct with no members") {
     hid *mut u8 bytes;
     hid usize len;
     hid usize cap;
 
     compt u32 N = @members_of(T).len as u32;
-
-    compt var _ = @err(!N, "`T` aka " + @type_to_str(decay T) + " is not a struct or is a struct with no members");
 
     fn default() -> Self => Self{ .bytes = null, .len = 0, .cap = 0 }
 

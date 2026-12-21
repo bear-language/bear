@@ -1111,13 +1111,14 @@ class Context {
     /// whether a type is (thru arrays and deftypes) a poisoned aggregate
     [[nodiscard]] bool type_is_poisoned_aggregate(TypeId tid) const;
 
-    /// a struct with an `@err`, `@static_assert`, etc. member that errored, so that its methods
-    /// (and its nested structs' methods) aren't checked, since they'd only cascade
-    void mark_member_check_failed(DefId struct_did) { failed_member_checks.insert(struct_did); }
-    [[nodiscard]] bool parent_failed_member_check(DefId did) const {
+    /// a struct or variant whose `requires` is false, so that its methods (and its nested structs'
+    /// methods) aren't checked, since they'd only cascade
+    void mark_requires_unmet(DefId did) { requires_unmet_dids.insert(did); }
+    [[nodiscard]] bool requires_unmet(DefId did) const { return requires_unmet_dids.contains(did); }
+    [[nodiscard]] bool parent_requires_unmet(DefId did) const {
         for (OptId<DefId> parent = def(did).parent; parent.has_value();
              parent = def(parent.as_id()).parent) {
-            if (failed_member_checks.contains(parent.as_id())) {
+            if (requires_unmet(parent.as_id())) {
                 return true;
             }
         }
@@ -1371,7 +1372,7 @@ class Context {
     std::vector<DefId> contract_impl_dids;
     std::vector<DefId> use_dids;
     BackedInlineIdSet<DefId> poisoned_aggregates;
-    BackedInlineIdSet<DefId> failed_member_checks;
+    BackedInlineIdSet<DefId> requires_unmet_dids;
     bool resolving_contract_impls = false;
     OptId<DefId> implicit_default{};
     [[nodiscard]] bool struct_has_registered_contract(DefId struct_did, DefId contract_did);

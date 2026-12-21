@@ -117,7 +117,7 @@ void DefVisitor::resolve_top_level_definitions() {
     }
     auto last_top_level = context.end_def_id();
     for (auto d = context.begin_def_id(); d != last_top_level; d++) {
-        if (!context.parent_failed_member_check(d) && !context.is_implicit_default(d)) {
+        if (!context.parent_requires_unmet(d) && !context.is_implicit_default(d)) {
             visit_as_independent(d);
         }
     }
@@ -453,6 +453,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         // register contracts before members so they can rely on them
         const auto [contracts, contract_spans_begin]
             = supply_and_get_contracts_for_struct(structs_scope, did, strct.contracts);
+        check_requires(did, structs_scope, strct.requires_expr);
 
         IdSlice<DefId> ordered_defs = context.ordered_defs_for(did);
         // visit each orderer member (variable), since the struct is actually dependent on those
@@ -482,17 +483,12 @@ DefId DefVisitor::resolve_def(DefId did) {
             .maybe_generic_args = maybe_generic_args,
         });
 
-        // its own checks come first, since if one fails then the rest would only cascade
-        const auto static_defs = context.static_defs_for(did);
-        context.set_resol_state_of(did, Def::resol_state::resolved); // they can use `Self`
-        const bool check_failed = any_member_check_fails(static_defs);
-        context.set_resol_state_of(did, Def::resol_state::in_progress);
-        if (check_failed) {
-            context.mark_member_check_failed(did);
-            break;
+        if (context.requires_unmet(did)) {
+            break; // the rest would only cascade
         }
         // record each static member/sub-def to ensure it eventually gets lowered. Avoid lowering it
         // now because that could lead to unnecessary circular def issues
+        const auto static_defs = context.static_defs_for(did);
         for (auto didx = static_defs.begin(); didx != static_defs.end(); ++didx) {
             context.record_static_struct_member_def(context.def_id(didx));
         }
@@ -758,14 +754,7 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
 
-        bool requires_unmet = false;
-        if (fn_decl.requires_expr) {
-            const auto maybe_eid = ComptExprSolver{context, *this}.solve_expr(
-                fid, scope, fn_decl.requires_expr, context.type_for_builtin(builtin_type::boolean));
-            requires_unmet = maybe_eid.empty()
-                             || !context.exec(maybe_eid.as_id()).holds<ExecConst>()
-                             || !context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>();
-        }
+        const bool unmet = requires_unmet(fid, scope, fn_decl.requires_expr);
 
         context.def(did).set_value(DefFunction{.params = params,
                                                .param_types = param_types,
@@ -776,11 +765,11 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .discardable = fn_decl.discardable,
                                                .takes_self = takes_self,
                                                .posioned = poisoned,
-                                               .requires_unmet = requires_unmet});
+                                               .requires_unmet = unmet});
 
         if (!def.compt || (def.compt && !fn_decl.only_expr)) {
             context.set_resol_state_of(did, Def::resol_state::resolved);
-            if (requires_unmet || context.parent_failed_member_check(did)) {
+            if (unmet || context.parent_requires_unmet(did)) {
                 for (auto didx = params.begin(); didx != params.end(); ++didx) {
                     context.promote_mention_state_of(context.def_id(didx),
                                                      Def::mention_state::used);
@@ -881,11 +870,10 @@ DefId DefVisitor::resolve_def(DefId did) {
                 .generic_params = maybe_generic_params.value()});
             goto cleanup;
         }
-        auto members = context.ordered_defs_for(did);
-        for (auto didx = members.begin(); didx != members.end(); didx++) {
-            visit_as_dependent(context.def_id(didx));
+        // like structs, a template's member variant only resolves within instances
+        if (context.def_has_unspecialed_generic_parent(did)) {
+            goto cleanup;
         }
-
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
 
         const auto variants_scope = context.scope_for_def(did);
@@ -898,6 +886,13 @@ DefId DefVisitor::resolve_def(DefId did) {
         const Span name_span{context, context.def(did).span.file_id, stmt->stmt.variant_decl.name};
         context.register_generated_deftype(variants_scope, context.symbol_id<"Self">(), self_tid,
                                            did, name_span);
+        check_requires(did, variants_scope, stmt->stmt.variant_decl.requires_expr);
+
+        auto members = context.ordered_defs_for(did);
+        for (auto didx = members.begin(); didx != members.end(); didx++) {
+            visit_as_dependent(context.def_id(didx));
+        }
+
         // make the variant visible without generic args inside it's own scope (helpful for
         // matching)
         if (maybe_generic_args.has_value()) {
@@ -1667,25 +1662,29 @@ bool DefVisitor::all_members_have_contract(TypeId tid, DefId contract_did) {
     return type_has_or_gains_contract(decayed, contract_did, false);
 }
 
-bool DefVisitor::any_member_check_fails(IdSlice<DefId> static_defs) {
-    const auto prior_error_cnt = context.error_count();
-    for (auto didx = static_defs.begin(); didx != static_defs.end(); ++didx) {
-        const DefId did = context.def_id(didx);
-        const ast_stmt_t* node = context.def_ast_node(did);
-        if (!node || node->type != AST_STMT_VAR_INIT_DECL) {
-            continue;
-        }
-        const ast_expr_type_e init_type = node->stmt.var_init_decl.rhs->type;
-        if (init_type != AST_EXPR_DIAGNOSTIC && init_type != AST_EXPR_STATIC_ASSERT
-            && init_type != AST_EXPR_ASSERT) {
-            continue;
-        }
-        visit_as_independent(did);
-        if (context.error_count() > prior_error_cnt) {
-            return true;
-        }
+bool DefVisitor::requires_unmet(FileId fid, ScopeId scope, const ast_expr_t* requires_expr) {
+    if (!requires_expr) {
+        return false;
     }
-    return false;
+    const auto maybe_eid = ComptExprSolver{context, *this}.solve_expr(
+        fid, scope, requires_expr, context.type_for_builtin(builtin_type::boolean));
+    return maybe_eid.empty() || !context.exec(maybe_eid.as_id()).holds<ExecConst>()
+           || !context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>();
+}
+
+void DefVisitor::check_requires(DefId did, ScopeId scope, const ast_expr_t* requires_expr) {
+    const FileId fid = context.def(did).span.file_id;
+    const auto prior_error_cnt = context.error_count();
+    if (!requires_unmet(fid, scope, requires_expr)) {
+        return;
+    }
+    context.mark_requires_unmet(did);
+    if (context.error_count() == prior_error_cnt) {
+        context.emplace_diagnostic_with_message_value(
+            Span{context, fid, requires_expr},
+            diag_code::is_unavailable_since_its_requires_clause_is_false, diag_type::error,
+            DiagnosticSymbolBeforeMessage{.sid = context.def(did).name});
+    }
 }
 
 bool DefVisitor::try_satisfy_contracts(DefId struct_did, ScopeId scope, TypeId self_tid,

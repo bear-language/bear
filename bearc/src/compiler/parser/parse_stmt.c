@@ -105,6 +105,11 @@ ast_stmt_t* parser_sync_stmt_call(parser_t* p, bool (*call)(token_type_e)) {
     return dummy_stmt;
 }
 
+/// NULL if there's no `requires` clause
+static ast_expr_t* parse_requires_clause(parser_t* p) {
+    return parser_match_token(p, TOK_REQUIRES) ? parse_expr_before_opening_brace(p) : NULL;
+}
+
 static ast_stmt_t* parser_sync_stmt_until(parser_t* p, token_type_e tok_type) {
     token_range_t range = parser_sync_until(p, tok_type);
     ast_stmt_t* dummy_stmt = parser_alloc_stmt(p);
@@ -376,11 +381,9 @@ ast_stmt_t* parse_fn_decl(parser_t* p) {
         decl->stmt.fn_decl->ret_arrow = NULL;
         decl->stmt.fn_decl->return_type = NULL;
     }
-    if (parser_match_token(p, TOK_REQUIRES)) {
-        ast_expr_t* requires_expr = parse_expr_before_opening_brace(p);
-        cooked |= requires_expr->type == AST_EXPR_INVALID;
-        decl->stmt.fn_decl->requires_expr = requires_expr;
-    }
+    ast_expr_t* requires_expr = parse_requires_clause(p);
+    cooked |= requires_expr && requires_expr->type == AST_EXPR_INVALID;
+    decl->stmt.fn_decl->requires_expr = requires_expr;
     bool only_expr = parser_match_token(p, TOK_EQ_ARROW);
 
     // handle fn foo() -> i32 => expr or {expr}
@@ -1077,6 +1080,7 @@ ast_stmt_t* parse_stmt_struct_decl(parser_t* p) {
         struct_stmt->stmt.struct_decl.contracts.start = NULL;
         struct_stmt->stmt.struct_decl.contracts.len = 0;
     }
+    struct_stmt->stmt.struct_decl.requires_expr = parse_requires_clause(p);
 
     if (parser_match_token(p, TOK_SEMICOLON)) {
         struct_stmt->stmt.struct_decl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
@@ -1269,10 +1273,7 @@ ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
         }
     }
 
-    stmt->stmt.contract_decl.requires_expr = NULL;
-    if (parser_match_token(p, TOK_REQUIRES)) {
-        stmt->stmt.contract_decl.requires_expr = parse_expr_before_opening_brace(p);
-    }
+    stmt->stmt.contract_decl.requires_expr = parse_requires_clause(p);
 
     if (parser_match_token(p, TOK_SEMICOLON)) {
         stmt->stmt.contract_decl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
@@ -1366,6 +1367,7 @@ ast_stmt_t* parse_stmt_variant_decl(parser_t* p) {
         s->stmt.variant_decl.is_generic = params.len;
         parser_expect_token(p, TOK_GT);
     }
+    s->stmt.variant_decl.requires_expr = parse_requires_clause(p);
     parser_expect_token(p, TOK_LBRACE);
     s->stmt.variant_decl.fields
         = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_variant);
