@@ -395,3 +395,12 @@ std::optional<std::string> ContextDatabase::builtin_doc(std::string_view name) {
     }
     return "```bear\n" + std::string{it->usage} + "\n```\n\n" + std::string{it->description};
 }
+
+std::vector<std::string_view> ContextDatabase::builtin_names() {
+    std::vector<std::string_view> names;
+    names.reserve(std::size(BUILTIN_DOCS));
+    for (const BuiltinDoc& builtin : BUILTIN_DOCS) {
+        names.push_back(builtin.name);
+    }
+    return names;
+}

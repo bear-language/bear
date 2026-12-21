@@ -202,6 +202,8 @@ class ContextDatabase {
     /// how an `@` builtin (e.g. "@sizeof") is written and what it does, as markdown, nullopt if
     /// there's no such builtin
     [[nodiscard]] static std::optional<std::string> builtin_doc(std::string_view name);
+    /// every `@` builtin, e.g. "@sizeof"
+    [[nodiscard]] static std::vector<std::string_view> builtin_names();
 
   private:
     std::unique_ptr<const bearc_args> args;
