@@ -1444,8 +1444,6 @@ struct FuncLookUp {
     OptId<DefId> func_did{};
     OptId<ExecId> maybe_solved_res{};
     OptId<ExecId> maybe_indirect_callee{};
-    /// passed to the indirect callee first, for a fn ptr field that takes its owner
-    OptId<ExecId> maybe_receiver{};
     bool needs_generic_deduction{false};
     bool solved_in_look_up{false};
     OptId<GenericArgIdSliceId> partial_gen_args{};
@@ -1848,8 +1846,7 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
 template <IsExprSolver Solver>
 [[nodiscard]] std::optional<FuncLookUp>
 try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
-                        const ast_expr_t* expr, OptId<ExecId> maybe_callee_eid = std::nullopt,
-                        OptId<ExecId> maybe_receiver = std::nullopt) {
+                        const ast_expr_t* expr, OptId<ExecId> maybe_callee_eid = std::nullopt) {
     Context& context = solver.get_context();
     const ast_expr_t* called = expr->expr.fn_call.left_expr;
     if (maybe_callee_eid.empty()) {
@@ -1864,13 +1861,8 @@ try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     }
     if (!context.type(maybe_tid.as_id()).holds<TypeFnPtr>()) {
         // `callee(args)` is `callee.invoke(args)`
-        const auto maybe_invoke
-            = context.try_invoke_method(solver.get_def_visitor(), maybe_tid.as_id());
-        if (maybe_invoke && context.def(maybe_invoke.as_id()).template holds<DefVariable>()) {
-            return try_field_look_up(solver, fid, scope, maybe_move_map, expr,
-                                     maybe_callee_eid.as_id(), maybe_invoke.as_id());
-        }
-        if (maybe_invoke) {
+        if (const auto maybe_invoke
+            = context.try_invoke_method(solver.get_def_visitor(), maybe_tid.as_id())) {
             return FuncLookUp{.maybe_solved_res = solve_fn_call_impl(
                                   solver, fid, scope, maybe_move_map, expr, maybe_callee_eid, {},
                                   maybe_invoke, context.symbol_id(Span{context, fid, called})),
@@ -1881,55 +1873,7 @@ try_indirect_fn_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
                                    DiagnosticSubCode{.sub_code = diag_code::not_a_function});
         return {};
     }
-    return FuncLookUp{.maybe_indirect_callee = maybe_callee_eid, .maybe_receiver = maybe_receiver};
-}
-
-/// a call thru a fn ptr or callable field, which also passes in its owner if the field takes it
-template <IsExprSolver Solver>
-[[nodiscard]] std::optional<FuncLookUp>
-try_field_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> maybe_move_map,
-                  const ast_expr_t* expr, ExecId owner, DefId field_did) {
-    Context& context = solver.get_context();
-    const Span span{context, fid, expr->expr.fn_call.left_expr};
-    const bool takes_owner = context.takes_owner(field_did);
-    OptId<ExecId> maybe_receiver = takes_owner ? OptId<ExecId>{owner} : std::nullopt;
-    // a variable (or a member of one) has no effects, so only it can be used twice as is
-    ExecId root = owner;
-    while (context.exec(root).template holds<ExecMemberAccess>()
-           || (context.exec(root).template holds<ExecDeref>()
-               && !context.exec(root).template as<ExecDeref>().read)) {
-        const Exec& e = context.exec(root);
-        root = e.template holds<ExecMemberAccess>() ? e.template as<ExecMemberAccess>().owner
-                                                    : e.template as<ExecDeref>().dereferenced;
-    }
-    if constexpr (!std::same_as<Solver, ComptExprSolver>) {
-        // else it's evaluated once, into a temporary, which is a ref for an lvalue so the
-        // receiver is still the place itself
-        if (takes_owner && !context.exec(root).template holds<ExecVariable>()
-            && !context.exec(owner).compt) {
-            const bool lvalue = context.is_lvalue(owner);
-            const Type& first
-                = context.type(context.type_id(context.contract_sig(field_did)->params.get(0)));
-            const bool mut = lvalue && first.holds<TypeRef>() && context.ref_is_mut(first);
-            const auto maybe_value
-                = lvalue ? try_checked_borrow(context, mut ? context.mark_as_mutated(owner) : owner,
-                                              mut, span)
-                         : OptId<ExecId>{owner};
-            const auto maybe_place = maybe_value.has_value()
-                                         ? solver.materialize(maybe_value.as_id(), !lvalue, lvalue)
-                                         : OptId<ExecId>{};
-            if (maybe_place.empty()) {
-                return {};
-            }
-            maybe_receiver = context.exec(maybe_place.as_id()).template as<ExecAssignment>().lhs;
-            owner = lvalue ? context.emplace_exec(
-                                 ExecDeref{.dereferenced = maybe_place.as_id(), .mut = mut}, span)
-                           : maybe_place.as_id();
-        }
-    }
-    return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
-                                   auto_deref_member_access(context, owner, field_did, span),
-                                   maybe_receiver);
+    return FuncLookUp{.maybe_indirect_callee = maybe_callee_eid};
 }
 
 template <IsExprSolver Solver>
@@ -2048,8 +1992,11 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                 needs_generic_deduction = true;
             } else if (!is_compt_eval && func_def.holds<DefVariable>() && !func_def.statik) {
                 // a function pointer or callable field, called thru its runtime value
-                return try_field_look_up(solver, fid, scope, maybe_move_map, expr,
-                                         maybe_self_val.as_id(), maybe_func_did.as_id());
+                const ExecId callee_eid
+                    = auto_deref_member_access(context, maybe_self_val.as_id(),
+                                               maybe_func_did.as_id(), Span{context, fid, called});
+                return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
+                                               callee_eid);
             } else {
                 context.emplace_diagnostic(
                     Span{context, fid, called}, diag_code::value_is_not_callable, diag_type::error,
@@ -2323,39 +2270,6 @@ template <IsExprSolver Solver>
                                     span);
     }
     return arg_eid;
-}
-
-/// fits a receiver to its param like any other arg, besides being borrowed for a ref
-template <IsExprSolver Solver>
-[[nodiscard]] OptId<ExecId> fit_receiver(Solver& solver, ScopeId scope,
-                                         OptId<MoveMapId> maybe_move_map, ExecId self_eid,
-                                         TypeId param_tid) {
-    Context& context = solver.get_context();
-    const auto maybe_checked = check_solved_exec_against<Solver>(
-        context, auto_deref_ref(context, self_eid, context.exec(self_eid).span),
-        context.try_decay(param_tid));
-    if constexpr (std::same_as<Solver, ComptExprSolver>) {
-        return maybe_checked;
-    } else {
-        if (maybe_checked.empty()) {
-            return {};
-        }
-        const ExecId checked = maybe_checked.as_id();
-        const Type& param_ty = context.type(param_tid);
-        if (!param_ty.holds<TypeRef>()) {
-            return solver.consume(LexicalCtx{.scope = scope, .map = maybe_move_map.as_id()},
-                                  checked);
-        }
-        const bool mut = context.ref_is_mut(param_ty);
-        const bool copy_compt = mut && context.exec(checked).compt && !context.is_lvalue(checked);
-        const auto maybe_place = solver.materialize(checked, mut, copy_compt);
-        return maybe_place.empty()
-                   ? OptId<ExecId>{}
-                   : try_checked_borrow(context,
-                                        mut ? context.mark_as_mutated(maybe_place.as_id())
-                                            : maybe_place.as_id(),
-                                        mut, context.exec(checked).span);
-    }
 }
 
 template <IsExprSolver Solver>
@@ -2732,13 +2646,51 @@ template <IsExprSolver Solver>
         issue |= check_too_many_args(total_arg_cnt, params.len(), maybe_self_val, fid, expr, exprs);
     }
 
+    // the receiver must fit its param like any other arg, besides being borrowed for a ref
     if (maybe_self_val.has_value() && !issue && params.len() != 0) {
-        const auto maybe_fit = fit_receiver(solver, scope, maybe_move_map, out_args[0],
-                                            context.def(params.get(0)).as<DefVariable>().type_id);
-        if (maybe_fit.empty()) {
+        const auto maybe_checked = check_solved_exec_against<Solver>(
+            context, auto_deref_ref(context, out_args[0], context.exec(out_args[0]).span),
+            context.try_decay(context.def(params.get(0)).as<DefVariable>().type_id));
+        if (maybe_checked.empty()) {
             issue = true;
         } else {
-            out_args[0] = maybe_fit.as_id();
+            out_args[0] = maybe_checked.as_id();
+        }
+    }
+
+    if constexpr (!std::same_as<Solver, ComptExprSolver>) {
+        if (maybe_self_val.has_value() && !issue && params.len() != 0) {
+            const Type& self_param_ty
+                = context.type(context.def(params.get(0)).as<DefVariable>().type_id);
+            if (self_param_ty.holds<TypeRef>()) {
+                const ExecId self_eid = out_args[0];
+                const bool self_mut = context.ref_is_mut(self_param_ty);
+                const bool copy_compt_self
+                    = self_mut && context.exec(self_eid).compt && !context.is_lvalue(self_eid);
+                const auto maybe_self_place
+                    = solver.materialize(self_eid, self_mut, copy_compt_self);
+                const auto maybe_borrow
+                    = maybe_self_place.empty()
+                          ? OptId<ExecId>{}
+                          : try_checked_borrow(
+                                context,
+                                self_mut ? context.mark_as_mutated(maybe_self_place.as_id())
+                                         : maybe_self_place.as_id(),
+                                self_mut, context.exec(out_args[0]).span);
+                if (maybe_borrow.empty()) {
+                    issue = true;
+                } else {
+                    out_args[0] = maybe_borrow.as_id();
+                }
+            } else {
+                const auto maybe_consumed = solver.consume(
+                    LexicalCtx{.scope = scope, .map = maybe_move_map.as_id()}, out_args[0]);
+                if (maybe_consumed.empty()) {
+                    issue = true;
+                } else {
+                    out_args[0] = maybe_consumed.as_id();
+                }
+            }
         }
     }
 
@@ -2788,24 +2740,14 @@ template <IsExprSolver Solver>
 template <IsExprSolver Solver>
 [[nodiscard]] OptId<ExecId> solve_indirect_fn_call_impl(Solver& solver, FileId fid, ScopeId scope,
                                                         OptId<MoveMapId> maybe_move_map,
-                                                        const ast_expr_t* expr, ExecId callee_eid,
-                                                        OptId<ExecId> maybe_receiver = {}) {
+                                                        const ast_expr_t* expr, ExecId callee_eid) {
     Context& context = solver.get_context();
     const TypeId fn_ptr_tid = context.infer_type_from_exec(callee_eid).as_id();
-    const IdSlice<TypeId> all_param_types = context.type(fn_ptr_tid).as<TypeFnPtr>().param_types;
-    // the receiver isn't written, so it isn't counted
-    const IdSlice<TypeId> param_types
-        = all_param_types.sub_slice(maybe_receiver.has_value() ? 1 : 0, all_param_types.len());
+    const IdSlice<TypeId> param_types = context.type(fn_ptr_tid).as<TypeFnPtr>().param_types;
     const ast_slice_of_exprs_t exprs = expr->expr.fn_call.args;
 
     bool issue = false;
     llvm::SmallVector<ExecId> arg_vec{};
-    if (maybe_receiver.has_value()) {
-        const auto maybe_fit = fit_receiver(solver, scope, maybe_move_map, maybe_receiver.as_id(),
-                                            context.type_id(all_param_types.get(0)));
-        issue |= maybe_fit.empty();
-        arg_vec.push_back(maybe_fit.get_or(maybe_receiver.as_id()));
-    }
     for (HirSize i = 0; i < exprs.len; i++) {
         const OptId<TypeId> maybe_into_tid
             = (i < param_types.len()) ? OptId<TypeId>{context.type_id(param_types.get(i))}
@@ -3007,8 +2949,7 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
 
     if (look_up_res->maybe_indirect_callee.has_value()) {
         return solve_indirect_fn_call_impl(solver, fid, scope, maybe_move_map, expr,
-                                           look_up_res->maybe_indirect_callee.as_id(),
-                                           look_up_res->maybe_receiver);
+                                           look_up_res->maybe_indirect_callee.as_id());
     }
 
     // our running func_did (this will only get updated henceforth if we deduce generic args for

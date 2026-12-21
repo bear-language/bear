@@ -71,16 +71,24 @@ OptId<TypeId> try_type_for_type_def(Context& context, DefId did) {
 
 template <typename F>
 void for_each_signature_pair(Context& context, DefId ct_did, DefId fn_did, F&& f) {
-    const auto sigs = context.contract_sig_pair(ct_did, fn_did);
-    if (!sigs) {
-        return;
+    const auto sig = [&](DefId did) -> std::pair<IdSlice<TypeId>, OptId<TypeId>> {
+        const Def& d = context.def(did);
+        if (d.holds<DefFunction>()) {
+            return {context.contract_param_types(did), d.as<DefFunction>().return_type};
+        }
+        if (d.holds<DefFunctionPrototype>()) {
+            return {d.as<DefFunctionPrototype>().param_types,
+                    d.as<DefFunctionPrototype>().return_type};
+        }
+        return {};
+    };
+    const auto [ct_params, ct_ret] = sig(ct_did);
+    const auto [fn_params, fn_ret] = sig(fn_did);
+    for (HirSize i = 0; i < std::min(ct_params.len(), fn_params.len()); ++i) {
+        f(context.type_id(ct_params.get(i)), context.type_id(fn_params.get(i)));
     }
-    const auto& [ct, fn] = *sigs;
-    for (HirSize i = 0; i < std::min(ct.params.len(), fn.params.len()); ++i) {
-        f(context.type_id(ct.params.get(i)), context.type_id(fn.params.get(i)));
-    }
-    if (ct.ret.has_value() && fn.ret.has_value()) {
-        f(ct.ret.as_id(), fn.ret.as_id());
+    if (ct_ret.has_value() && fn_ret.has_value()) {
+        f(ct_ret.as_id(), fn_ret.as_id());
     }
 }
 
@@ -1357,9 +1365,7 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
 
         const Def& matching_def = context.def(matched_fn_did);
 
-        // a runtime fn ptr field stands in for a method
-        if (!matching_def.holds<DefFunction>()
-            && !(matching_def.holds<DefVariable>() && context.contract_sig(matched_fn_did))) {
+        if (!matching_def.holds<DefFunction>()) {
             if (!diag) {
                 return true;
             }
