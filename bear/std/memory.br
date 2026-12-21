@@ -8,7 +8,7 @@
 
 // std/memory.br
 
-import "std/cstd.br";
+import "std/c/stdlib.br";
 
 mod std {
 

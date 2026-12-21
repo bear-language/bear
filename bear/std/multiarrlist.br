@@ -8,7 +8,7 @@
 
 // std/multiarrlist.br
 
-import "std/cstd.br";
+import "std/c/string.br";
 import "std/math.br";
 import "std/memory.br";
 

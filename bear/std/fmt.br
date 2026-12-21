@@ -8,7 +8,7 @@
 
 // std/fmt.br
 
-import "std/cstd.br";
+import "std/c/stdio.br";
 import "std/math.br";
 import "std/string.br";
 

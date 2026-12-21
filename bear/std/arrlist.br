@@ -8,7 +8,6 @@
 
 // std/arrlist.br
 
-import "std/cstd.br";
 import "std/math.br";
 import "std/memory.br";
 import "std/type.br";

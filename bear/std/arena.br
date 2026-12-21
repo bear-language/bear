@@ -9,6 +9,7 @@
 // std/arena.br
 
 import "memory.br";
+import "std/c/string.br";
 
 mod std {
 

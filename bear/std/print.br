@@ -8,7 +8,6 @@
 
 // std/print.br
 
-import "std/cstd.br";
 import "std/posix.br";
 import "std/string.br";
 
