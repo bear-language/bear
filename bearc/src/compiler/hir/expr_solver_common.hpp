@@ -167,6 +167,20 @@ solve_expr_literal(Context& ctx, FileId fid, const ast_expr_t* expr) {
     return fn_ptr_tid;
 }
 
+/// explicit generic args followed by the deduced rest
+[[nodiscard]] inline GenericArgIdSliceId with_explicit_gen_args(Context& context,
+                                                                IdSlice<GenericArgId> explicit_args,
+                                                                IdSlice<GenericArgId> deduced) {
+    llvm::SmallVector<GenericArgId> all_args{};
+    for (auto idx = explicit_args.begin(); idx != explicit_args.end(); ++idx) {
+        all_args.push_back(context.gen_arg_id(idx));
+    }
+    for (auto idx = deduced.begin(); idx != deduced.end(); ++idx) {
+        all_args.push_back(context.gen_arg_id(idx));
+    }
+    return context.emplace_generic_arg_id_slice(context.freeze_id_vec(all_args));
+}
+
 [[nodiscard]] inline ExecId emplace_fn_ptr_exec(Context& context, DefId func_did, Span span) {
     if (context.def(func_did).as<DefFunction>().requires_unmet) {
         const Def& func = context.def(func_did);
@@ -1767,7 +1781,7 @@ template <IsExprSolver Solver>
 try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
                            OptId<MoveMapId> maybe_move_map, const ast_expr_t* fn_call_expr,
                            DefId struct_did, SymbolId fn_sid, Span called_span,
-                           OptId<TypeId> maybe_into_tid) {
+                           OptId<TypeId> maybe_into_tid, IdSlice<GenericArgId> explicit_args = {}) {
     Context& context = solver.get_context();
     DefVisitor& def_visitor = solver.get_def_visitor();
 
@@ -1785,7 +1799,7 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
     OptId<GenericArgIdSliceId> maybe_gen_args{};
     // a `Self` return takes its generic args from the expected type first
     const ast_type_t* ret = fn_decl->return_type;
-    if (ret && ret->tag == AST_TYPE_BASE && ret->type.base.id.len == 1
+    if (explicit_args.is_empty() && ret && ret->tag == AST_TYPE_BASE && ret->type.base.id.len == 1
         && context.symbol_id(ret->type.base.id.start[0]) == context.template symbol_id<"Self">()) {
         if (const auto maybe_into
             = try_instance_from_into_type(context, struct_did, maybe_into_tid)) {
@@ -1796,18 +1810,20 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
                                          .bounds = fn_decl->generic_params};
     const IdSlice<GenericParamId> params
         = context.def(struct_did).as<DefGenericStruct>().generic_params;
-    auto maybe_guide = maybe_gen_args.has_value()
-                           ? OptId<DeductionGuideId>{}
-                           : context.try_deduction_guide_for_params(fn_decl->params, params, true,
-                                                                    &surroundings);
-    // only deduce up to the defaults when all can't be
-    if (const HirSize required = context.num_required_gen_params(params);
-        maybe_gen_args.empty() && maybe_guide.empty() && required != 0 && required < params.len()) {
-        maybe_guide = context.try_deduction_guide_for_params(
-            fn_decl->params, IdSlice<GenericParamId>{params.begin(), required}, true,
-            &surroundings);
+    // too few explicit args only leave the rest to deduce for a non-generic fn
+    if (!explicit_args.is_empty() && (fn_decl->is_generic || explicit_args.len() >= params.len())) {
+        return std::nullopt;
     }
-    if (maybe_guide.has_value()) {
+    // past the explicit args, deduce as many as possible, so deduction beats defaults
+    const HirSize first = explicit_args.len();
+    const HirSize required = std::max(first, context.num_required_gen_params(params));
+    for (HirSize end = params.len(); maybe_gen_args.empty() && end > first && end >= required;
+         --end) {
+        const auto maybe_guide = context.try_deduction_guide_for_params(
+            fn_decl->params, params.sub_slice(first, end), true, &surroundings);
+        if (maybe_guide.empty()) {
+            continue;
+        }
         bool poisoned = false;
         maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
                                                           maybe_guide.as_id(), presolved, poisoned);
@@ -1815,14 +1831,16 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
             return OptId<ExecId>{};
         }
     }
-    if (const HirSize deduced
-        = maybe_gen_args ? context.gen_arg_id_slice(maybe_gen_args.as_id()).len() : 0;
-        deduced < params.len()) {
-        maybe_gen_args = context.try_with_default_gen_args(
-            def_visitor, struct_did,
+    if (!explicit_args.is_empty()) {
+        maybe_gen_args = with_explicit_gen_args(
+            context, explicit_args,
             maybe_gen_args ? context.gen_arg_id_slice(maybe_gen_args.as_id())
-                           : IdSlice<GenericArgId>{},
-            Span{context, fid, fn_call_expr});
+                           : IdSlice<GenericArgId>{});
+    }
+    // instantiation defaults the rest, so this is only for when nothing was deduced
+    if (maybe_gen_args.empty()) {
+        maybe_gen_args = context.try_with_default_gen_args(def_visitor, struct_did, {},
+                                                           Span{context, fid, fn_call_expr});
     }
     if (maybe_gen_args.empty()) {
         const SymbolId struct_name = context.def(struct_did).name;
@@ -2044,9 +2062,24 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
             const auto prior_diag_cnt = context.diagnostic_count();
 
             if (expr->expr.fn_call.is_generic) {
-                if (const auto maybe_gen_arg_id
+                const auto maybe_gen_arg_id
                     = solver.lower_generic_args(fid, scope, expr->expr.fn_call.generic_args, false);
-                    maybe_gen_arg_id.has_value()) {
+                // args falling short of a generic struct leave its static fn to deduce the rest
+                if (const OptId<DefId> maybe_prefix_did
+                    = maybe_gen_arg_id.has_value()
+                          ? try_generic_type_prefix(context, def_visitor, scope, sid_slice,
+                                                    called_span)
+                          : OptId<DefId>{}) {
+                    if (const auto maybe_res = try_deduced_static_fn_call(
+                            solver, fid, scope, maybe_move_map, expr, maybe_prefix_did.as_id(),
+                            context.symbol_id(sid_slice.last_elem()), called_span, maybe_into_tid,
+                            context.gen_arg_id_slice(maybe_gen_arg_id.as_id()))) {
+                        return FuncLookUp{.maybe_solved_res = maybe_res.value(),
+                                          .needs_generic_deduction = false,
+                                          .solved_in_look_up = true};
+                    }
+                }
+                if (maybe_gen_arg_id.has_value()) {
                     maybe_func_did = context.look_up_scoped_variable_generic(
                         def_visitor, scope, sid_slice, called_span, maybe_gen_arg_id.as_id(),
                         &partial_gen_args);
@@ -2556,15 +2589,8 @@ template <IsExprSolver Solver>
         }
 
         if (maybe_gen_args.has_value() && !explicit_args.is_empty()) {
-            llvm::SmallVector<GenericArgId> all_args{};
-            for (auto idx = explicit_args.begin(); idx != explicit_args.end(); ++idx) {
-                all_args.push_back(context.gen_arg_id(idx));
-            }
-            const auto deduced = context.gen_arg_id_slice(maybe_gen_args.as_id());
-            for (auto idx = deduced.begin(); idx != deduced.end(); ++idx) {
-                all_args.push_back(context.gen_arg_id(idx));
-            }
-            maybe_gen_args = context.emplace_generic_arg_id_slice(context.freeze_id_vec(all_args));
+            maybe_gen_args = with_explicit_gen_args(
+                context, explicit_args, context.gen_arg_id_slice(maybe_gen_args.as_id()));
         }
 
         // nothing left to deduce, so defaults fill the rest
