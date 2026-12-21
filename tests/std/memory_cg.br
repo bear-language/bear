@@ -165,7 +165,14 @@ fn test_any_allocator() -> i32 {
     xs[7] = 6;
     i64 sum = xs[1] + xs[7];
     any.dealloc(xs);
-    return 0 if sum == 11 else 31;
+
+    // an owned allocator destructs with it, so a leak here would panic
+    mut var owned = std..AnyAllocator..from(std..HeapAllocator..checked());
+    *mut i32 o = owned.alloc(3);
+    o[2] = 6;
+    i32 kept = o[2];
+    owned.dealloc(o);
+    return 0 if sum == 11 && kept == 6 else 31;
 }
 
 fn main() -> i32 {

@@ -8,7 +8,7 @@
 - [ ] default args for functions (only compt default values are allowed)
     - [ ] use in combination with the implicit variants to allow std containers to be new'd with an optional reference to an allocator
     - [ ] figure out potential issues with how these interact w/ generic deduction
-    - [ ] default `n = 1` for the alloc funcs (`std..alloc`, `TypedAllocator..alloc`, `Allocator..alloc_bytes`, etc.)
+    - [ ] default `n = 1` for the alloc funcs (`std..alloc`, the allocators' typed `alloc`, `Allocator..alloc_bytes`, etc.)
 
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
     - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context

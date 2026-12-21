@@ -13,7 +13,7 @@ import "std/c/string.br";
 
 mod std {
 
-struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
+struct Arena has Allocator + Destruct {
     *mut ArenaChunk head;
     usize chunk_size;
 
@@ -62,7 +62,7 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
         return ((addr + (align - 1)) & ~(align - 1)) - addr;
     }
 
-    hid fn bytes_for_n(usize n) -> usize {
+    hid fn bytes_for_n<T>(usize n) -> usize {
         if (@sizeof(T) != 0 && n > MAX_USIZE / @sizeof(T)) {
             @panic("std..Arena: allocation size overflows usize");
         }
@@ -128,19 +128,20 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
         return moved;
     }
 
-    mt mut alloc(usize n) -> *mut T => self.bump(bytes_for_n(n), @alignof(T)) as *mut T
+    // typed allocations are aligned for their type
+    mt mut alloc<T>(usize n) -> *mut T => self.bump(bytes_for_n::<T>(n), @alignof(T)) as *mut T
 
-    mt mut dealloc(*mut T ptr) {
+    mt mut dealloc<T>(*mut T ptr) {
         &var _ = &self;
         var _ = ptr;
     }
 
-    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T
-        => self.rebump(ptr as *mut u8, bytes_for_n(old_n), bytes_for_n(n), @alignof(T)) as *mut T
+    mt mut realloc<T>(*mut T ptr, usize old_n, usize n) -> *mut T
+        => self.rebump(ptr as *mut u8, bytes_for_n::<T>(old_n), bytes_for_n::<T>(n), @alignof(T)) as *mut T
 
-    mt mut alloc_slice(usize n) -> [&]mut T => self.alloc(n)[0...n]
+    mt mut alloc_slice<T>(usize n) -> [&]mut T => self.alloc::<T>(n)[0...n]
 
-    mt mut dealloc_slice([&]mut T sl) {
+    mt mut dealloc_slice<T>([&]mut T sl) {
         &var _ = &self;
         var _ = sl;
     }

@@ -12,13 +12,6 @@ import "std/c/stdlib.br";
 
 mod std {
 
-contract TypedAllocator<T> {
-    mt mut alloc(usize n) -> *mut T;
-    mt mut dealloc(*mut T ptr);
-    // keeps the first min(old_n, n) elements
-    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T;
-}
-
 contract Allocator {
     mt mut alloc_bytes(usize n) -> *mut u8;
     mt mut dealloc_bytes(*mut u8 ptr);
@@ -88,7 +81,7 @@ struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default +
         => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
 }
 
-struct AnyAllocator has Allocator {
+struct AnyAllocator has Allocator + Destruct {
 
     *mut void erased_allocator;
     
@@ -98,12 +91,31 @@ struct AnyAllocator has Allocator {
             .alloc_bytes_erased = T..alloc_bytes as typeof alloc_bytes_erased,
             .dealloc_bytes_erased = T..dealloc_bytes as typeof dealloc_bytes_erased,
             .realloc_bytes_erased = T..realloc_bytes as typeof realloc_bytes_erased,
+            .destroy_erased = keep_borrowed,
         };
+    }
+
+    // assumes ownership of the allocator
+    fn from::<T has Allocator>(T allocator) -> Self {
+        *mut T boxed = std..alloc(1);
+        @ptr_write(boxed, allocator);
+        mut Self any = new(&mut boxed.*);
+        any.destroy_erased = destroy_boxed::<T>;
+        return any;
+    }
+
+    hid fn keep_borrowed(*mut void erased) { var _ = erased; }
+    hid fn destroy_boxed<T>(*mut void erased) {
+        drop(@ptr_read(erased as *mut T));
+        std..dealloc(erased as *mut T);
     }
 
     hid *fn(*mut void, usize)->*mut u8 alloc_bytes_erased; 
     hid *fn(*mut void, *mut u8) dealloc_bytes_erased;
     hid *fn(*mut void, *mut u8, usize, usize)->(*mut u8) realloc_bytes_erased;
+    hid *fn(*mut void) destroy_erased;
+
+    mt mut destruct() => self.destroy_erased(self.erased_allocator)
 
     mt mut alloc_bytes(usize n) -> *mut u8 {
         return self.alloc_bytes_erased(self.erased_allocator, n);
