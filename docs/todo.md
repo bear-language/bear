@@ -115,28 +115,6 @@
 
 #### language server / ContextDatabase stuff
 
-- [ ] better Span queries: index Span -> Exec and Span -> Type when `ctx.register_spans` is set
-    - [ ] registration lives entirely in the emplacers (`emplace_exec`, `emplace_compt_exec`, `register_exec`, `emplace_type`), Context owns all the state
-        - skip generated spans and skip while diagnostics are disabled (speculative solves), so do the diagnostic toggle bullet first
-    - [ ] one entry per span, keyed by `{FileId, start, len}` -> `{id, compt_dirty, generic_dirty}`
-        - memory is bounded by distinct source spans, no matter how many generic instances / compt evals
-    - [ ] on emplace:
-    ```
-        if span not in index:
-            insert {id}
-        else if new is compt:
-            mark compt_dirty   # compt re-eval (compt fib, loops, etc.)
-        else:
-            mark generic_dirty # runtime bodies are solved once per def, so this is an instantiation
-    ```
-        - no type comparisons, a second emplacement is enough to mark dirty
-    - [ ] on query: lazily flatten into a sorted per-file vec and reuse the `scope_for_span` search (innermost containing span)
-        - dirty entries -> `value depends on compt/generic parameters` instead of a concrete type
-
-- [ ] member access go-to-defintions (using exec info)
-
-- [ ] better type queries -> good enough for `replace with explicit type` code actions
-
 - [ ] later: move bearls into bear repo. clean up code & try to bring over commits 
 
 #### optimizations
