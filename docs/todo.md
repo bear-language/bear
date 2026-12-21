@@ -5,7 +5,7 @@
 - [ ] tests: 
     - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
-- [ ] reference collapsing (least mut wins)
+- [x] reference collapsing (least mut wins)
 
 - [ ] zero-sized member vars for empty structs/`(,)` (bear abi only, like `alignas`), decided per def rather than per type so values of the type keep their 1 byte (lets `typeof(x if compt C else (,))` members and stateless allocators like `GlobalAllocator` cost nothing in containers)
     - [ ] wire up `alignas` in cg/layout
@@ -98,6 +98,8 @@
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
     - [ ] impl `try foo` syntax sugar for `Opt` and `Err`
+
+- [ ] add disambiguating `do foo::<BAR>()` for expr statements
 
 - [ ] `@volatile_load(src)` / `@volatile_store(dst, src)`
 

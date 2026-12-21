@@ -1,0 +1,42 @@
+// tests/cg/69.br
+
+// references auto-deref as elements and pointees, like they do as variables and members
+
+struct P {
+    i32 x;
+}
+
+fn main() -> i32 {
+    // elements
+    mut i32 a = 7;
+    [1]&mut i32 arr = [&mut a];
+
+    &mut i32 r = &mut arr[0];
+    r += 1;
+    if a != 8 {
+        return 1;
+    }
+
+    i32 v = arr[0];
+    if v != 8 || ^arr[0] != ^a {
+        return 2;
+    }
+
+    arr[0] += 1;
+    if a != 9 {
+        return 3;
+    }
+
+    // pointees
+    mut P s = {.x = 1};
+    [1]&mut P ps = [&mut s];
+    var p = ^@forward(ps[0]);
+    p->x += 1;
+    p.*.x += 1;
+    ps[0].x += 1;
+    if s.x != 4 {
+        return 4;
+    }
+
+    return 42;
+}

@@ -17,9 +17,7 @@ mod std {
 struct ArrList<T, A has Allocator = GlobalAllocator>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T>
-        requires !@err(is_ref::<T>(), "`ArrList` cannot hold references, so store a pointer instead: `"
-                                      + ("*mut " if is_mut_ref::<T>() else "*") + @type_to_str(decay T) + "`")
-              && !@err(is_ref::<A>() && !is_mut_ref::<A>(),
+        requires !@err(is_ref::<A>() && !is_mut_ref::<A>(),
                        "`ArrList` allocates thru `A`, so borrow it mutably: `&mut " + @type_to_str(decay A) + "`") {
     hid *mut T elems;
     hid usize sz;
@@ -28,6 +26,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
     
     compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
     compt usize GROWTH_FACTOR = 2;
+    compt bool HOLDS_IMMUT_REF = is_ref::<T>() && !is_mut_ref::<T>();
     /// a reference can't be defaulted, though it has its referent's contracts
     compt bool DEFAULTABLE = @has_contract(A, Default) && !is_ref::<A>();
 
@@ -50,7 +49,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
         compt var N = @members_of(P).len;
         self.grow_for(N);
         for compt var i in 0...N {
-            self.push(args.(i));
+            self.push(@forward(args.(i)));
         }
     }
 
@@ -98,7 +97,12 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
 
     mt mut push(T elem) {
         self.grow_for(1);
-        @ptr_write(self.elems + self.sz, elem);
+        if compt is_ref::<T>() {
+            // stored as the address it is, since a `*mut T` to a reference isn't writable
+            @ptr_write((self.elems + self.sz) as *mut *void, ^elem as *void);
+        } else {
+            @ptr_write(self.elems + self.sz, elem);
+        }
         self.sz++;
     }
 
@@ -107,7 +111,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
         if compt @same_type(P, [&]mut T) || @same_type(P, [&]T) {
             if compt @debug {
                 if self.sz + val.len > self.cap {
-                    usize from = ^val[0] as usize;
+                    usize from = ^@forward(val[0]) as usize;
                     if from >= self.elems as usize && from < (self.elems + self.sz) as usize {
                         @panic("std..ArrList: cannot grow while pushing from a slice of itself");
                     }
@@ -115,7 +119,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
             }
             self.grow_for(val.len);
             for var i in 0...val.len {
-                self.push(val[i]);
+                self.push(@forward(val[i]));
             }
         } else if compt @same_type(P, [@sizeof(P) / @sizeof(T)]mut T)
                         || @same_type(P, [@sizeof(P) / @sizeof(T)]T) {
@@ -125,8 +129,8 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
             @ptr_write((self.elems + self.sz) as *mut P, val);
             self.sz += len;
         } else if compt @has_contract(P, Iterator<T>) {
-            for var elem in val {
-                self.push(elem);
+            for T elem in val {
+                self.push(@forward(elem));
             }
         } else {
             var _ = val;
@@ -148,7 +152,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
         if i >= self.sz {
             @panic("std..ArrList: index out-of-bounds");
         }
-        return &mut self.elems[i];
+        return &self.elems[i] if compt HOLDS_IMMUT_REF else &mut self.elems[i];
     }
 
     mt iter() -> Iter => Iter..new(self.elems, self.sz)
@@ -188,7 +192,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
             if self.i == self.sz {
                 return None;
             }
-            return Some(&mut self.elems[self.i++]);
+            return Some(&self.elems[self.i++] if compt HOLDS_IMMUT_REF else &mut self.elems[self.i++]);
         }
     }
 

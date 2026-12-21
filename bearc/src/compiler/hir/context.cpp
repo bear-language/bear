@@ -1054,7 +1054,7 @@ contract Destruct {
     mt mut destruct();
 }
 fn drop<T>(T t) { 
-    var _ = t; 
+    &var _ = &t; 
 }
 contract Copy requires !@has_contract(Self, Destruct);
 mod std {
@@ -2287,6 +2287,10 @@ TypeId Context::with_mut(TypeId tid, bool mut) {
 }
 
 TypeId Context::emplace_ref(TypeId inner, bool mut, Span span) {
+    if (const Type& inner_ty = type(inner); inner_ty.holds<TypeRef>()) {
+        mut &= ref_is_mut(inner_ty);
+        inner = inner_ty.as<TypeRef>().decayed;
+    }
     const TypeId decayed = with_mut(inner, false);
     return emplace_type(TypeRef{.inner = mut ? with_mut(inner, true) : decayed, .decayed = decayed},
                         span, false);

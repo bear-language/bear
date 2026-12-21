@@ -571,6 +571,7 @@ class Context {
     /// emplaces a type, setting its CanonicalTypeId, and returning its TypeId
     [[nodiscard]] TypeId emplace_type(const TypeValue& value, Span span, bool mut);
     [[nodiscard]] TypeId with_mut(TypeId tid, bool mut);
+    /// a reference to a reference (e.g. thru a deftype) collapses into one, `mut` only if both are
     [[nodiscard]] TypeId emplace_ref(TypeId inner, bool mut, Span span);
     [[nodiscard]] bool ref_is_mut(const Type& ref_ty) const;
     [[nodiscard]] TypeId with_written_mut(TypeId inferred_tid, TypeId written_tid);

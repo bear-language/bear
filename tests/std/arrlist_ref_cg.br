@@ -1,0 +1,106 @@
+// tests/std/arrlist_ref_cg.br
+
+// a list of references borrows, so it mutates thru them and never drops what they refer to
+
+import "std/arrlist.br";
+
+static mut i32 drops = 0;
+
+struct Owned has Destruct {
+    i32 x;
+
+    mt mut destruct() {
+        drops += self.x;
+    }
+}
+
+fn main() -> i32 {
+    use std..ArrList;
+
+    // mutable references
+    mut i32 a = 1;
+    mut i32 b = 2;
+    mut ArrList<&mut i32> l = ArrList..new();
+    for var _ in 0...20 {
+        l.push(&mut a);
+    }
+    l.push(&mut b);
+
+    l.at(20) += 40;
+    if b != 42 {
+        return 1;
+    }
+
+    for &mut i32 r in l.iter_mut() {
+        r += 1;
+    }
+    if a != 21 || b != 43 {
+        return 2;
+    }
+
+    mut i32 sum = 0;
+    for &i32 r in l.iter() {
+        sum += r;
+    }
+    if sum != 20 * 21 + 43 {
+        return 3;
+    }
+
+    &mut i32 last = &mut l.pop().force();
+    last = 5;
+    if b != 5 || l.size() != 20 {
+        return 4;
+    }
+
+    &i32 first = &l.to_slice()[0];
+    if ^first != ^a {
+        return 5;
+    }
+
+    for &mut i32 r in l.into_iter() {
+        r += 1;
+    }
+    if a != 41 {
+        return 6;
+    }
+
+    // references to something with a destructor
+    Owned o = {.x = 1};
+    {
+        mut ArrList<&Owned> os = ArrList..new();
+        os.push(&o);
+        os.push(&o);
+        os.push(&o);
+        if ^os.at(1) != ^o {
+            return 7;
+        }
+
+        mut ArrList<&Owned> more = ArrList..from_iter(os.into_iter());
+        if more.pop().force().x != 1 || more.size() != 2 {
+            return 8;
+        }
+        var it = more.into_iter(); // dropped whole
+    }
+    if drops != 0 {
+        return 9;
+    }
+
+    // the other constructors
+    ArrList<&i32> w = ArrList..with(&a, &b);
+    if w.size() != 2 || ^w.iter().next().force() != ^a {
+        return 10;
+    }
+
+    ArrList<&i32> arr = ArrList..from_arr([&a, &b, &a]);
+    if arr.size() != 3 {
+        return 11;
+    }
+
+    ArrList<&i32> sl = ArrList..from(arr.to_slice());
+    &i32 second = &sl.to_slice()[1];
+    if sl.size() != 3 || ^second != ^b {
+        return 12;
+    }
+
+    return 42;
+}

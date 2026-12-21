@@ -36,6 +36,8 @@ PRINT_STDOUT = (
 RUN_TESTS = [
     (["std/arrlist_cg.br"], 42),
     (["std/arrlist_cg.br", "-g"], 42),
+    (["std/arrlist_ref_cg.br"], 42),
+    (["std/arrlist_ref_cg.br", "-g"], 42),
     (["std/string_cg.br"], 42),
     (["std/string_cg.br", "-g"], 42),
     (["std/print_cg.br"], 42, PRINT_STDOUT),
@@ -57,7 +59,7 @@ RUN_TESTS = [
 ]
 
 DIAG_TESTS = [
-    ("std/arrlist_hir.br", 8),
+    ("std/arrlist_hir.br", 6),
     ("std/sync_hir.br", 13),
     ("std/function_hir.br", 6),
     ("std/functional_hir.br", 16),

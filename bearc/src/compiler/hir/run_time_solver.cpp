@@ -2728,8 +2728,10 @@ OptId<ExecId> RuntimeSolver::handle_deref(FileId fid, LexicalCtx lctx, const ast
 
     // unlike refs, top level ptr mut only means the ptr is rebindable, so the pointee type
     // carries its own mutability
-    return context.emplace_exec(ExecDeref{.dereferenced = inner_eid, .mut = false},
-                                Span{context, fid, expr});
+    const Span span{context, fid, expr};
+    return auto_deref_ref(
+        context, context.emplace_exec(ExecDeref{.dereferenced = inner_eid, .mut = false}, span),
+        span);
 }
 
 OptId<ExecId> RuntimeSolver::solve_intrinsic_ptr(FileId fid, LexicalCtx lctx,
@@ -3418,8 +3420,11 @@ OptId<ExecId> RuntimeSolver::handle_subscript(FileId fid, LexicalCtx lctx, const
         }
     }
 
-    return context.emplace_exec(ExecSubscript{.base = base_eid, .index = maybe_idx_eid.as_id()},
-                                Span{context, fid, expr});
+    const Span span{context, fid, expr};
+    return auto_deref_ref(
+        context,
+        context.emplace_exec(ExecSubscript{.base = base_eid, .index = maybe_idx_eid.as_id()}, span),
+        span);
 }
 
 OptId<ExecId> RuntimeSolver::handle_slice_subscript(FileId fid, LexicalCtx lctx,
@@ -3562,7 +3567,10 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
         }
         op = access_op::dot;
         // pointee type carries its own mutability (top level ptr mut only means rebindable)
-        lhs_eid = context.emplace_exec(ExecDeref{.dereferenced = lhs_eid, .mut = false}, lhs_span);
+        lhs_eid = auto_deref_ref(
+            context,
+            context.emplace_exec(ExecDeref{.dereferenced = lhs_eid, .mut = false}, lhs_span),
+            lhs_span);
     }
 
     const ast_expr_t* rhs_expr = expr->expr.binary.rhs;

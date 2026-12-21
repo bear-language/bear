@@ -1,0 +1,24 @@
+// tests/hir/c45.br
+
+fn main() {
+    i32 a;
+    & &i32 b = &a; // oops (malformed when written explicitly)
+
+    deftype RI = &i32;
+    &RI c = &a; // fine
+
+    // the least mut reference wins
+    deftype RM = &mut i32;
+    compt var _0 = @static_assert @same_type(&RM, &i32);
+    compt var _1 = @static_assert @same_type(&mut RI, &i32);
+    compt var _2 = @static_assert @same_type(&mut RM, &mut i32);
+
+    mut i32 m = 1;
+    var _ = Holder::<&mut i32>{.v = &mut m}.get() + read::<&mut i32>(&m) + c;
+    var _ = bump::<&mut i32>(&mut m);
+    var _ = bump::<&i32>(&m); // oops, `&mut &i32` is just `&i32`, so it can't be mutated
+}
+
+struct Holder<T> { T v; mt get() -> &T => &self.v }
+fn read<T>(&T t) -> i32 => t
+fn bump<T>(&mut T t) -> i32 { t += 1; return t; }
