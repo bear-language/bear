@@ -10,8 +10,6 @@
     - [ ] figure out potential issues with how these interact w/ generic deduction
     - [ ] default `n = 1` for the alloc funcs (`std..alloc`, `TypedAllocator..alloc`, `Allocator..alloc_bytes`, etc.)
 
-- [ ] add `AnyAllocator` which works with, well, any allocator (makes it so containers can be of the same concrete type but have different alloc strategies). basically, given `AnyAllocator`, just have an internal opaque ptr filled via `AnyAllocator..new::<T has Allocator + Default>()`, the same as `Self..default()` and `AnyAllocator..from::<T has Allocator>(value_of_type_T)` where the value is moved into (basically a type erased `Box` inside of `AnyAllocator`)
-
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
     - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
 
