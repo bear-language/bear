@@ -83,7 +83,7 @@ struct String has Default + Destruct
         while grown <= n {
             grown *= GROWN_FACTOR;
         }
-        self.chars = realloc_n(self.chars, grown);
+        self.chars = std..realloc(self.chars, grown);
         self.chars[self.sz] = NUL;
         self.cap = grown;
     }

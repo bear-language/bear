@@ -19,11 +19,11 @@ fn main() -> i32 {
     }
 
     *mut Pair g = a.alloc_n(2);
-    if (a.realloc_n(g, 2, 4) != g) {
+    if (a.realloc(g, 2, 4) != g) {
         return 2;
     }
 
-    *mut Pair moved = a.realloc_n(^mut ps[0], 100, 200);
+    *mut Pair moved = a.realloc(^mut ps[0], 100, 200);
     if (moved == ^mut ps[0] || moved[99].x != 99) {
         return 3;
     }

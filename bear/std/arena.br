@@ -130,12 +130,6 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
 
     mt mut alloc() -> *mut T => self.bump(@sizeof(T), @alignof(T)) as *mut T
 
-    // same size, so it stays put
-    mt mut realloc(*mut T ptr) -> *mut T {
-        &var _ = &self;
-        return ptr;
-    }
-
     mt mut dealloc(*mut T ptr) {
         &var _ = &self;
         var _ = ptr;
@@ -143,7 +137,7 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
 
     mt mut alloc_n(usize n) -> *mut T => self.bump(bytes_for_n(n), @alignof(T)) as *mut T
 
-    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T
+    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T
         => self.rebump(ptr as *mut u8, bytes_for_n(old_n), bytes_for_n(n), @alignof(T)) as *mut T
 
     mt mut alloc_slice(usize n) -> [&]mut T => self.alloc_n(n)[0...n]
@@ -155,11 +149,6 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
 
     mt mut alloc_bytes() -> *mut u8 => self.bump(1, BYTE_ALIGN)
 
-    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8 {
-        &var _ = &self;
-        return ptr;
-    }
-
     mt mut dealloc_bytes(*mut u8 ptr) {
         &var _ = &self;
         var _ = ptr;
@@ -167,7 +156,7 @@ struct Arena<T = u8> has TypedAllocator<T> + Allocator + Destruct {
 
     mt mut alloc_n_bytes(usize n) -> *mut u8 => self.bump(n, BYTE_ALIGN)
 
-    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8
+    mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8
         => self.rebump(ptr, old_n, n, BYTE_ALIGN)
 
 }

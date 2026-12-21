@@ -17,8 +17,7 @@ contract TypedAllocator<T> {
     mt mut dealloc(*mut T ptr);
     mt mut alloc_n(usize n) -> *mut T;
     // keeps the first min(old_n, n) elements
-    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T;
-    mt mut realloc(*mut T ptr) -> *mut T;
+    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T;
 }
 
 contract Allocator {
@@ -26,8 +25,7 @@ contract Allocator {
     mt mut dealloc_bytes(*mut u8 ptr);
     mt mut alloc_n_bytes(usize n) -> *mut u8;
     // keeps the first min(old_n, n) bytes
-    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8;
-    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8;
+    mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8;
 }
 
 variant AllocCheck { On, Off }
@@ -85,14 +83,10 @@ struct HeapAllocator
         self.on_alloc();
         return std..alloc_n(n);
     }
-    mt mut realloc_n(*mut T ptr, usize old_n, usize n) -> *mut T {
+    mt mut realloc(*mut T ptr, usize old_n, usize n) -> *mut T {
         &var _ = &self;
         var _ = old_n;
-        return std..realloc_n(ptr, n);
-    }
-    mt mut realloc(*mut T ptr) -> *mut T {
-        &var _ = &self;
-        return std..realloc::<T>(ptr);
+        return std..realloc(ptr, n);
     }
     mt mut alloc_bytes() -> *mut u8 {
         self.on_alloc();
@@ -106,14 +100,10 @@ struct HeapAllocator
         self.on_alloc();
         return std..alloc_n(n);
     }
-    mt mut realloc_n_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
+    mt mut realloc_bytes(*mut u8 ptr, usize old_n, usize n) -> *mut u8 {
         &var _ = &self;
         var _ = old_n;
-        return std..realloc_n(ptr, n);
-    }
-    mt mut realloc_bytes(*mut u8 ptr) -> *mut u8 {
-        &var _ = &self;
-        return std..realloc::<u8>(ptr);
+        return std..realloc(ptr, n);
     }
 }
 
@@ -147,20 +137,12 @@ fn alloc_n<T>(usize n) -> *mut T {
     return ptr;
 }
 
-fn realloc_n<T>(*mut T ptr, usize n) -> *mut T {
+fn realloc<T>(*mut T ptr, usize n) -> *mut T {
     if n == 0 {
         dealloc(ptr);
         return null;
     }
     *mut T grown = ..realloc(ptr as *mut void, bytes_for::<T>(n)) as *mut T;
-    if grown == null {
-        @panic("std..realloc_n: out of memory");
-    }
-    return grown;
-}
-
-fn realloc<T, U>(*mut U ptr) -> *mut T {
-    *mut T grown = ..realloc(ptr as *mut void, @sizeof(T)) as *mut T;
     if grown == null {
         @panic("std..realloc: out of memory");
     }
@@ -174,6 +156,12 @@ fn dealloc_slice<T>([&]mut T sl) {
         dealloc(^mut sl[0]);
     }
 }
+
+compt var alloc_bytes = alloc::u8;
+compt var dealloc_bytes = dealloc::u8;
+compt var realloc_bytes = realloc::u8;
+compt var alloc_slice_bytes = alloc_slice::u8;
+compt var dealloc_slice_bytes = dealloc_slice::u8;
 
 struct Box<T> has Destruct {
     hid *mut T ptr;

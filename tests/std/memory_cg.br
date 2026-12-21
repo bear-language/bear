@@ -51,22 +51,12 @@ fn test_free_alloc_funcs() -> i32 {
     for var i in 0...4 {
         many[i as usize] = i;
     }
-    many = std..realloc_n(many, 64);
+    many = std..realloc(many, 64);
     many[63] = 60;
     i32 total = many[0] + many[1] + many[2] + many[3] + many[63];
     std..dealloc(many);
     if total != 66 {
         return 2;
-    }
-
-    // realloc to a wider type keeps the prefix
-    *mut i32 small = std..alloc();
-    small.* = 7;
-    *mut [4]i32 wide = std..realloc::<[4]i32>(small);
-    i32 kept = wide.*[0];
-    std..dealloc(wide);
-    if kept != 7 {
-        return 3;
     }
 
     // slices, including empty ones
@@ -141,7 +131,7 @@ fn test_heap_allocator() -> i32 {
     }
 
     // growing keeps the elements and the count
-    *mut i64 grown = heap.realloc_n(sq, 4, 8);
+    *mut i64 grown = heap.realloc(sq, 4, 8);
     grown[7] = 49;
     if heap.active_allocs != 2 || grown[3] + grown[7] != 58 {
         return 22;
@@ -150,7 +140,7 @@ fn test_heap_allocator() -> i32 {
     // bytes share the count
     mut *mut u8 bytes = heap.alloc_n_bytes(3);
     bytes[2] = 7;
-    bytes = heap.realloc_n_bytes(bytes, 3, 16);
+    bytes = heap.realloc_bytes(bytes, 3, 16);
     if heap.active_allocs != 3 || bytes[2] != 7 {
         return 23;
     }

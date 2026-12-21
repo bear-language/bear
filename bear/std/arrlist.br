@@ -71,7 +71,7 @@ struct ArrList<T>
             return;
         }
 
-        self.elems = realloc_n(self.elems, cap);
+        self.elems = std..realloc(self.elems, cap);
         self.cap = cap;
     }
 

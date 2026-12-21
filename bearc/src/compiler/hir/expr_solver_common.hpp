@@ -2510,9 +2510,15 @@ template <IsExprSolver Solver>
               : is_fn_decl ? context.try_deduction_guide_for_function(gen_fn_node->stmt.fn_decl,
                                                                       deduced_params)
                            : OptId<DeductionGuideId>{};
-        // only deduce up to the defaults when all can't be
+        const auto maybe_usable_into_tid = usable_into_tid(context, maybe_into_tid);
+        // only deduce up to the defaults when all can't be, even with the expected type
         if (const HirSize required = context.num_required_gen_params(all_params);
-            maybe_deduction_guide.empty() && is_fn_decl && required < all_params.len()) {
+            maybe_deduction_guide.empty() && is_fn_decl && required < all_params.len()
+            && !(maybe_usable_into_tid.has_value()
+                 && (context.try_deduction_guide_for_type(gen_fn_node->stmt.fn_decl->return_type,
+                                                          deduced_params)
+                     || context.try_deduction_guide_for_function(gen_fn_node->stmt.fn_decl,
+                                                                 deduced_params, true)))) {
             deduced_params = IdSlice<GenericParamId>{
                 deduced_params.begin(),
                 required > explicit_args.len() ? required - explicit_args.len() : 0};
@@ -2527,7 +2533,6 @@ template <IsExprSolver Solver>
         llvm::SmallVector<OptId<ExecId>> solved_args(total_args);
         OptId<GenericArgIdSliceId> maybe_gen_args{};
 
-        const auto maybe_usable_into_tid = usable_into_tid(context, maybe_into_tid);
         if (maybe_usable_into_tid.has_value() && is_fn_decl && !deduced_params.is_empty()
             && context.def(func_did).holds<DefGenericFunction>()) {
             if (const auto maybe_ret_guide = context.try_deduction_guide_for_type(
