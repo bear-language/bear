@@ -82,8 +82,7 @@ struct MultiArrList<T> has Default + Destruct
         self.len++;
     }
 
-    // TODO: drop the `T: Default` requirement
-    mt mut pop() -> Opt<T> {
+    mt mut pop() -> Opt<T> requires @has_contract(T, Default) {
         if self.len == 0 {
             return None;
         }
@@ -95,7 +94,7 @@ struct MultiArrList<T> has Default + Destruct
         return Some(out);
     }
 
-    mt at(usize idx) -> T {
+    mt at(usize idx) -> T requires @has_contract(T, Default) {
         self.check_idx(idx);
         mut T out;
         for compt var f in 0...N {
