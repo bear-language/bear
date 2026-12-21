@@ -270,6 +270,8 @@ class Context {
 
     [[nodiscard]] Scope& scope(ScopeId scope);
     [[nodiscard]] OptId<DefId> look_up_variable(ScopeId scope, SymbolId sid) const;
+    /// the directories a file's imports are looked for in, in order
+    [[nodiscard]] std::vector<std::filesystem::path> import_dirs_for(FileId importer_id) const;
     [[nodiscard]] OptId<DefId> look_up_type(ScopeId scope, SymbolId sid) const;
     [[nodiscard]] OptId<DefId> look_up_namespace(ScopeId scope, SymbolId sid) const;
     [[nodiscard]] OptId<DefId> look_up_local_variable(ScopeId scope, SymbolId sid) const;

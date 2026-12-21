@@ -1439,6 +1439,11 @@ OptId<FileId> Context::file_id_for_path(std::string_view path) const {
     return OptId<FileId>{};
 }
 
+std::vector<std::filesystem::path> Context::import_dirs_for(FileId importer_id) const {
+    return import_search_dirs(
+        std::filesystem::path(symbol(files.at(importer_id).path)).parent_path(), &args, bear_dir);
+}
+
 OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
                                              const ast_stmt_t* import_statement) {
     assert(import_statement->type == AST_STMT_IMPORT);

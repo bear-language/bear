@@ -7,6 +7,11 @@ import "std/limits.br";
 deftype Ty = struct(i32, i16, i8);
 deftype Mixed = struct(u8, i64, i16, bool, i32);
 
+struct NoDefault {
+    u8 tag;
+    i64 n;
+}
+
 fn main() {
     use std..MultiArrList;
     use std..ArrList;
@@ -81,6 +86,15 @@ fn main() {
     Mixed five = mixed.at(5);
     if seven.4 != -1 || seven.1 != 7000 || five.0 != 9 || five.1 != 9 || !five.3 || five.4 != 9 {
         @panic("bad set");
+    }
+
+    // elements needn't have `Default`
+    mut MultiArrList<NoDefault> plain;
+    plain.push({.tag = 1, .n = 10});
+    plain.push({.tag = 2, .n = 20});
+    NoDefault popped = plain.pop().force();
+    if popped.tag != 2 || popped.n != 20 || plain.at(0).tag != 1 || plain.at(0).n != 10 {
+        @panic("bad element without Default");
     }
 
     // reserve

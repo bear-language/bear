@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <optional>
 #include <system_error>
+#include <vector>
 std::filesystem::path executable_path() {
 #ifdef _WIN32
     wchar_t buf[MAX_PATH];
@@ -62,6 +63,20 @@ bool file_exists_on_import_path(const char* file_name, const char* importer_dir,
 
 } // extern "C"
 
+std::vector<std::filesystem::path> import_search_dirs(const std::filesystem::path& importer_dir,
+                                                      const bearc_args_t* args,
+                                                      const std::filesystem::path& bear_dir) {
+    std::vector<std::filesystem::path> dirs{};
+    if (!importer_dir.empty()) {
+        dirs.push_back(importer_dir);
+    }
+    dirs.insert(dirs.end(), args->import_paths, args->import_paths + args->import_path_cnt);
+    if (!bear_dir.empty()) {
+        dirs.push_back(bear_dir);
+    }
+    return dirs;
+}
+
 std::optional<std::filesystem::path>
 resolve_on_import_path(const std::filesystem::path& file_name,
                        const std::filesystem::path& importer_dir, const bearc_args_t* args,
@@ -96,24 +111,11 @@ resolve_on_import_path(const std::filesystem::path& file_name,
         }
     }
 
-    // check importer directly
-    if (!importer_dir.empty()) {
-        if (auto r = try_resolve(importer_dir / file_name)) {
+    // first match wins
+    for (const fs::path& dir : import_search_dirs(importer_dir, args, bear_dir)) {
+        if (auto r = try_resolve(dir / file_name)) {
             return r;
         }
-    }
-
-    // search imported path with first match win
-    for (size_t i = 0; i < args->import_path_cnt; ++i) {
-        fs::path base(args->import_paths[i]);
-
-        if (auto r = try_resolve(base / file_name)) {
-            return r;
-        }
-    }
-
-    if (!bear_dir.empty()) {
-        return try_resolve(bear_dir / file_name);
     }
 
     return std::nullopt;

@@ -82,25 +82,27 @@ struct MultiArrList<T> has Default + Destruct
         self.len++;
     }
 
-    mt mut pop() -> Opt<T> requires @has_contract(T, Default) {
+    /// gathers the fields at `idx` into a `T`
+    hid mt read(usize idx) -> T {
+        mut [@sizeof(T) / 8 + 1]mut u64 storage; // rather than a `T`, which may have no `Default`
+        *mut T out = (^mut storage[0]) as *mut T;
+        for compt var f in 0...N {
+            @ptr_write(^mut out->(f), @ptr_read(col::<f>(self.bytes, self.cap) + idx));
+        }
+        return @ptr_read(out);
+    }
+
+    mt mut pop() -> Opt<T> {
         if self.len == 0 {
             return None;
         }
         --self.len;
-        mut T out;
-        for compt var f in 0...N {
-            out.(f) = @ptr_read(col::<f>(self.bytes, self.cap) + self.len);
-        }
-        return Some(out);
+        return Some(self.read(self.len));
     }
 
-    mt at(usize idx) -> T requires @has_contract(T, Default) {
+    mt at(usize idx) -> T {
         self.check_idx(idx);
-        mut T out;
-        for compt var f in 0...N {
-            out.(f) = col::<f>(self.bytes, self.cap)[idx];
-        }
-        return out;
+        return self.read(idx);
     }
 
     mt mut set(usize idx, T elem) {

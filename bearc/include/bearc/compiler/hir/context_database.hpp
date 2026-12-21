@@ -18,6 +18,7 @@
 #include "compiler/hir/span.hpp"
 #include "utils/data_arena.hpp"
 #include <cstddef>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -198,6 +199,11 @@ class ContextDatabase {
 
     /// a type as mentioned, written to resolve where span is, nullopt if it can't be written there
     [[nodiscard]] std::optional<std::string> type_to_string_at(hir::TypeId tid, Span span);
+
+    /// the directories a file's imports are looked for in, in order
+    [[nodiscard]] std::vector<std::filesystem::path> import_dirs_for(hir::FileId importer) const {
+        return ctx->import_dirs_for(importer);
+    }
 
     /// how an `@` builtin (e.g. "@sizeof") is written and what it does, as markdown, nullopt if
     /// there's no such builtin
