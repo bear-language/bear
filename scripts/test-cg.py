@@ -160,6 +160,8 @@ TESTS = [
     (["cg/65.br", "-g"], PANIC, ("unresolved todo: small n", "cg/65.br:7:35")),
     (["cg/66.br"], PANIC, ("unresolved todo", "cg/66.br:3:22")),
     (["cg/66.br", "-g"], PANIC, ("unresolved todo", "cg/66.br:3:22")),
+    (["cg/67.br"], 59, "make\nmake\n"),
+    (["cg/67.br", "-g"], 59, "make\nmake\n"),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],

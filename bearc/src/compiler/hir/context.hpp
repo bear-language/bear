@@ -927,7 +927,31 @@ class Context {
     /// - ordering of the arguments doesn't matter
     [[nodiscard]] bool inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid);
 
-    /// checks if two functions signatures match
+    /// what a contract compares of a function, or of a runtime fn ptr field standing in for a
+    /// method
+    struct ContractSig {
+        /// including any receiver
+        IdSlice<TypeId> params;
+        OptId<TypeId> ret;
+        bool takes_self{};
+        bool discardable{};
+        /// a field called without its owner, so it stands in for a method that ignores `self`
+        bool receiverless{};
+    };
+    /// nullopt if did is neither a function nor a runtime fn ptr field, whose first param is a
+    /// receiver if it's its owner (or a ref to it)
+    [[nodiscard]] std::optional<ContractSig> contract_sig(DefId did);
+    /// a contract fn's and an implementer's signatures, lined up param for param (a receiverless
+    /// field doesn't get the contract's receiver), nullopt if they can't be
+    [[nodiscard]] std::optional<std::pair<ContractSig, ContractSig>>
+    contract_sig_pair(DefId ct_did, DefId fn_did);
+    /// a fn ptr field whose first param is its owner, which calls thru the field pass in
+    [[nodiscard]] bool takes_owner(DefId field_did) {
+        const auto sig = contract_sig(field_did);
+        return sig && def(field_did).holds<DefVariable>() && !sig->receiverless;
+    }
+
+    /// checks if a contract fn's and an implementer's signatures match
     /// returns true on match, else false (also returns false if either DefId does not correspond to
     /// a function)
     [[nodiscard]] bool func_sigs_match_for_contract(DefId did1, DefId did2, TypeId self_tid);
@@ -956,7 +980,7 @@ class Context {
     /// tries to get the type's actual scope, not its containing scope
     [[nodiscard]] OptId<ScopeId> try_scope_for_type(TypeId tid);
 
-    /// the method that calling a value of this type desugars to, if it has one
+    /// the method (or runtime fn ptr field) that calling a value of this type desugars to, if any
     [[nodiscard]] OptId<DefId> try_invoke_method(DefVisitor& def_visitor, TypeId tid);
 
     /// checks if a (decayed) type matches a struct def
