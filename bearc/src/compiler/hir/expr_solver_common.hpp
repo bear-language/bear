@@ -1893,15 +1893,38 @@ try_field_look_up(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> ma
     const Span span{context, fid, expr->expr.fn_call.left_expr};
     const bool takes_owner = context.takes_owner(field_did);
     OptId<ExecId> maybe_receiver = takes_owner ? OptId<ExecId>{owner} : std::nullopt;
+    // a variable (or a member of one) has no effects, so only it can be used twice as is
+    ExecId root = owner;
+    while (context.exec(root).template holds<ExecMemberAccess>()
+           || (context.exec(root).template holds<ExecDeref>()
+               && !context.exec(root).template as<ExecDeref>().read)) {
+        const Exec& e = context.exec(root);
+        root = e.template holds<ExecMemberAccess>() ? e.template as<ExecMemberAccess>().owner
+                                                    : e.template as<ExecDeref>().dereferenced;
+    }
     if constexpr (!std::same_as<Solver, ComptExprSolver>) {
-        // the owner is used twice, so an rvalue is evaluated once, into a temporary
-        if (takes_owner && !context.is_lvalue(owner) && !context.exec(owner).compt) {
-            const auto maybe_place = solver.materialize(owner, true, false);
+        // else it's evaluated once, into a temporary, which is a ref for an lvalue so the
+        // receiver is still the place itself
+        if (takes_owner && !context.exec(root).template holds<ExecVariable>()
+            && !context.exec(owner).compt) {
+            const bool lvalue = context.is_lvalue(owner);
+            const Type& first
+                = context.type(context.type_id(context.contract_sig(field_did)->params.get(0)));
+            const bool mut = lvalue && first.holds<TypeRef>() && context.ref_is_mut(first);
+            const auto maybe_value
+                = lvalue ? try_checked_borrow(context, mut ? context.mark_as_mutated(owner) : owner,
+                                              mut, span)
+                         : OptId<ExecId>{owner};
+            const auto maybe_place = maybe_value.has_value()
+                                         ? solver.materialize(maybe_value.as_id(), !lvalue, lvalue)
+                                         : OptId<ExecId>{};
             if (maybe_place.empty()) {
                 return {};
             }
-            owner = maybe_place.as_id();
-            maybe_receiver = context.exec(owner).template as<ExecAssignment>().lhs;
+            maybe_receiver = context.exec(maybe_place.as_id()).template as<ExecAssignment>().lhs;
+            owner = lvalue ? context.emplace_exec(
+                                 ExecDeref{.dereferenced = maybe_place.as_id(), .mut = mut}, span)
+                           : maybe_place.as_id();
         }
     }
     return try_indirect_fn_look_up(solver, fid, scope, maybe_move_map, expr,
