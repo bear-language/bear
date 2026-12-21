@@ -36,7 +36,7 @@ var _5 = @static_assert @same_type(std..HeapAllocator, std..CheckedHeapAllocator
 
 fn test_free_alloc_funcs() -> i32 {
     // one element
-    *mut [3]i64 arr = std..alloc(1);
+    *mut [3]i64 arr = std..alloc();
     @ptr_write(arr, [1, 2, 3]);
     i64 sum = arr.*[0] + arr.*[1] + arr.*[2];
     std..dealloc(arr);
@@ -45,7 +45,7 @@ fn test_free_alloc_funcs() -> i32 {
     }
 
     // growing keeps the old elements
-    mut *mut i32 many = std..alloc(4);
+    mut *mut i32 many = std..alloc_n(4);
     for var i in 0...4 {
         many[i as usize] = i;
     }
@@ -121,7 +121,7 @@ fn test_heap_allocator() -> i32 {
     mut var heap = std..HeapAllocator..checked();
 
     // typed allocations are counted until freed
-    *mut i64 one = heap.alloc(1);
+    *mut i64 one = heap.alloc();
     one.* = 5;
     *mut i64 sq = squares(&mut heap, 4);
     if heap.active_allocs != 2 || one.* != 5 || sq[3] != 9 {
@@ -151,7 +151,7 @@ fn test_heap_allocator() -> i32 {
 
 fn test_any_allocator() -> i32 {
     mut var heap = std..HeapAllocator..new();
-    *mut i32 a = heap.alloc(1);
+    *mut i32 a = heap.alloc();
     heap.dealloc(a);
 
     mut std..AnyAllocator any = std..AnyAllocator..new(&mut heap);
@@ -159,7 +159,7 @@ fn test_any_allocator() -> i32 {
 
     any.dealloc_bytes(b);
 
-    mut *mut i64 xs = any.alloc(2);
+    mut *mut i64 xs = any.alloc_n(2);
     xs[1] = 5;
     xs = any.realloc(xs, 2, 8);
     xs[7] = 6;
@@ -168,7 +168,7 @@ fn test_any_allocator() -> i32 {
 
     // an owned allocator destructs with it, so a leak here would panic
     mut var owned = std..AnyAllocator..from(std..HeapAllocator..checked());
-    *mut i32 o = owned.alloc(3);
+    *mut i32 o = owned.alloc_n(3);
     o[2] = 6;
     i32 kept = o[2];
     owned.dealloc(o);

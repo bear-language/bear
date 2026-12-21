@@ -62,7 +62,7 @@ struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default +
 
     mt mut alloc_bytes(usize n) -> *mut u8 {
         self.on_alloc();
-        return std..alloc(n);
+        return std..alloc_n(n);
     }
     mt mut dealloc_bytes(*mut u8 ptr) {
         self.on_dealloc();
@@ -75,7 +75,8 @@ struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default +
     }
 
     // typed wrappers over the bytes
-    mt mut alloc<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
+    mt mut alloc<T>() -> *mut T => self.alloc_n::<T>(1)
+    mt mut alloc_n<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
     mt mut dealloc<T>(*mut T ptr) => self.dealloc_bytes(ptr as *mut u8)
     mt mut realloc<T>(*mut T ptr, usize old_n, usize n) -> *mut T
         => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
@@ -97,7 +98,7 @@ struct AnyAllocator has Allocator + Destruct {
 
     // assumes ownership of the allocator
     fn from::<T has Allocator>(T allocator) -> Self {
-        *mut T boxed = std..alloc(1);
+        *mut T boxed = std..alloc();
         @ptr_write(boxed, allocator);
         mut Self any = new(&mut boxed.*);
         any.destroy_erased = destroy_boxed::<T>;
@@ -127,7 +128,8 @@ struct AnyAllocator has Allocator + Destruct {
         return self.realloc_bytes_erased(self.erased_allocator, ptr, old_n, n);
     }
 
-    mt mut alloc<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
+    mt mut alloc<T>() -> *mut T => self.alloc_n::<T>(1)
+    mt mut alloc_n<T>(usize n) -> *mut T => self.alloc_bytes(bytes_for::<T>(n)) as *mut T
     mt mut dealloc<T>(*mut T ptr) => self.dealloc_bytes(ptr as *mut u8)
     mt mut realloc<T>(*mut T ptr, usize old_n, usize n) -> *mut T
         => self.realloc_bytes(ptr as *mut u8, bytes_for::<T>(old_n), bytes_for::<T>(n)) as *mut T
@@ -144,7 +146,9 @@ hid fn bytes_for<T>(usize n) -> usize {
     return n * @sizeof(T);
 }
 
-fn alloc<T>(usize n) -> *mut T {
+fn alloc<T>() -> *mut T => alloc_n::<T>(1)
+
+fn alloc_n<T>(usize n) -> *mut T {
     if n == 0 {
         return null;
     }
@@ -167,7 +171,7 @@ fn realloc<T>(*mut T ptr, usize n) -> *mut T {
     return grown;
 }
 
-fn alloc_slice<T>(usize n) -> [&]mut T => alloc::<T>(n)[0...n]
+fn alloc_slice<T>(usize n) -> [&]mut T => alloc_n::<T>(n)[0...n]
 
 fn dealloc_slice<T>([&]mut T sl) {
     if sl.len != 0 {
@@ -175,7 +179,7 @@ fn dealloc_slice<T>([&]mut T sl) {
     }
 }
 
-compt var alloc_bytes = alloc::u8;
+compt var alloc_bytes = alloc_n::u8;
 compt var dealloc_bytes = dealloc::u8;
 compt var realloc_bytes = realloc::u8;
 compt var alloc_slice_bytes = alloc_slice::u8;
@@ -185,7 +189,7 @@ struct Box<T> has Destruct {
     hid *mut T ptr;
 
     fn new(T value) -> Self {
-        *mut T ptr = alloc(1);
+        *mut T ptr = alloc();
         @ptr_write(ptr, value);
         return {.ptr = ptr};
     }
@@ -229,7 +233,7 @@ struct Rc<T> has Destruct {
 
     /// moves `value` to the heap with a strong count of 1
     fn new(T value) -> Self {
-        *mut internal..RcInner<T> inner = alloc(1);
+        *mut internal..RcInner<T> inner = alloc();
         @ptr_write(inner, internal..RcInner::<T>{.strong = 1, .weak = 1, .value = value});
         return {.inner = inner};
     }

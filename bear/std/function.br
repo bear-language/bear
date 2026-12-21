@@ -24,7 +24,7 @@ struct Fn<A, R> has Destruct + Callable<A, R> {
     hid *fn(*mut void) discard;
 
     fn new<F has(Callable<A, R>)>(F callable) -> Self {
-        *mut F functor = alloc(1);
+        *mut F functor = alloc();
         @ptr_write(functor, callable);
         return {.functor = functor as *mut void, .call = internal..call_erased::<F, A, R>,
                 .discard = internal..discard_erased::<F>};
