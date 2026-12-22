@@ -1351,6 +1351,13 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         pretty_print_stmt(stmt->stmt.alignaz.inner);
         printer_deindent();
         break;
+    case AST_STMT_MAYBE_ZERO_SIZED_MODIFIER:
+        print_title("maybe zero-sized variable declaration");
+        print_delineator_from_type(TOK_MAYBE_ZERO_SIZED);
+        printer_do_indent();
+        pretty_print_stmt(stmt->stmt.maybe_zero_sized_modifier.stmt);
+        printer_deindent();
+        break;
     case AST_STMT_EXPORT_BLOCK:
         print_title("export block");
         print_delineator_from_type(TOK_EXPORT);

@@ -278,6 +278,8 @@ struct Def : NodeWithVariantValue<Def> {
     bool generic = false;
     /// indicates alignment preference, 0 = default alignment
     uint8_t alignment_preference = 0;
+    /// indicates a struct member that takes no space if its type holds nothing
+    bool maybe_zero_sized = false;
     /// indicates ABI
     abi_lang abi = abi_lang::bear;
     /// indicates if this def is top level

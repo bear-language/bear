@@ -100,6 +100,22 @@ llvm::Type* lower_type(CodeGen& cg, hir::TypeId tid) {
     return nullptr;
 }
 
+llvm::Align storage_align(CodeGen& cg, llvm::Type* ty) {
+    const llvm::Align align = cg.get_llvm_mod().getDataLayout().getPrefTypeAlign(ty);
+    while (ty->isArrayTy()) {
+        ty = ty->getArrayElementType();
+    }
+    const auto& layouts = cg.get_struct_layouts();
+    const auto it = layouts.find(llvm::dyn_cast<llvm::StructType>(ty));
+    return it == layouts.end() ? align : std::max(align, llvm::Align{it->second.alignment});
+}
+
+bool is_empty_type(CodeGen& cg, llvm::Type* ty) {
+    const auto& layouts = cg.get_struct_layouts();
+    const auto it = layouts.find(llvm::dyn_cast<llvm::StructType>(ty));
+    return it != layouts.end() && it->second.empty;
+}
+
 llvm::StructType* lower_variant(CodeGen& cg, hir::TypeId tid) {
     hir::Context& ctx = cg.get_hir_context();
     const hir::DefId did = ctx.type(tid).as<hir::TypeVariant>().def_id;
@@ -110,7 +126,7 @@ llvm::StructType* lower_variant(CodeGen& cg, hir::TypeId tid) {
     const hir::Layout layout = ctx.layout_for_type(tid);
     const auto offsets = ctx.offset_slice(ctx.offset_slice_for_def(did).as_id());
     const uint64_t discrim_offset = ctx.offset(offsets.get(1)).raw();
-    // the payload is an array of the most aligned member's alignment
+    // the payload is an array of the most aligned member's alignment if possible, else of bytes
     uint64_t payload_align = 1;
     for (const auto fidx : ctx.ordered_defs_for(did)) {
         for (const auto midx : ctx.def(fidx).as<hir::DefVariantField>().members) {
@@ -126,21 +142,25 @@ llvm::StructType* lower_variant(CodeGen& cg, hir::TypeId tid) {
         }
     }
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
+    llvm::Type* byte = llvm::Type::getInt8Ty(cg.get_llvm_context());
     llvm::Type* unit = llvm::Type::getIntNTy(cg.get_llvm_context(), payload_align * 8);
-    if (dl.getABITypeAlign(unit).value() != payload_align) {
-        return nullptr;
+    if (dl.getABITypeAlign(unit).value() != payload_align || discrim_offset % payload_align) {
+        unit = byte;
     }
-    const llvm::SmallVector<llvm::Type*, 2> elems{
-        llvm::ArrayType::get(unit, discrim_offset / payload_align),
-        lower_builtin_type(cg, ctx.def(did).as<hir::DefVariant>().type_of_discriminant())};
+    llvm::Type* discrim_ty
+        = lower_builtin_type(cg, ctx.def(did).as<hir::DefVariant>().type_of_discriminant());
+    llvm::SmallVector<llvm::Type*, 3> elems{
+        llvm::ArrayType::get(unit, discrim_offset / dl.getTypeAllocSize(unit)), discrim_ty};
     // measure a literal struct
     if (dl.getTypeAllocSize(llvm::StructType::get(cg.get_llvm_context(), elems)) != layout.width) {
-        return nullptr;
+        elems.push_back(llvm::ArrayType::get(byte, layout.width - discrim_offset
+                                                       - dl.getTypeAllocSize(discrim_ty)));
     }
     const std::string_view name = ctx.symbol(ctx.def(did).name);
     llvm::StructType* variant_ty = llvm::StructType::create(
         cg.get_llvm_context(), elems, llvm::StringRef{name.data(), name.size()});
     structs[did.raw()] = LoweredStruct{.type = variant_ty, .fields = {}};
+    cg.get_struct_layouts()[variant_ty] = layout;
     return variant_ty;
 }
 
@@ -172,16 +192,17 @@ llvm::StructType* lower_union(CodeGen& cg, hir::TypeId tid) {
     if (widest) {
         elems.push_back(widest);
     }
-    const uint64_t width = ctx.layout_for_type(tid).width;
+    const hir::Layout layout = ctx.layout_for_type(tid);
     const uint64_t size = widest ? dl.getTypeAllocSize(widest).getFixedValue() : 0;
-    if (width > size) {
-        elems.push_back(
-            llvm::ArrayType::get(llvm::Type::getInt8Ty(cg.get_llvm_context()), width - size));
+    if (layout.width > size) {
+        elems.push_back(llvm::ArrayType::get(llvm::Type::getInt8Ty(cg.get_llvm_context()),
+                                             layout.width - size));
     }
     const std::string_view name = ctx.symbol(ctx.def(did).name);
     llvm::StructType* union_ty = llvm::StructType::create(
         cg.get_llvm_context(), elems, llvm::StringRef{name.data(), name.size()});
     structs[did.raw()] = LoweredStruct{.type = union_ty, .fields = {}};
+    cg.get_struct_layouts()[union_ty] = layout;
     return union_ty;
 }
 
@@ -206,10 +227,15 @@ const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {
     };
     const auto members = ctx.ordered_defs_for(struct_ty.def_id);
     for (hir::HirSize i = 0; i < members.len(); ++i) {
-        const auto maybe_var = ctx.def(members.get(i)).try_as<hir::DefVariable>();
+        const hir::Def& member = ctx.def(members.get(i));
+        const auto maybe_var = member.try_as<hir::DefVariable>();
         llvm::Type* member_ty = maybe_var ? lower_type(cg, maybe_var.value().type_id) : nullptr;
         if (!member_ty || member_ty->isVoidTy()) {
             return nullptr;
+        }
+        if (member.maybe_zero_sized && is_empty_type(cg, member_ty)) {
+            lowered.fields.push_back(std::nullopt);
+            continue;
         }
         const uint64_t offset = ctx.offset(offsets.get(i)).raw();
         if (llvm::alignTo(end, dl.getABITypeAlign(member_ty)) != offset) {
@@ -228,6 +254,7 @@ const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {
     }
     lowered.type = llvm::StructType::create(cg.get_llvm_context(), elems,
                                             llvm::StringRef{name.data(), name.size()});
+    cg.get_struct_layouts()[lowered.type] = layout;
     return &(structs[struct_ty.def_id.raw()] = std::move(lowered));
 }
 

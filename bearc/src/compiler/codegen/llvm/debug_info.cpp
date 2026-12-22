@@ -140,13 +140,13 @@ llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
         return nullptr;
     }
     llvm::StructType* struct_ty = lowered->type;
-    const llvm::SmallVector<unsigned, 8> fields = lowered->fields;
+    const auto fields = lowered->fields;
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const llvm::StructLayout* layout = dl.getStructLayout(struct_ty);
     const Def& def = ctx.def(did);
     llvm::DICompositeType* di_struct = di.builder->createStructType(
         di.cu, struct_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),
-        layout->getSizeInBits(), dl.getABITypeAlign(struct_ty).value() * 8, llvm::DINode::FlagZero,
+        layout->getSizeInBits(), ctx.layout_for_type(tid).alignment * 8, llvm::DINode::FlagZero,
         nullptr, nullptr);
     di.composites[did.raw()] = di_struct;
     llvm::SmallVector<llvm::Metadata*, 8> members;
@@ -155,9 +155,10 @@ llvm::DIType* di_struct_type(CodeGen& cg, TypeId tid) {
         const Def& member = ctx.def(member_dids.get(i));
         members.push_back(di.builder->createMemberType(
             di_struct, cg.symbol_ref(member.name), di_file_for_span(cg, member.span),
-            dwarf_line(member.span), size_in_bits(cg, struct_ty->getElementType(fields[i])), 0,
-            layout->getElementOffsetInBits(fields[i]), llvm::DINode::FlagZero,
-            di_type_for(cg, member.as<DefVariable>().type_id)));
+            dwarf_line(member.span),
+            fields[i] ? size_in_bits(cg, struct_ty->getElementType(*fields[i])) : 0, 0,
+            fields[i] ? layout->getElementOffsetInBits(*fields[i]).getFixedValue() : 0,
+            llvm::DINode::FlagZero, di_type_for(cg, member.as<DefVariable>().type_id)));
     }
     di.builder->replaceArrays(di_struct, di.builder->getOrCreateArray(members));
     return di_struct;
@@ -178,8 +179,8 @@ llvm::DIType* di_union_type(CodeGen& cg, TypeId tid) {
     const Def& def = ctx.def(did);
     llvm::DICompositeType* di_union = di.builder->createUnionType(
         di.cu, union_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),
-        size_in_bits(cg, union_ty), dl.getABITypeAlign(union_ty).value() * 8,
-        llvm::DINode::FlagZero, nullptr);
+        size_in_bits(cg, union_ty), ctx.layout_for_type(tid).alignment * 8, llvm::DINode::FlagZero,
+        nullptr);
     di.composites[did.raw()] = di_union;
     llvm::SmallVector<llvm::Metadata*, 8> members;
     for (const auto didx : ctx.ordered_defs_for(did)) {
@@ -213,7 +214,7 @@ llvm::DIType* di_variant_type(CodeGen& cg, TypeId tid) {
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const llvm::StructLayout* layout = dl.getStructLayout(variant_ty);
     const uint64_t size = layout->getSizeInBits();
-    const uint32_t align = dl.getABITypeAlign(variant_ty).value() * 8;
+    const uint32_t align = ctx.layout_for_type(tid).alignment * 8;
     const Def& def = ctx.def(did);
     llvm::DIFile* file = di_file_for_span(cg, def.span);
     llvm::DICompositeType* di_variant
@@ -314,10 +315,9 @@ llvm::DIType* di_type_for(CodeGen& cg, TypeId tid) {
         if (ty && elem) {
             llvm::Metadata* range = di.builder->getOrCreateSubrange(
                 0, static_cast<int64_t>(type.as<TypeArr>().canonical_size));
-            result = di.builder->createArrayType(
-                size_in_bits(cg, ty),
-                cg.get_llvm_mod().getDataLayout().getABITypeAlign(ty).value() * 8, elem,
-                di.builder->getOrCreateArray(range));
+            result = di.builder->createArrayType(size_in_bits(cg, ty),
+                                                 ctx.layout_for_type(tid).alignment * 8, elem,
+                                                 di.builder->getOrCreateArray(range));
         }
     }
 

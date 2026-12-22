@@ -37,6 +37,7 @@ typedef enum ast_statement_type {
     AST_STMT_COMPT_MODIFIER,
     AST_STMT_STATIC_MODIFIER,
     AST_STMT_ALIGNAS_MODIFIER,
+    AST_STMT_MAYBE_ZERO_SIZED_MODIFIER,
 
     // structures
     AST_STMT_STRUCT_DEF,
@@ -361,6 +362,7 @@ typedef union ast_stmt_u {
     ast_stmt_deftype_t deftype;
     ast_stmt_extern_export_block_t extern_export_block;
     ast_stmt_alignas_t alignaz;
+    ast_stmt_wrapped_t maybe_zero_sized_modifier;
 } ast_stmt_u;
 
 typedef struct ast_stmt {

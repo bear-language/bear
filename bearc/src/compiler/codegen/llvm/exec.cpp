@@ -187,6 +187,10 @@ void store_value(CodeGen& cg, llvm::Value* value, Place place) {
         cg.get_builder().CreateStore(value, place.addr);
         return;
     }
+    // a zero-sized member's address is shared with the rest of its struct
+    if (is_empty_type(cg, place.type)) {
+        return;
+    }
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const llvm::Align align = dl.getABITypeAlign(place.type);
     cg.get_builder().CreateMemCpy(place.addr, align, value, align, dl.getTypeAllocSize(place.type));
@@ -196,6 +200,7 @@ llvm::AllocaInst* materialize(CodeGen& cg, llvm::Value* value, llvm::Type* ty) {
     llvm::BasicBlock& entry = cg.get_fn_state().fn->getEntryBlock();
     llvm::AllocaInst* slot
         = llvm::IRBuilder<>{&entry, entry.getFirstInsertionPt()}.CreateAlloca(ty);
+    slot->setAlignment(storage_align(cg, ty));
     if (value) {
         store_value(cg, value, Place{.addr = slot, .type = ty});
     }
@@ -558,8 +563,8 @@ llvm::GlobalVariable* const_global_for(CodeGen& cg, ExecId value_eid, llvm::Stri
     }
     auto* global = new llvm::GlobalVariable(cg.get_llvm_mod(), constant->getType(), true,
                                             llvm::GlobalValue::PrivateLinkage, constant, name);
-    if (llvm::Type* ty = mem_type_of(cg, value_eid); ty && ty != constant->getType()) {
-        global->setAlignment(cg.get_llvm_mod().getDataLayout().getABITypeAlign(ty));
+    if (llvm::Type* ty = mem_type_of(cg, value_eid)) {
+        global->setAlignment(storage_align(cg, ty));
     }
     if (name.empty()) {
         global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
@@ -681,14 +686,17 @@ std::optional<Place> lower_member_place(CodeGen& cg, const ExecMemberAccess& acc
     if (!lowered.has_value()) {
         return {};
     }
-    llvm::StructType* struct_ty = lowered->type;
-    const unsigned field = lowered->fields[ctx.def(access.member).member_idx];
+    const auto field = lowered->fields[ctx.def(access.member).member_idx];
     llvm::Value* owner = owner_addr();
     if (!owner) {
         return {};
     }
-    return Place{.addr = cg.get_builder().CreateStructGEP(struct_ty, owner, field),
-                 .type = struct_ty->getElementType(field)};
+    if (!field) {
+        return Place{.addr = owner,
+                     .type = lower_type(cg, ctx.def(access.member).as<DefVariable>().type_id)};
+    }
+    return Place{.addr = cg.get_builder().CreateStructGEP(lowered->type, owner, *field),
+                 .type = lowered->type->getElementType(*field)};
 }
 
 std::optional<Place> lower_place(CodeGen& cg, ExecId eid) {
@@ -1282,7 +1290,9 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
             if (!elem) {
                 return nullptr;
             }
-            elems[lowered->fields[i]] = elem;
+            if (const auto field = lowered->fields[i]) {
+                elems[*field] = elem;
+            }
         }
         return fit_struct_constant(cg, lowered->type, elems);
     }
@@ -1377,7 +1387,7 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         def.pub && def.top_level ? llvm::GlobalValue::ExternalLinkage
                                  : llvm::GlobalValue::InternalLinkage,
         init, static_global_name(cg, did));
-    global->setAlignment(std::max(dl.getABITypeAlign(ty),
+    global->setAlignment(std::max(storage_align(cg, ty),
                                   llvm::Align{std::max<uint64_t>(def.alignment_preference, 1)}));
     globals[did.raw()] = global;
     declare_global_debug_info(cg, did, global);
@@ -1565,10 +1575,11 @@ llvm::Value* lower_struct_init(CodeGen& cg, ExecId eid, const ExecStructInit& in
         if (!member) {
             return nullptr;
         }
-        const unsigned field = lowered->fields[i];
-        store_value(cg, member,
-                    Place{.addr = cg.get_builder().CreateStructGEP(lowered->type, slot, field),
-                          .type = lowered->type->getElementType(field)});
+        if (const auto field = lowered->fields[i]) {
+            store_value(cg, member,
+                        Place{.addr = cg.get_builder().CreateStructGEP(lowered->type, slot, *field),
+                              .type = lowered->type->getElementType(*field)});
+        }
     }
     return slot;
 }
@@ -2098,8 +2109,11 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
             return;
         }
         if (!ty->isVoidTy()) {
-            state.local_slots[local_did.raw()]
-                = Place{.addr = b.CreateAlloca(ty, nullptr, cg.symbol_ref(local.name)), .type = ty};
+            llvm::AllocaInst* slot = b.CreateAlloca(ty, nullptr, cg.symbol_ref(local.name));
+            slot->setAlignment(
+                std::max(storage_align(cg, ty),
+                         llvm::Align{std::max<uint64_t>(local.alignment_preference, 1)}));
+            state.local_slots[local_did.raw()] = Place{.addr = slot, .type = ty};
         }
     }
 

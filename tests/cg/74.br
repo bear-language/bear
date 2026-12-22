@@ -1,0 +1,76 @@
+// tests/cg/74.br
+
+// matching thru a reference, and binding variant members by reference with `&var`
+
+struct Tracked has Destruct {
+    i32 id;
+    static mut i32 drops = 0;
+
+    mt mut destruct() {
+        Tracked..drops += self.id;
+    }
+}
+
+variant V {
+    A(i32 x),
+    B(i32 x, i32 y),
+    C(Tracked t),
+}
+
+fn make(i32 n) -> V => V..B(n, n + 1)
+
+fn sum(&V v) -> i32 => match (v) {
+    A(&var x) => x,
+    B(&var x, var y) => x + y,
+    C(&var t) => t.id,
+}
+
+fn bump(&mut V v) {
+    match (&mut v) {
+        A(&mut var x) => x += 1,
+        B(&mut var x) => x += 1,
+        C(&mut var t) => t.id += 1,
+    };
+}
+
+fn is_five(i32 n) -> bool => match (&n) {
+    5 => true,
+    else => false,
+}
+
+fn main() -> i32 {
+    mut V v = make(5);
+    i32 by_ref = match (&v) {
+        A(&var _x) => 0,
+        B(&var x, &var y) => x * y,
+        C(&var _t) => 0,
+    };
+    if by_ref != 30 {
+        return 1;
+    }
+    i32 by_value = match (v) {
+        A(var _x) => 0,
+        B(&var x) => x,
+        C(&var _t) => 0,
+    };
+    if by_value != 5 {
+        return 2;
+    }
+    bump(&mut v);
+    if sum(&v) != 12 {
+        return 3;
+    }
+    if !is_five(5) || is_five(6) {
+        return 4;
+    }
+    {
+        V c = V..C(Tracked{.id = 7});
+        if sum(&c) != 7 || Tracked..drops != 0 {
+            return 5;
+        }
+    }
+    if Tracked..drops != 7 {
+        return 6;
+    }
+    return 42;
+}

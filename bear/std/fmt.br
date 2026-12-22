@@ -16,15 +16,13 @@ mod std {
 
 mod fmt {
 
-hid fn push_printable<W, T>(&mut W out, &T val) {
+hid fn push_printable<W, T>(&mut W out, &T val)
+        requires !@err(!@same_type(T, W) && !@has_contract(W, From<T>),
+                       "`" + @type_to_str(decay T) + "` is not printable") {
     if compt @same_type(T, W) {
         out.push_string(&val);
-    } else if compt @has_contract(W, From<T>) {
-        out.push_from::<T>(val);
     } else {
-        compt var _ = @err(true, "`" + @type_to_str(decay T) + "` is not printable");
-        var _ = out.size();
-        var _ = val;
+        out.push_from::<T>(val);
     }
 }
 
@@ -188,8 +186,9 @@ hid fn sign_len<W>(&W out, usize start) -> usize {
     return 1 if written.len > start && (written[start] == '-' || written[start] == '+' || written[start] == ' ') else 0;
 }
 
-hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val) {
-    var _ = @static_assert(spec_fits::<T>(SPEC), "invalid format spec \"{:" + SPEC + "}\" for `" + @type_to_str(decay T) + "`");
+hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val)
+        requires !@err(!spec_fits::<T>(SPEC),
+                       "invalid format spec \"{:" + SPEC + "}\" for `" + @type_to_str(decay T) + "`") {
     usize start = out.size();
     if compt is_signed_int::<T>() || is_unsigned_int::<T>() {
         if int_is_neg::<T>(val) {
@@ -230,39 +229,38 @@ hid compt fn is_fmt_out<W>() -> bool
        && @defined(W..push_from) && @defined(W..push_uint_radix) && @defined(W..insert_fill)
        && @defined(W..size) && @defined(W..to_slice)
 
-/// formats `args` onto the end of `out` per `FMT`, which is checked at compile time
-/// - `out` is any `String`-like output: it needs `push`, `push_str`, `push_slice`, `push_string`,
-///   `push_from`, `push_uint_radix`, `insert_fill`, `size`, and `to_slice` (checked at compile time)
-/// - holes are `{}` or `{:spec}`, and literal braces are written `{{` and `}}`
+/// formats `args` onto the end of `out`, a `String` or alike, per `FMT`
+/// - holes are `{}` or `{:spec}`, and literal braces are `{{` and `}}`
 /// - spec: `[[fill]align][sign][#][0][width][.precision][type]`
-///   - align: `<` left, `>` right, `^` center; numbers default right, everything else left
-///   - sign: `+` always, `-` only negatives (default), ` ` space for non-negatives
-///   - `#`: prefix integers with `0x`/`0X`/`0b`/`0o`, alternate form for floats
-///   - `0`: zero-pad numbers after the sign and prefix (ignored with an explicit align)
-///   - width: minimum width in chars, padded with fill (default ` `)
-///   - precision: digits after the point for floats
-///   - type: integers take `d` `x` `X` `b` `o`, floats take `f` `e` `g` (default `g`)
-/// - other printable types (`W` itself or `T` with `W has From<T>`) take only fill, align, and width
-fn format_into<str FMT, W, T>(&mut W out, str FMT, T ... args) {
-    var _ = @static_assert(is_fmt_out::<W>(), "`" + @type_to_str(decay W) + "` can't be formatted into: it needs `push`, `push_str`, `push_slice`, `push_string`, `push_from`, `push_uint_radix`, `insert_fill`, `size`, and `to_slice`");
-    var _ = @static_assert(fmt_is_valid(FMT, 0), "malformed format string \"" + FMT + "\" (holes are `{}` or `{:spec}`, literal braces are `{{` and `}}`)");
-    var _ = @static_assert(!fmt_is_valid(FMT, 0) || fmt_hole_cnt(FMT, 0) == @members_of(T).len, "format string \"" + FMT + "\" asked for " + fmt_arg_cnt_str(fmt_hole_cnt(FMT, 0)) + " but got " + @members_of(T).len as str);
-    if compt is_fmt_out::<W>() && fmt_is_valid(FMT, 0) && fmt_hole_cnt(FMT, 0) == @members_of(T).len {
-        for compt var i in 0...@members_of(T).len {
-            push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, i), fmt_hole_at(FMT, i, 0));
-            compt str SPEC = fmt_hole_spec(FMT, fmt_hole_at(FMT, i, 0));
-            if compt SPEC.len == 0 {
-                push_printable(&mut out, &args.(i));
-            } else {
-                (push_formatted::<SPEC>(&mut out, &args.(i)));
-            }
+///   - align: `<` left, `>` right, `^` center (numbers default to right, the rest to left)
+///   - sign: `+` or ` ` goes before non-negatives
+///   - `#`: prefixes integers, e.g. with `0x`
+///   - `0`: pads numbers with zeros
+///   - precision: digits after the point, for floats
+///   - type: `d` `x` `X` `b` `o` for integers, `f` `e` `g` for floats
+/// - only numbers take more than fill, align, and width
+fn format_into<str FMT, W, T>(&mut W out, str FMT, T ... args)
+        requires !@err(!is_fmt_out::<W>(),
+                       "`" + @type_to_str(decay W) + "` can't be formatted into: it needs `push`, `push_str`, "
+                       + "`push_slice`, `push_string`, `push_from`, `push_uint_radix`, `insert_fill`, `size`, "
+                       + "and `to_slice`")
+              && !@err(!fmt_is_valid(FMT, 0),
+                       "malformed format string \"" + FMT + "\" (holes are `{}` or `{:spec}`, "
+                       + "literal braces are `{{` and `}}`)")
+              && !@err(fmt_hole_cnt(FMT, 0) != @members_of(T).len,
+                       "format string \"" + FMT + "\" asked for " + fmt_arg_cnt_str(fmt_hole_cnt(FMT, 0))
+                       + " but got " + @members_of(T).len as str) {
+    for compt var i in 0...@members_of(T).len {
+        push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, i), fmt_hole_at(FMT, i, 0));
+        compt str SPEC = fmt_hole_spec(FMT, fmt_hole_at(FMT, i, 0));
+        if compt SPEC.len == 0 {
+            push_printable(&mut out, &args.(i));
+        } else {
+            (push_formatted::<SPEC>(&mut out, &args.(i)));
         }
-        push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, @members_of(T).len), FMT.len);
-        var _ = args;
-    } else {
-        var _ = args;
-        var _ = ^out;
     }
+    push_fmt_segment(&mut out, FMT, fmt_segment_start(FMT, @members_of(T).len), FMT.len);
+    var _ = args; // unused without holes
 }
 
 /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax

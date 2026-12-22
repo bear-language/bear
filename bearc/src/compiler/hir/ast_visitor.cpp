@@ -59,9 +59,11 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     bool compt = false;
     bool statik = false;
     uint8_t align_pref = 0;
+    const token_t* maybe_zero_sized_tkn = nullptr;
 
     while (stmt->type == AST_STMT_COMPT_MODIFIER || stmt->type == AST_STMT_STATIC_MODIFIER
-           || stmt->type == AST_STMT_ALIGNAS_MODIFIER) {
+           || stmt->type == AST_STMT_ALIGNAS_MODIFIER
+           || stmt->type == AST_STMT_MAYBE_ZERO_SIZED_MODIFIER) {
         if (stmt->type == AST_STMT_COMPT_MODIFIER) {
             if (compt) {
                 const token_t* prefix_tkn = stmt->first;
@@ -155,8 +157,34 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             }
             stmt = stmt->stmt.alignaz.inner;
         }
+
+        if (stmt->type == AST_STMT_MAYBE_ZERO_SIZED_MODIFIER) {
+            if (maybe_zero_sized_tkn) {
+                Span span = Span(context, file_id, stmt->first);
+
+                DiagLinker dl{context};
+
+                dl.link(context.emplace_diagnostic(
+                    span, diag_code::redundant_maybe_zero_sized_qualifier, diag_type::warning));
+                dl.link(context.emplace_diagnostic(
+                    span, diag_code::remove, diag_type::help,
+                    DiagnosticSymbolAfterMessage{context.symbol_id(span)},
+                    DiagnosticNoOtherInfo{}));
+            }
+            maybe_zero_sized_tkn = stmt->first;
+            // take inner
+            stmt = stmt->stmt.maybe_zero_sized_modifier.stmt;
+        }
     }
     statik |= compt; // all compts are static
+
+    if (maybe_zero_sized_tkn
+        && (statik || parent.empty()
+            || context.def_ast_node(parent.as_id())->type != AST_STMT_STRUCT_DEF)) {
+        context.emplace_diagnostic(Span{context, file_id, maybe_zero_sized_tkn},
+                                   diag_code::maybe_zero_sized_only_applies_to_struct_members,
+                                   diag_type::error);
+    }
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
     // span of this entire current def
@@ -359,6 +387,7 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
     // no issues, so register definition
     DefId did = context.register_top_level_def(name, pub, compt, statik, is_generic, span, stmt,
                                                parent, align_pref, abi);
+    context.def(did).maybe_zero_sized = maybe_zero_sized_tkn != nullptr;
 
     if (stmt->type == AST_STMT_FN_DECL || stmt->type == AST_STMT_FN_PROTOTYPE) {
         context.record_function_def(did); // record this function to ensure it gets lowered
@@ -635,6 +664,7 @@ TopLevelInfo FileAstVisitor::top_level_info_for(const ast_stmt_t* stmt) {
     case AST_STMT_COMPT_MODIFIER:
     case AST_STMT_STATIC_MODIFIER:
     case AST_STMT_ALIGNAS_MODIFIER:
+    case AST_STMT_MAYBE_ZERO_SIZED_MODIFIER:
     case AST_STMT_IMPORT:
     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     case AST_STMT_BLOCK:

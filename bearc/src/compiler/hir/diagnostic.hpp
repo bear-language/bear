@@ -267,6 +267,8 @@ enum class diag_code : uint16_t {
     compt_vars_are_implicitly_static,
     aligning_a_compt_variable_does_nothing,
     alignas_value_should_be_a_power_of_2,
+    redundant_maybe_zero_sized_qualifier,
+    maybe_zero_sized_only_applies_to_struct_members,
     function_does_not_return_a_value,
     break_statement_outside_of_loop,
     continue_statement_outside_of_loop,

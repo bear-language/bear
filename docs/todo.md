@@ -5,11 +5,6 @@
 - [ ] tests: 
     - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
-- [x] reference collapsing (least mut wins)
-
-- [ ] zero-sized member vars for empty structs/`(,)` (bear abi only, like `alignas`), decided per def rather than per type so values of the type keep their 1 byte (lets `typeof(x if compt C else (,))` members and stateless allocators like `GlobalAllocator` cost nothing in containers)
-    - [ ] wire up `alignas` in cg/layout
-
 - [ ] make imports take an expr and make that expr solve to a compt str. this trivializes conditional compilation. will run this before the rest of resol so the `prior_diag_cnt`/`post_diag_cnt` trick will be needed to give good help here for issues likely related to this.
     - [ ] compt target query `@target_os` or just a `std..target..OS` builtin that the compiler sets in Context
 

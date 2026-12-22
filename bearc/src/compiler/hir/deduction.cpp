@@ -156,6 +156,9 @@ namespace hir {
         case AST_STMT_ALIGNAS_MODIFIER:
             stmt = stmt->stmt.alignaz.inner;
             break;
+        case AST_STMT_MAYBE_ZERO_SIZED_MODIFIER:
+            stmt = stmt->stmt.maybe_zero_sized_modifier.stmt;
+            break;
         default:
             return nullptr;
         }

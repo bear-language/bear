@@ -822,6 +822,12 @@ OptId<ExecId> RuntimeSolver::handle_stmt_impl(FileId fid, LexicalCtx lctx, InPro
         return handle_static(fid, lctx, block, stmt, storage, compt, align);
     case AST_STMT_ALIGNAS_MODIFIER:
         return handle_alignas(fid, lctx, block, stmt, storage, compt, align);
+    case AST_STMT_MAYBE_ZERO_SIZED_MODIFIER:
+        context.emplace_diagnostic(Span{context, fid, stmt->first},
+                                   diag_code::maybe_zero_sized_only_applies_to_struct_members,
+                                   diag_type::error);
+        return handle_stmt(fid, lctx, block, stmt->stmt.maybe_zero_sized_modifier.stmt, storage,
+                           compt, align);
     case AST_STMT_VAR_DECL:
         return handle_var_decl(fid, lctx, block, stmt, storage, compt, align);
     case AST_STMT_VAR_INIT_DECL:
@@ -2022,6 +2028,9 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         scrutinee_ref_eid = context.exec(scrutinee_eid).as<ExecAssignment>().lhs;
         maybe_tmp_did = context.exec(scrutinee_ref_eid).as<ExecVariable>().def_id;
     }
+    // match what a reference refers to, e.g. for `match (&v)`
+    scrutinee_eid = auto_deref_ref(context, scrutinee_eid, span);
+    scrutinee_ref_eid = auto_deref_ref(context, scrutinee_ref_eid, span);
 
     const TypeId pattern_tid = context.try_decay(scrutinee_tid);
     const auto convert_value = [this, pattern_tid](ExecId eid) {
@@ -2161,7 +2170,6 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         return {};
     }
 
-    assert(maybe_tmp_did.empty() || context.exec(scrutinee_eid).holds<ExecAssignment>());
     return context.emplace_exec(ExecMatch{.scrutinee = scrutinee_eid,
                                           .branches = context.freeze_id_vec(branch_eids),
                                           .scrutinee_tmp = maybe_tmp_did,
@@ -2454,7 +2462,7 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
                 continue;
             }
             rhs_eid = maybe_borrow.as_id();
-            tid = written_tid;
+            tid = infer_type_from_exec(rhs_eid).as_id(); // what's written may be `&var`
         } else if (!context.type_is_copyable(member_tid)) {
             moves_variant = true;
         }

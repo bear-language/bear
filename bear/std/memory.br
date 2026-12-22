@@ -29,7 +29,7 @@ struct HeapAllocator<AllocCheck CHECK = alloc_check()> has Allocator + Default +
     compt bool CHECKED = CHECK is AllocCheck..On;
 
     // live allocations; only counted when checked
-    typeof(0 as usize if compt CHECKED else (,)) active_allocs
+    maybe_zero_sized typeof(0 as usize if compt CHECKED else (,)) active_allocs
         = 0 as usize if compt CHECKED else (,);
 
     compt var default = struct_default::Self;

@@ -22,7 +22,7 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
     hid *mut T elems;
     hid usize sz;
     hid usize cap;
-    hid A allocator;
+    hid maybe_zero_sized A allocator;
     
     compt usize DEFAULT_STARTING_CAP = max(8, min(64, 64 / @sizeof(T)));
     compt usize GROWTH_FACTOR = 2;

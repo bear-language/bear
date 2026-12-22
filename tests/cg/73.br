@@ -1,0 +1,83 @@
+// tests/cg/73.br
+
+// `alignas` holds for every kind of storage, and variant payloads don't overlap the discriminant
+
+struct Over {
+    u8 a;
+    alignas(64) i32 x;
+}
+
+struct Outer {
+    u8 a;
+    Over o;
+}
+
+union U {
+    u8 a;
+    alignas(32) i32 x;
+}
+
+variant V {
+    A(u8 a),
+    B(Over o),
+}
+
+variant Uneven {
+    A(i64 x),
+    B([9]u8 bytes),
+}
+
+fn sizes_ok() -> bool
+    => @sizeof(Over) == 128 && @alignof(Outer) == 64 && @sizeof(U) == 32 && @sizeof(V) == 192
+
+fn is_aligned<T>(&T val, usize align) -> bool => (^val) as usize % align == 0
+
+static Over static_over = Over{.a = 1, .x = 2};
+static alignas(128) u8 static_byte = 1;
+compt Over COMPT_OVER = Over{.a = 1, .x = 2};
+
+fn by_value(u8 _, Over o) -> bool => is_aligned(&o.x, 64) && o.x == 2
+
+fn make(i32 x) -> Over => Over{.a = 1, .x = x}
+
+fn locals_ok() -> bool {
+    u8 a = 1;
+    Over o = make(2);
+    u8 b = 1;
+    alignas(64) u8 c = 1;
+    [2]Over arr = [make(1), make(2)];
+    Outer outer = Outer{.a = 1, .o = make(2)};
+    U u = U{.x = 2};
+    return a + b + c == 3 && is_aligned(&o.x, 64) && is_aligned(&c, 64) && is_aligned(&arr[1].x, 64)
+           && arr[1].x == 2 && is_aligned(&outer.o.x, 64) && outer.o.x == 2 && is_aligned(&u, 32)
+           && by_value(1, make(2)) && by_value(1, COMPT_OVER);
+}
+
+fn variants_ok(i32 x) -> bool {
+    V v = V..B(make(x));
+    bool over_ok = is_aligned(&v, 64) && match (v) {
+        B(var o) => is_aligned(&o.x, 64) && o.x == x,
+        A(var _) => false,
+    };
+    Uneven u = Uneven..B([x as u8; 9]);
+    return over_ok && match (u) {
+        B(var bytes) => bytes[8] == x as u8,
+        A(var _) => false,
+    };
+}
+
+fn main() -> i32 {
+    if !sizes_ok() {
+        return 1;
+    }
+    if !is_aligned(&static_over.x, 64) || !is_aligned(&static_byte, 128) || static_over.x != 2 {
+        return 2;
+    }
+    if !locals_ok() {
+        return 3;
+    }
+    if !variants_ok(77) {
+        return 4;
+    }
+    return 42;
+}

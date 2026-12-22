@@ -1,0 +1,108 @@
+// tests/cg/72.br
+
+// `maybe_zero_sized` members only take no space if their type holds nothing
+
+struct Empty {
+    mt get() -> i32 => 7
+}
+
+struct Byte {
+    u8 x;
+}
+
+struct Plain {
+    Empty e;
+    i64 x;
+}
+
+struct Holder<T> {
+    maybe_zero_sized T t;
+    i64 x;
+}
+
+/// holds nothing itself, since its only member doesn't
+struct Nested {
+    maybe_zero_sized Empty e;
+}
+
+struct Tail {
+    u8 a;
+    maybe_zero_sized Empty e;
+    u8 b;
+    maybe_zero_sized Empty last;
+}
+
+struct Either<bool C> {
+    maybe_zero_sized typeof(1 as i64 if compt C else (,)) opt;
+    i32 x;
+}
+
+struct Counted has Destruct {
+    static mut i32 drops = 0;
+
+    mt mut destruct() {
+        Counted..drops += 1;
+    }
+}
+
+struct Aligned {
+    u8 a;
+    maybe_zero_sized alignas(32) Empty e;
+}
+
+fn sizes_ok() -> bool
+    => @sizeof(Empty) == 1 && @sizeof(Plain) == 16 && @sizeof(Holder<Empty>) == 8
+       && @sizeof(Holder<Byte>) == 16 && @sizeof(Nested) == 1 && @sizeof(Holder<Nested>) == 8
+       && @sizeof(Holder<struct()>) == 8 && @sizeof(Tail) == 2 && @sizeof(Either<false>) == 4
+       && @sizeof(Either<true>) == 16 && @sizeof(Aligned) == 32 && @alignof(Aligned) == 32
+
+fn overwrite(&mut Empty e) {
+    e = Empty{};
+}
+
+fn by_value(Tail t) -> i32 => t.a as i32 + t.b as i32 + t.e.get() + t.last.get()
+
+/// writes to a zero-sized member leave its neighbors be
+fn writes_ok() -> bool {
+    mut Tail t = Tail{.a = 1, .e = Empty{}, .b = 2, .last = Empty{}};
+    t.e = Empty{};
+    t.last = Empty{};
+    overwrite(&mut t.e);
+    overwrite(&mut t.last);
+    *mut Empty p = ^mut t.e;
+    @ptr_write(p, Empty{});
+    Empty copy = t.e;
+    return t.a == 1 && t.b == 2 && copy.get() == 7 && by_value(t) == 17;
+}
+
+compt Tail COMPT = Tail{.a = 3, .e = Empty{}, .b = 4, .last = Empty{}};
+static [2]Tail statics = [COMPT, COMPT];
+static mut Tail state = Tail{.a = 3, .e = Empty{}, .b = 4, .last = Empty{}};
+
+fn constants_ok() -> bool {
+    state.last = Empty{};
+    return COMPT.b == 4 && state.b == 4 && statics[1].a == 3 && by_value(statics[0]) == 21;
+}
+
+fn drops_ok() -> bool {
+    {
+        Holder<Counted> _h = Holder::<Counted>{.t = Counted{}, .x = 1};
+    }
+    return Counted..drops == 1;
+}
+
+fn main() -> i32 {
+    if !sizes_ok() {
+        return 1;
+    }
+    if !writes_ok() {
+        return 2;
+    }
+    if !constants_ok() {
+        return 3;
+    }
+    if !drops_ok() {
+        return 4;
+    }
+    return 42;
+}

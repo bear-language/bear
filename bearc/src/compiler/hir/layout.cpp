@@ -27,6 +27,18 @@ namespace hir {
     return (offset + align - 1) & ~(align - 1);
 };
 
+namespace {
+
+/// layout of a member variable's type, aligned to at least what its def asks for
+[[nodiscard]] Layout member_layout(Context& context, const Def& def) {
+    Layout lay
+        = context.layout(find_or_calculate_layout_for_type(context, def.as<DefVariable>().type_id));
+    lay.alignment = std::max(lay.alignment, static_cast<HirSize>(def.alignment_preference));
+    return lay;
+}
+
+} // namespace
+
 LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
     const Type& ty = context.type(tid);
 
@@ -90,12 +102,14 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
                     offset_vec.emplace_back(offset);
                     continue;
                 }
-                const auto tid = def.as<DefVariable>().type_id;
+                const Layout mem_lay = member_layout(context, def);
+                struct_align = std::max(struct_align, mem_lay.alignment);
 
-                const LayoutId mem_lid = find_or_calculate_layout_for_type(context, tid);
-                Layout mem_lay = context.layout(mem_lid);
-                mem_lay.alignment
-                    = std::max(mem_lay.alignment, static_cast<HirSize>(def.alignment_preference));
+                // at the start, so that its address is always in bounds and aligned
+                if (def.maybe_zero_sized && mem_lay.empty) {
+                    offset_vec.emplace_back(0);
+                    continue;
+                }
 
                 // insert padding so this member starts at its required alignment
                 offset = align_up(offset, mem_lay.alignment);
@@ -105,24 +119,19 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
 
                 // bump
                 offset += mem_lay.width;
-
-                struct_align = std::max(struct_align, mem_lay.alignment);
             }
 
             // trailing padding since total size must be a multiple of struct alignment
-            HirSize width = align_up(offset, struct_align);
-
-            // width of 0 is not allowed (empty struct)
-            if (width == 0) {
-                width = 1;
-            }
+            // and can't be 0 (empty struct)
+            const bool empty = offset == 0;
+            const HirSize width = empty ? struct_align : align_up(offset, struct_align);
 
             const OffsetSliceId offset_slice_id = context.emplace_offset_vec(offset_vec);
 
             context.register_offset_slice(t.def_id, offset_slice_id);
             context.register_canon_offset_slice(ty.canonical, offset_slice_id);
 
-            return Layout{.width = width, .alignment = struct_align};
+            return Layout{.width = width, .alignment = struct_align, .empty = empty};
         },
         [&context](const TypeVariant& t) -> Layout {
             if (context.is_poisoned_aggregate(t.def_id)) {
@@ -145,12 +154,7 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
                         offset_vec.push_back(Offset{offset});
                         continue;
                     }
-                    const auto tid = def.as<DefVariable>().type_id;
-
-                    const LayoutId mem_lid = find_or_calculate_layout_for_type(context, tid);
-                    Layout mem_lay = context.layout(mem_lid);
-                    mem_lay.alignment = std::max(mem_lay.alignment,
-                                                 static_cast<HirSize>(def.alignment_preference));
+                    const Layout mem_lay = member_layout(context, def);
 
                     // insert padding so this member starts at its required alignment
                     offset = align_up(offset, mem_lay.alignment);
@@ -206,22 +210,15 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             if (context.is_poisoned_aggregate(t.def_id)) {
                 return Layout::same_align_width(1); // already reported, avoids infinite recursion
             }
-            llvm::SmallVector<LayoutId> layout_vec{};
-
             IdSlice<DefId> mems = context.ordered_defs_for(t.def_id);
 
+            HirSize max_width{1};
+            HirSize max_align{1};
             for (auto didx = mems.begin(); didx != mems.end(); ++didx) {
                 if (!context.def(didx).holds<DefVariable>()) {
                     continue;
                 }
-                layout_vec.push_back(find_or_calculate_layout_for_type(
-                    context, context.def(didx).as<DefVariable>().type_id));
-            }
-
-            HirSize max_width{1};
-            HirSize max_align{1};
-            for (const auto lay_id : layout_vec) {
-                const Layout lay = context.layout(lay_id);
+                const Layout lay = member_layout(context, context.def(didx));
                 max_width = std::max(max_width, lay.width);
                 max_align = std::max(max_align, lay.alignment);
             }

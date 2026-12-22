@@ -43,10 +43,12 @@ using StaticGlobalMap = llvm::DenseMap<hir::HirId, llvm::GlobalVariable*>;
 
 struct LoweredStruct {
     llvm::StructType* type;
-    llvm::SmallVector<unsigned, 8> fields;
+    // each member's element, nullopt if it's zero-sized
+    llvm::SmallVector<std::optional<unsigned>, 8> fields;
 };
 
 using StructTypeMap = llvm::DenseMap<hir::HirId, LoweredStruct>;
+using StructLayoutMap = llvm::DenseMap<llvm::StructType*, hir::Layout>;
 
 struct LoopTargets {
     hir::ExecId loop;
@@ -102,6 +104,7 @@ class CodeGen {
     ConstGlobalMap const_globals;
     StaticGlobalMap static_globals;
     StructTypeMap struct_types;
+    StructLayoutMap struct_layouts;
     const llvm::Target* target{};
     std::unique_ptr<llvm::TargetMachine> target_machine;
     FnState fn_state;
@@ -173,6 +176,9 @@ class CodeGen {
     [[nodiscard]] StaticGlobalMap& get_static_globals() { return static_globals; }
 
     [[nodiscard]] StructTypeMap& get_struct_types() { return struct_types; }
+
+    /// the hir's layouts of structs, unions, and variants
+    [[nodiscard]] StructLayoutMap& get_struct_layouts() { return struct_layouts; }
 
     [[nodiscard]] DebugInfoState& get_debug_info() { return debug_info; }
 

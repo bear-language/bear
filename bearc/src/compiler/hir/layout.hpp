@@ -20,6 +20,9 @@ struct Layout {
     LayoutSize width = 1;
     // alignment, in bytes, default is 1
     LayoutSize alignment = 1;
+    // whether this is a struct without anything to copy, whose width is only there to give its
+    // values distinct addresses
+    bool empty = false;
 
     [[nodiscard]] static Layout same_align_width(HirSize bytes) {
         return Layout{.width = bytes, .alignment = bytes};

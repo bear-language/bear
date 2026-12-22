@@ -187,6 +187,10 @@ ast_stmt_t* parse_stmt(parser_t* p) {
         return parse_stmt_alignas_modifier(p, &parse_var_decl);
     }
 
+    if (next_type == TOK_MAYBE_ZERO_SIZED) {
+        return parse_stmt_maybe_zero_sized_modifier(p, &parse_var_decl);
+    }
+
     if (next_type == TOK_USE) {
         return parse_stmt_use(p);
     }
@@ -261,6 +265,9 @@ ast_stmt_t* parse_var_decl(parser_t* p) {
     }
     if (parser_peek_match(p, TOK_ALIGNAS)) {
         return parse_stmt_alignas_modifier(p, &parse_var_decl);
+    }
+    if (parser_peek_match(p, TOK_MAYBE_ZERO_SIZED)) {
+        return parse_stmt_maybe_zero_sized_modifier(p, &parse_var_decl);
     }
     return parse_var_decl_from_id_or_mut(p, NULL, false);
 }
@@ -643,6 +650,8 @@ ast_stmt_t* parse_stmt_decl(parser_t* p) {
         return parse_stmt_static_modifier(p, &parse_var_decl);
     case TOK_ALIGNAS:
         return parse_stmt_alignas_modifier(p, &parse_var_decl);
+    case TOK_MAYBE_ZERO_SIZED:
+        return parse_stmt_maybe_zero_sized_modifier(p, &parse_var_decl);
     case TOK_IMPORT:
         compiler_error_list_emplace(p->error_list, parser_peek(p),
                                     ERR_NON_TOP_LEVEL_IMPORT_STATEMENT);
@@ -1396,6 +1405,20 @@ ast_stmt_t* parse_stmt_static_modifier(parser_t* p, ast_stmt_t* (*call)(parser_t
     vis->first = modif;
     vis->last = stmt->last;
     return vis;
+}
+
+ast_stmt_t* parse_stmt_maybe_zero_sized_modifier(parser_t* p, ast_stmt_t* (*call)(parser_t* p)) {
+    ast_stmt_t* zero_sized = parser_alloc_stmt(p);
+    zero_sized->type = AST_STMT_MAYBE_ZERO_SIZED_MODIFIER;
+    token_t* modif = parser_expect_token(p, TOK_MAYBE_ZERO_SIZED);
+    if (!modif) {
+        return parser_sync_stmt(p);
+    }
+    ast_stmt_t* stmt = call(p);
+    zero_sized->stmt.maybe_zero_sized_modifier.stmt = stmt;
+    zero_sized->first = modif;
+    zero_sized->last = stmt->last;
+    return zero_sized;
 }
 
 static ast_stmt_t* parse_invalid_decl_in_extern_or_export_block(parser_t* p, error_code_e code) {

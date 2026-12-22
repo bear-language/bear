@@ -36,7 +36,7 @@ fn print<T>(T val) {
     } else if compt @same_type(T, String) {
         write_string(1, &val);
     } else {
-        String out = String..from_fmt("{}", val);
+        String out = String..from(val);
         write_string(1, &out);
     }
 }

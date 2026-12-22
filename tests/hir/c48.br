@@ -1,0 +1,29 @@
+// tests/hir/c48.br
+
+// `maybe_zero_sized` only goes on non-static struct members
+
+struct Empty {}
+
+struct S<T> {
+    maybe_zero_sized T a;
+    pub maybe_zero_sized alignas(8) i32 b;
+    alignas(8) maybe_zero_sized i32 c;
+}
+
+struct Bad {
+    maybe_zero_sized maybe_zero_sized i32 d; // redundant
+    static maybe_zero_sized Empty a = Empty{}; // oops
+    maybe_zero_sized compt i32 B = 1; // oops
+}
+
+union U {
+    maybe_zero_sized Empty a; // oops
+    i32 b;
+}
+
+maybe_zero_sized Empty global = Empty{}; // oops
+
+fn main() {
+    maybe_zero_sized Empty _local = Empty{}; // oops
+    S::<Empty> _s = S::<Empty>{.a = Empty{}, .b = 1, .c = 2};
+}

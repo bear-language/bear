@@ -44,6 +44,12 @@ llvm::Constant* int_constant(llvm::LLVMContext& lctx, unsigned bits, T value) {
 /// `{ [payload], discriminant }`, laid out to match the hir's variant layout
 [[nodiscard]] llvm::StructType* lower_variant(CodeGen& cg, hir::TypeId tid);
 
+/// alignment for a variable, which may be over llvm's idea of its type's, e.g. with `alignas`
+[[nodiscard]] llvm::Align storage_align(CodeGen& cg, llvm::Type* ty);
+
+/// whether a type's values have nothing to copy
+[[nodiscard]] bool is_empty_type(CodeGen& cg, llvm::Type* ty);
+
 [[nodiscard]] inline bool is_mem_type(llvm::Type* ty) {
     return ty->isArrayTy() || (ty->isStructTy() && !llvm::cast<llvm::StructType>(ty)->isLiteral());
 }

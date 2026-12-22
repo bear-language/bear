@@ -1,0 +1,33 @@
+// tests/cg/71.br
+
+import "std/print.br";
+import "std/arrlist.br";
+
+fn main([&]str args) {
+    use std..*;
+
+    mut ArrList::str list;
+
+    for (mut usize i; i < args.len; ++i) {
+        
+        str arg = args[i];
+        
+        if i != 0 {
+            list.push(arg);
+        }
+
+        if i == 0 {
+            print("got: ");
+        } else if i != 0 && i != args.len - 1 {
+            fmt..print("{}, ", arg);
+        } else if i == args.len - 1 {
+            println(arg);
+        }
+    }
+
+    mut f64 accum;
+    for &var s in list.iter() {
+        accum += strtod(s, null);
+    }
+    fmt..println("summed result: {}", accum);
+}

@@ -114,6 +114,7 @@ typedef enum token_type {
     TOK_SIZEOF,
     TOK_ALIGNOF,
     TOK_ALIGNAS,
+    TOK_MAYBE_ZERO_SIZED,
     TOK_TYPEOF,
     TOK_MOVE,
     TOK_DECAY,                // decay

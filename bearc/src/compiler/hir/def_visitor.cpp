@@ -997,6 +997,7 @@ DefId DefVisitor::resolve_def(DefId did) {
     case AST_STMT_CONTINUE:
     case AST_STMT_YIELD:
     case AST_STMT_ALIGNAS_MODIFIER:
+    case AST_STMT_MAYBE_ZERO_SIZED_MODIFIER:
     case AST_STMT_INVALID:
         break;
     }

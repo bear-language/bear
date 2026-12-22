@@ -344,6 +344,10 @@ class HirPrettyPrinter {
                     keyword("compt");
                     out += ' ';
                 }
+                if (def.maybe_zero_sized) {
+                    keyword("maybe_zero_sized");
+                    out += ' ';
+                }
                 if (def.alignment_preference) {
                     keyword("alignas");
                     open('(');
