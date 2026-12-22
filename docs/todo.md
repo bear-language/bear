@@ -4,6 +4,8 @@
 
 - [ ] finish `std/fs.br`
 
+- [ ] add `@void` to `bear.nvim`/`bear-vscode`
+
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
 - [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 

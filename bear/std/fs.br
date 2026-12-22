@@ -76,10 +76,21 @@ fn remove_file::<P has ConvertibleToString>(P path) {
 }
 
 
-struct BufWriter<W has Write> has From<W> {
-    W held;
-    fn new(W w) -> Self => {.held = w}
+struct BufWriter<W has Write> has From<W> + Destruct {
+    hid W held;
+    [&]mut u8 buf;
+
+    compt usize BUF_SZ = 1 << 12;
+
+    fn new(W w) -> Self => {.held = w, .buf = std..alloc_slice(BUF_SZ)}
+
     compt *fn(W)->Self from = new;
+
+    mt mut destruct() {
+        std..dealloc_slice(self.buf);
+    }
+
+    // TODO: finish
 }
 
 deftype _ = BufWriter::File; // TODO: remove
