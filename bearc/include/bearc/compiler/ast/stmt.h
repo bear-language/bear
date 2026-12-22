@@ -153,12 +153,12 @@ typedef struct ast_stmt_module {
 } ast_stmt_module_t;
 
 /**
- * imports a file given my a path as my.path.to.file
+ * imports the file named by a compt `str` expression
  */
 typedef struct ast_stmt_import {
     /// NULLable/optional
     token_t* extern_language;
-    token_t* file_path;
+    ast_expr_t* path;
     /// introduce inside a module
     token_ptr_slice_t into_mod;
     bool has_into_mod;

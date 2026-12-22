@@ -685,7 +685,7 @@ class Context {
     // ------ transformers -----
     void explore_imports(FileId root_id);
     void explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<FileId>& import_stack,
-                         const token_t* import_path_tkn);
+                         const ast_expr_t* import_path);
     /// prints info based on cli-flags
     void try_print_info();
 
@@ -1527,8 +1527,8 @@ class Context {
     // for parallel ast building
     /// canonical path -> ast. never erase: keys are borrowed as the asts' file names
     llvm::StringMap<std::optional<FileAst>> prefetched_asts;
-    /// import path token -> canonical path
-    llvm::DenseMap<const token_t*, std::string> prefetched_import_paths;
+    /// import path expr -> canonical path, or empty if it was already reported
+    llvm::DenseMap<const ast_expr_t*, std::string> prefetched_import_paths;
 
     // for abi styuff, these are usually the same:
     // TODO: actually set these based on target arch
@@ -1587,15 +1587,17 @@ class Context {
     [[nodiscard]] const char* try_overlay_src_for(SymbolId path) const;
     [[nodiscard]] const char* try_overlay_src_for(std::string_view path) const;
     void register_importer(FileId importee, FileId importer);
-    void report_cycle(llvm::SmallVectorImpl<FileId>& import_stack, const token_t* import_path_tkn);
-    /// the path an import statement names, reporting bad escapes and missing files
-    [[nodiscard]] OptId<SymbolId> resolve_import_path(FileId importer_id,
-                                                      const ast_stmt_t* import_statement);
+    void report_cycle(llvm::SmallVectorImpl<FileId>& import_stack, const ast_expr_t* import_path);
+    /// the `str` an import's path expression solves to
+    [[nodiscard]] OptId<SymbolId> solve_import_path(FileId importer_id, const ast_expr_t* path);
+    /// the canonical path an import names, reporting unsolvable paths and missing files
+    [[nodiscard]] OptId<SymbolId> resolve_import_path(FileId importer_id, const ast_expr_t* path);
     /// parses every file reachable from `root_id` on a thread pool
     void prefetch_import_graph(FileId root_id);
-    /// doesn't touch the context, so it's thread safe
-    [[nodiscard]] llvm::SmallVector<std::pair<const token_t*, std::string>>
-    import_paths_of(const FileAst& ast, std::string_view path) const;
+    using ImportPaths = llvm::SmallVector<std::pair<const ast_expr_t*, std::string>>;
+    /// doesn't touch the context, so it's thread safe. paths that aren't literals go in `unsolved`
+    [[nodiscard]] ImportPaths import_paths_of(const FileAst& ast, std::string_view path,
+                                              std::vector<const ast_expr_t*>& unsolved) const;
     void report_generic_inst_limit(Span span);
     [[nodiscard]] DefId outermost_generic_def(DefId generic_did) const;
     [[nodiscard]] OptId<DefId> make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,

@@ -1,0 +1,2 @@
+// tests/lib/cond_release.br
+fn picked() -> i32 => 42

@@ -42,6 +42,12 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "unkown extern ABI:";
     case diag_code::imported_file_dne:
         return "imported file does not exist";
+    case diag_code::import_path_is_colon:
+        return "import path is:";
+    case diag_code::imports_are_solved_before_other_declarations:
+        return "imports are resolved before all other declarations, so only literals, builtins, "
+               "and "
+               "intrinsics like `std..target..OS` can be used here";
     case diag_code::cyclical_import:
         return "cyclical file import detected";
     case diag_code::empty_variant:

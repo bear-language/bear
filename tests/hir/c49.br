@@ -1,0 +1,14 @@
+// tests/hir/c49.br
+
+// import paths are solved before anything else is declared
+
+compt str PATH = "../lib/size.br";
+
+import PATH; // oops
+import 5; // oops
+import "nope.br" if std..target..OS is std..target..TargetOS..Other else "also_nope.br"; // oops
+import "nope.br" if std..target..OS is None else "" if @static_assert(false, "unsupported os") else ""; // oops
+
+fn main() {
+    var _ = PATH;
+}

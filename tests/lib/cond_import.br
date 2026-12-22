@@ -1,0 +1,2 @@
+// tests/lib/cond_import.br
+import "cond_debug.br" if @debug else "cond_release.br";

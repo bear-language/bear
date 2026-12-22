@@ -1,0 +1,10 @@
+// tests/cg/75.br
+
+// conditional imports: only the chosen file is looked for, and it can have its own conditions
+
+import "nope.br" if std..target..OS is Other else "../lib/cond_import.br";
+
+fn main() -> i32 {
+    std..target..TargetOS os = std..target..OS;
+    return 1 if os is None else picked();
+}

@@ -95,7 +95,7 @@
 - Visibility: \[`pub` | `hid`]?
 - *TopLevelStatement*: 
     - | *ModuleDeclaration*: Visibility `mod` Identifier `;` | `{` TopLevelStatement(s) `}` 
-    - | ImportStatement: `import` ExternalLanguage? PathLiteral `;` 
+    - | ImportStatement: `import` ExternalLanguage? Expression `;` 
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
     - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
         - PackParameter: Type `...` Identifier

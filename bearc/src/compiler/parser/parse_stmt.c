@@ -846,12 +846,14 @@ ast_stmt_t* parse_stmt_import(parser_t* p) {
     if (!import_tkn) {
         return parser_sync_stmt(p);
     }
-    import_stmt->stmt.import.extern_language = parser_match_token(p, TOK_IDENTIFIER);
-    token_t* path = parser_expect_token(p, TOK_STR_LIT);
-    if (!path) {
+    // an identifier can also begin the path expression
+    import_stmt->stmt.import.extern_language
+        = parser_peek_n(p, 1)->type == TOK_STR_LIT ? parser_match_token(p, TOK_IDENTIFIER) : NULL;
+    ast_expr_t* path = parse_expr(p);
+    if (path->type == AST_EXPR_INVALID) {
         return parser_sync_stmt(p);
     }
-    import_stmt->stmt.import.file_path = path;
+    import_stmt->stmt.import.path = path;
     import_stmt->first = import_tkn;
     import_stmt->stmt.import.has_into_mod = false;
     // not allowing this

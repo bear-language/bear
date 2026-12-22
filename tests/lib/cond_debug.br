@@ -1,0 +1,2 @@
+// tests/lib/cond_debug.br
+fn picked() -> i32 => 43

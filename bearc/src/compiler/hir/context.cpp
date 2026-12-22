@@ -37,6 +37,8 @@
 #include "utils/stack.hpp"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/TargetParser/Host.h"
+#include "llvm/TargetParser/Triple.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -45,7 +47,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <optional>
@@ -1007,6 +1011,17 @@ bool Context::is_intrinsic(DefId did) const {
     return file_is_intrinsic(span.file_id);
 }
 
+/// the `TargetOS` field for the target
+static std::string_view target_os_name() {
+    const llvm::Triple triple{llvm::sys::getDefaultTargetTriple()};
+    return triple.isOSLinux()                          ? "Linux"
+           : triple.isMacOSX()                         ? "MacOS"
+           : triple.isOSWindows()                      ? "Windows"
+           : triple.isOSFreeBSD()                      ? "FreeBSD"
+           : triple.getOS() == llvm::Triple::UnknownOS ? "None"
+                                                       : "Other";
+}
+
 void Context::register_intrinsic_files() {
     const char* intrinsic_src = R"(
 struct Range<T> {
@@ -1136,6 +1151,26 @@ mod std {
 }
         )";
     file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);
+    const SymbolId target_src = symbol_id(std::format(R"(
+mod std {{
+mod target {{
+    variant TargetOS {{
+        Linux,
+        MacOS,
+        Windows,
+        FreeBSD,
+        /// no os, i.e. bare metal
+        None,
+        /// an os not listed here
+        Other,
+    }}
+    /// the os being compiled for
+    compt TargetOS OS = TargetOS..{};
+}}
+}}
+        )",
+                                                      target_os_name()));
+    file_intrinsic(symbol_id<"intrinsic_target">(), symbol_id_to_cstr(target_src));
 
     if (has_flag(CLI_FLAG_PARSE_ONLY)) {
         return;
@@ -1199,12 +1234,11 @@ void Context::register_importer(FileId importee, FileId importer) {
 }
 
 void Context::report_cycle(llvm::SmallVectorImpl<FileId>& import_stack,
-                           const token_t* import_path_tkn) {
+                           const ast_expr_t* import_path) {
     // gonna be imported in the previous thing, so top of import stack
     FileId imported_in = import_stack[import_stack.size() - 1];
-    emplace_diagnostic(Span{imported_in, ast(imported_in).buffer(), import_path_tkn},
-                       diag_code::cyclical_import, diag_type::warning,
-                       DiagnosticImportStack{freeze_id_vec(import_stack)});
+    emplace_diagnostic(Span{*this, imported_in, import_path}, diag_code::cyclical_import,
+                       diag_type::warning, DiagnosticImportStack{freeze_id_vec(import_stack)});
 }
 void Context::explore_imports(FileId root_id) {
     llvm::SmallVector<FileId> import_stack{};
@@ -1213,7 +1247,7 @@ void Context::explore_imports(FileId root_id) {
 }
 
 void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<FileId>& import_stack,
-                              const token_t* import_path_tkn) {
+                              const ast_expr_t* import_path) {
     auto& file = files.at(importer_file_id);
 
     // angry base case, guard circularity
@@ -1221,7 +1255,7 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
         // safe to take id because a circularity is only possible if a prev id exists
 
         if (warn_cyclic_imports) {
-            report_cycle(import_stack, import_path_tkn);
+            report_cycle(import_stack, import_path);
         }
 
         return;
@@ -1249,7 +1283,8 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
         if (curr->type != AST_STMT_IMPORT) {
             continue;
         }
-        const OptId<SymbolId> maybe_path = resolve_import_path(importer_file_id, curr);
+        const OptId<SymbolId> maybe_path
+            = resolve_import_path(importer_file_id, curr->stmt.import.path);
         if (maybe_path.empty()) {
             continue;
         }
@@ -1262,8 +1297,7 @@ void Context::explore_imports(FileId importer_file_id, llvm::SmallVectorImpl<Fil
 
         // recursively traverse
         import_stack.push_back(importer_file_id);
-        const token_t* tkn = curr->stmt.import.file_path;
-        this->explore_imports(importee_file_id, import_stack, tkn);
+        this->explore_imports(importee_file_id, import_stack, curr->stmt.import.path);
         import_stack.pop_back();
     }
 
@@ -1444,16 +1478,43 @@ std::vector<std::filesystem::path> Context::import_dirs_for(FileId importer_id) 
         std::filesystem::path(symbol(files.at(importer_id).path)).parent_path(), &args, bear_dir);
 }
 
-OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
-                                             const ast_stmt_t* import_statement) {
-    assert(import_statement->type == AST_STMT_IMPORT);
-    const token_t* path_tkn = import_statement->stmt.import.file_path;
-    if (const auto it = prefetched_import_paths.find(path_tkn);
-        it != prefetched_import_paths.end()) {
-        return symbol_id(it->second);
+static bool is_str_lit(const ast_expr_t* expr) {
+    return expr->type == AST_EXPR_LITERAL && expr->expr.literal.tkn->type == TOK_STR_LIT;
+}
+
+OptId<SymbolId> Context::solve_import_path(FileId importer_id, const ast_expr_t* path) {
+    if (is_str_lit(path)) {
+        return symbol_id_for_str_lit_tkn(path->expr.literal.tkn, importer_id);
     }
-    SymbolId path_symbol_id = symbol_id_for_str_lit_tkn(path_tkn, importer_id);
-    const char* path = symbol_id_to_cstr(path_symbol_id);
+    if (has_flag(CLI_FLAG_PARSE_ONLY)) {
+        return {}; // there's nothing to solve with
+    }
+    const auto prior_diag_cnt = diagnostic_count();
+    const auto prior_err_cnt = error_count();
+    DefVisitor def_visitor{*this};
+    const OptId<ExecId> maybe_eid = ComptExprSolver{def_visitor}.solve_expr(
+        importer_id, get_or_make_root_scope(), path, type_for_builtin(builtin_type::str));
+    if (diagnostic_count() > prior_diag_cnt) {
+        force_link_diagnostic(emplace_diagnostic(
+            Span{*this, importer_id, path}, diag_code::imports_are_solved_before_other_declarations,
+            diag_type::note, DiagnosticInfoNoPreview{}));
+    }
+    if (maybe_eid.empty() || error_count() > prior_err_cnt) {
+        return {};
+    }
+    return exec(maybe_eid.as_id()).as<ExecConst>().as<SymbolId>();
+}
+
+OptId<SymbolId> Context::resolve_import_path(FileId importer_id, const ast_expr_t* path_expr) {
+    if (const auto it = prefetched_import_paths.find(path_expr);
+        it != prefetched_import_paths.end()) {
+        return it->second.empty() ? OptId<SymbolId>{} : symbol_id(it->second);
+    }
+    const OptId<SymbolId> maybe_solved = solve_import_path(importer_id, path_expr);
+    if (maybe_solved.empty()) {
+        return {};
+    }
+    const char* path = symbol_id_to_cstr(maybe_solved.as_id());
 
     const std::filesystem::path importer_dir
         = std::filesystem::path(symbol_id_to_cstr(files.at(importer_id).path)).parent_path();
@@ -1461,16 +1522,22 @@ OptId<SymbolId> Context::resolve_import_path(FileId importer_id,
     // DNE guard
     auto maybe_path = resolve_on_import_path(path, importer_dir, &this->args, bear_dir);
     if (!maybe_path.has_value()) {
-        emplace_diagnostic(Span(importer_id, ast(importer_id).buffer(), path_tkn),
-                           diag_code::imported_file_dne, diag_type::error);
+        const Span span{*this, importer_id, path_expr};
+        const auto d0 = emplace_diagnostic(span, diag_code::imported_file_dne, diag_type::error);
+        if (!is_str_lit(path_expr)) {
+            link_diagnostic(
+                d0, emplace_diagnostic(span, diag_code::import_path_is_colon, diag_type::note,
+                                       DiagnosticSymbolAfterMessage{.sid = maybe_solved.as_id()},
+                                       DiagnosticInfoNoPreview{}));
+        }
         return {};
     }
     return symbol_id(maybe_path.value().generic_string());
 }
 
-llvm::SmallVector<std::pair<const token_t*, std::string>>
-Context::import_paths_of(const FileAst& ast, std::string_view path) const {
-    llvm::SmallVector<std::pair<const token_t*, std::string>> paths{};
+Context::ImportPaths Context::import_paths_of(const FileAst& ast, std::string_view path,
+                                              std::vector<const ast_expr_t*>& unsolved) const {
+    ImportPaths paths{};
     const ast_stmt* root = ast.root();
     if (!root) {
         return paths;
@@ -1481,15 +1548,19 @@ Context::import_paths_of(const FileAst& ast, std::string_view path) const {
         if (curr->type != AST_STMT_IMPORT) {
             continue;
         }
-        const token_t* path_tkn = curr->stmt.import.file_path;
+        const ast_expr_t* path_expr = curr->stmt.import.path;
+        if (!is_str_lit(path_expr)) {
+            unsolved.push_back(path_expr);
+            continue;
+        }
         bool bad = false;
-        const std::string name
-            = decode_str_lit(path_tkn, [&bad](const char*, size_t, diag_code) { bad = true; });
+        const std::string name = decode_str_lit(
+            path_expr->expr.literal.tkn, [&bad](const char*, size_t, diag_code) { bad = true; });
         if (bad) {
             continue;
         }
         if (auto resolved = resolve_on_import_path(name, importer_dir, &args, bear_dir)) {
-            paths.emplace_back(path_tkn, resolved->generic_string());
+            paths.emplace_back(path_expr, resolved->generic_string());
         }
     }
     return paths;
@@ -1506,6 +1577,8 @@ void Context::prefetch_import_graph(FileId root_id) {
     std::mutex mutex;
     std::condition_variable cv;
     llvm::SmallVector<Entry*> queue{};
+    // importer path -> its unsolved import paths, ordered so that solving is deterministic
+    std::map<std::string, std::vector<const ast_expr_t*>, std::less<>> all_unsolved{};
     size_t in_flight = 0;
     // includes this thread
     size_t idle = 1;
@@ -1517,14 +1590,14 @@ void Context::prefetch_import_graph(FileId root_id) {
     std::function<void()> worker;
 
     // all under `mutex`
-    const auto enqueue = [&](llvm::SmallVector<std::pair<const token_t*, std::string>> imports) {
-        for (auto& [path_tkn, path] : imports) {
-            if (!loaded.contains(path)) {
+    const auto enqueue = [&](ImportPaths imports) {
+        for (auto& [path_expr, path] : imports) {
+            if (!path.empty() && !loaded.contains(path)) {
                 if (auto [it, inserted] = prefetched_asts.try_emplace(path); inserted) {
                     queue.push_back(&*it);
                 }
             }
-            prefetched_import_paths.try_emplace(path_tkn, std::move(path));
+            prefetched_import_paths.try_emplace(path_expr, std::move(path));
         }
         // spawn only when work outnumbers idle threads
         while (threads.size() < max_threads && queue.size() > idle) {
@@ -1534,12 +1607,29 @@ void Context::prefetch_import_graph(FileId root_id) {
         cv.notify_all();
     };
 
+    // under `mutex`, and only while nothing is queued or in flight
+    const auto solve_all_unsolved = [&] {
+        ImportPaths solved{};
+        for (const auto& [importer, path_exprs] : std::exchange(all_unsolved, {})) {
+            const FileId importer_id = file(symbol_id(importer));
+            for (const ast_expr_t* path_expr : path_exprs) {
+                const OptId<SymbolId> path = resolve_import_path(importer_id, path_expr);
+                solved.emplace_back(path_expr, path.has_value() ? symbol(path.as_id()) : "");
+            }
+        }
+        enqueue(std::move(solved));
+    };
+
     worker = [&] {
         std::unique_lock lock{mutex};
         while (true) {
             cv.wait(lock, [&] { return !queue.empty() || in_flight == 0; });
             if (queue.empty()) {
-                return; // nothing queued or in flight, so the whole graph is done
+                if (all_unsolved.empty()) {
+                    return; // nothing queued or in flight, so the whole graph is done
+                }
+                solve_all_unsolved();
+                continue;
             }
             Entry* entry = queue.pop_back_val();
             --idle;
@@ -1550,10 +1640,14 @@ void Context::prefetch_import_graph(FileId root_id) {
             const char* name = entry->getKeyData();
             const char* overlay = try_overlay_src_for(entry->getKey());
             FileAst ast = overlay ? FileAst{name, overlay} : FileAst{name};
-            auto imports = import_paths_of(ast, entry->getKey());
+            std::vector<const ast_expr_t*> unsolved{};
+            auto imports = import_paths_of(ast, entry->getKey(), unsolved);
 
             lock.lock();
             entry->second.emplace(std::move(ast));
+            if (!unsolved.empty()) {
+                all_unsolved.emplace(entry->getKey(), std::move(unsolved));
+            }
             --in_flight;
             ++idle;
             enqueue(std::move(imports));
@@ -1562,7 +1656,12 @@ void Context::prefetch_import_graph(FileId root_id) {
 
     {
         std::unique_lock lock{mutex};
-        enqueue(import_paths_of(this->ast(root_id), symbol(files.at(root_id).path)));
+        const std::string_view root_path = symbol(files.at(root_id).path);
+        std::vector<const ast_expr_t*> unsolved{};
+        enqueue(import_paths_of(this->ast(root_id), root_path, unsolved));
+        if (!unsolved.empty()) {
+            all_unsolved.emplace(root_path, std::move(unsolved));
+        }
     }
     worker();
     for (auto& t : threads) {

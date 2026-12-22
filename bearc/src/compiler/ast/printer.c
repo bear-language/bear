@@ -919,7 +919,7 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         if (stmt->stmt.import.extern_language) {
             print_id_tok(stmt->stmt.import.extern_language);
         }
-        print_id_tok(stmt->stmt.import.file_path);
+        pretty_print_expr(stmt->stmt.import.path);
         if (stmt->stmt.import.has_into_mod) {
             print_delineator_from_type(TOK_RARROW);
             print_id_slice_title(stmt->stmt.import.into_mod, "into module");
