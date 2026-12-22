@@ -1,0 +1,33 @@
+// tests/cg/76.br
+
+// `@void` goes anywhere a `void` value can
+
+struct Pair<T> {
+    T t;
+    i32 n;
+}
+
+fn id<T>(T t) -> T => t
+
+fn check(i32 n) -> Res<void, i32> => Ok(@void) if n > 0 else Err(n)
+
+fn pick(i32 n) -> void => match (n) {
+    1 => @void,
+    else => {
+        yield @void;
+    },
+}
+
+compt Res<void, i32> OK = Ok(@void);
+
+fn main() -> i32 {
+    pick(1);
+    id(@void);
+    check(1).force();
+    if check(0) is Ok || !(OK is Ok) {
+        return 1;
+    }
+    Opt<void> some = Some(@void);
+    Pair<void> p = {.t = @void, .n = 42};
+    return p.n if some is Some else 2;
+}

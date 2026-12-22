@@ -384,6 +384,7 @@ constexpr BuiltinDoc BUILTIN_DOCS[] = {
      "type may be a reference, also as a place: `^@forward(self.field)`."},
     {"@in_compt", "@in_compt", "Whether the code is being evaluated at compile-time, as a `bool`."},
     {"@debug", "@debug", "Whether this is a debug build, as a compt `bool`."},
+    {"@void", "@void", "The value of type `void`, e.g. for `Ok(@void)` as a `Res<void, E>`."},
 };
 
 } // namespace

@@ -79,6 +79,7 @@ typedef enum ast_expr_type {
     AST_EXPR_ASSERT, // shares static_assert_expr
     AST_EXPR_IN_COMPT,
     AST_EXPR_DEBUG,
+    AST_EXPR_VOID,
 
     /// foo(args...), only valid as a fn call argument
     AST_EXPR_PACK_EXPAND,

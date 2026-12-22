@@ -1,0 +1,89 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/fs.br
+
+import "std/string.br";
+import "std/io.br";
+
+mod std {
+
+/// contains standard library functions and types for operating on files
+mod fs {
+
+struct File has Write + Read { 
+    /// TODO: factor out platform-dependent behavior into another file
+    hid i32 fd;
+    fn create::<P has ConvertibleToString >(P file_path) requires convertible_to_string::<P>() {
+        @todo;
+    }
+    fn open::<P has ConvertibleToString>(P file_path) -> Res<Self> {
+        @todo;
+    }
+    fn open_as::<P has ConvertibleToString>(P file_path, OpenOptions choice) -> Res<Self> {
+        @todo;
+    }
+    fn create_new::<P has ConvertibleToString>(P file_path) -> Res<Self> {
+        @todo;
+    }
+
+    variant OpenOptions {
+        Read,
+        Write,
+        Append,
+        ReadWrite,
+    }
+    
+    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
+        @todo;
+    }
+    mt mut flush() -> Res<void, WriteError> {
+        @todo;
+    }
+
+    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> {
+        @todo;
+    }
+}
+
+fn read_to_bytes::<P has ConvertibleToString>(P path) -> ArrList<u8> {
+    @todo;
+}
+
+fn read_to_string::<P has ConvertibleToString>(P path) -> String {
+    @todo;
+}
+
+fn write::<P has ConvertibleToString, D has Write>(P path, D data) {
+    @todo;
+}
+
+fn copy::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 from, P2 to) {
+    @todo;
+}
+
+fn rename::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 from, P2 to)	{
+    @todo;
+}
+
+fn remove_file::<P has ConvertibleToString>(P path) {
+    @todo;
+}
+
+
+struct BufWriter<W has Write> has From<W> {
+    W held;
+    fn new(W w) -> Self => {.held = w}
+    compt *fn(W)->Self from = new;
+}
+
+deftype _ = BufWriter::File; // TODO: remove
+
+} // mod fs 
+
+} // mod std

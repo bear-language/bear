@@ -1094,7 +1094,7 @@ variant Opt<T> {
         None => @panic("forced a None"),
     };
 }
-variant Res<T, E> {
+variant Res<T, E = BasicError> {
     Ok(T t),
     Err(E e),
 
@@ -1148,6 +1148,12 @@ contract Plus {
 }
 mod std {
     use Plus;
+}
+struct BasicError {
+    str what;
+}
+mod std {
+    use BasicError;
 }
         )";
     file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);

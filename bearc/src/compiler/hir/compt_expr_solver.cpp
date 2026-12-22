@@ -324,6 +324,9 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_DEBUG:
         return context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()},
                                           Span{context, fid, expr});
+    case AST_EXPR_VOID:
+        return context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
+                                          Span{context, fid, expr});
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
@@ -668,6 +671,9 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_DEBUG:
         return guard_type_mismatch(context.emplace_compt_exec(
             ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
+    case AST_EXPR_VOID:
+        return guard_type_mismatch(context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
+                                                              Span{context, fid, expr}));
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -1091,6 +1097,10 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         break;
     case AST_EXPR_DEBUG:
         maybe_eid = context.emplace_compt_exec(ExecComptConstant{context.is_debug_build()},
+                                               Span{context, fid, expr});
+        break;
+    case AST_EXPR_VOID:
+        maybe_eid = context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
                                                Span{context, fid, expr});
         break;
     case AST_EXPR_PRE_UNARY:
@@ -1639,16 +1649,9 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     assert(inner_exec.compt);
 
     if (!inner_exec.template holds<ExecConst>()) {
-        const auto maybe_inferred_tid = infer_type_from_exec(eid);
-        if (maybe_inferred_tid) {
-            return {};
+        if (const auto maybe_tid = infer_type_from_exec(eid); maybe_tid.has_value()) {
+            diag_invalid_unary_operand(context, op_span, inner_exec.span, maybe_tid.as_id());
         }
-        auto d0 = context.emplace_diagnostic(
-            op_span, diag_code::invalid_operand_for_unary_expression, diag_type::error);
-        auto d1 = context.emplace_diagnostic_with_message_value(
-            inner_exec.span, diag_code::value_is_of_type, diag_type::note,
-            DiagnosticTypeAfterMessage{.tid = maybe_inferred_tid.as_id()});
-        context.link_diagnostic(d0, d1);
         return {};
     }
 
@@ -1670,6 +1673,12 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     if (op == unary_op::minus && is_unsigned_builtin(inner_val.type_builtin())) {
         diag_unsigned_negation(context, Span::combine(op_span, inner_exec.span),
                                inner_val.type_builtin());
+        return std::nullopt;
+    }
+
+    if (!builtin_type_has_unary_op(inner_val.type_builtin(), op)) {
+        diag_invalid_unary_operand(context, op_span, inner_exec.span,
+                                   context.type_for_builtin(inner_val.type_builtin()));
         return std::nullopt;
     }
 
@@ -1888,6 +1897,9 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_DEBUG:
         return guard_exec_type(context.emplace_compt_exec(
             ExecComptConstant{context.is_debug_build()}, Span{context, fid, expr}));
+    case AST_EXPR_VOID:
+        return guard_exec_type(context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
+                                                          Span{context, fid, expr}));
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:

@@ -14,6 +14,12 @@ fn digit_sum(&std..String s) -> i32 {
     return sum;
 }
 
+fn write_twice<W has std..Write>(&mut W out, [&]u8 bytes) -> usize {
+    usize n = out.write(bytes).force() + out.write(bytes).force();
+    out.flush().force();
+    return n;
+}
+
 fn main() -> i32 {
     use std..String;
 
@@ -88,6 +94,44 @@ fn main() -> i32 {
     list.at(1) = 9;
     if list.to_slice()[1] != 9 {
         return 16;
+    }
+
+    // other strings, bytes, and references to anything convertible
+    [3]u8 raw = [104, 105, 33];
+    [&]u8 bytes = raw[0...3];
+    [&]u8 no_bytes = raw[0...0];
+    mut String from_bytes = String..from(bytes);
+    from_bytes.push_from(no_bytes);
+    if !from_bytes.equals_str("hi!") || !std..fmt..format("{:<5}", bytes).equals_str("hi!  ") {
+        return 18;
+    }
+    String copied = String..from(&from_bytes);
+    from_bytes.push_from(&copied);
+    i32 seven = 7;
+    &i32 seven_ref = &seven;
+    from_bytes.push_from(seven_ref);
+    if !copied.equals_str("hi!") || !from_bytes.equals_str("hi!hi!7") {
+        return 19;
+    }
+    *char chars = from_bytes.cstr();
+    String moved = String..from(from_bytes);
+    if moved.cstr() != chars || !moved.equals_str("hi!hi!7") {
+        return 20;
+    }
+
+    // writes append, reads take from the front
+    mut String stream = String..from("ab");
+    if write_twice(&mut stream, bytes) != 6 || !stream.equals_str("abhi!hi!") {
+        return 21;
+    }
+    [5]mut u8 into = [0; 5];
+    if stream.read(into[0...5]).force() != 5 || into[0] != 97 || into[4] != 33
+            || !stream.equals_str("hi!") || strlen(stream.cstr()) != 3 {
+        return 22;
+    }
+    if stream.read(into[0...5]).force() != 3 || into[0] != 104 || into[3] != 105
+            || stream.read(into[0...5]).force() != 0 || !stream.is_empty() {
+        return 23;
     }
 
     return 42;

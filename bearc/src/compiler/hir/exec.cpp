@@ -532,6 +532,9 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
 
         break;
     }
+    case 14:
+        // builtin_type::voidd
+        return type == builtin_type::voidd ? OptConst{*this} : none();
     default:
         assert(false && "unconsidered builtin type");
         break;
@@ -1294,6 +1297,11 @@ SymbolId ExecConst::to_symbol_id(Context& ctx) const {
     // bool
     case 13: {
         str += as<bool>() ? "true" : "false";
+        break;
+    }
+    // void
+    case 14: {
+        str += "void";
         break;
     }
     default:

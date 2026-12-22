@@ -87,7 +87,7 @@ using ConstantValue
     = std::variant</* 0 */ SymbolId, /* 1 */ int8_t, /*2*/ uint8_t, /*3*/ int16_t, /*4*/ uint16_t,
                    /*5*/ int32_t, /*6*/ uint32_t,
                    /*7*/ int64_t, /*8*/ uint64_t, /*9*/ char, /*10*/ float, /*11*/ double,
-                   /* 12 */ std::nullptr_t, /* 13 */ bool>;
+                   /* 12 */ std::nullptr_t, /* 13 */ bool, /* 14: void */ std::monostate>;
 
 /// corresponding to a constant builtin type
 using i8 = int8_t;
@@ -135,6 +135,8 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
             return type == builtin_type::nullpointer;
         case 13:
             return type == builtin_type::boolean;
+        case 14:
+            return type == builtin_type::voidd;
         default:
             assert(false && "unconsidered builtin type");
             return false;
@@ -170,6 +172,8 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
             return builtin_type::nullpointer;
         case 13:
             return builtin_type::boolean;
+        case 14:
+            return builtin_type::voidd;
         default:
             assert(false && "unconsidered builtin type");
             return builtin_type::voidd;

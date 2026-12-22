@@ -3187,6 +3187,17 @@ inline void diag_unsigned_negation(Context& context, Span span, builtin_type bt)
     context.link_diagnostic(d0, d1);
 }
 
+/// error at the operator + linked note with the operand's type
+inline void diag_invalid_unary_operand(Context& context, Span op_span, Span operand_span,
+                                       TypeId operand_tid) {
+    auto d0 = context.emplace_diagnostic(op_span, diag_code::invalid_operand_for_unary_expression,
+                                         diag_type::error);
+    auto d1 = context.emplace_diagnostic_with_message_value(
+        operand_span, diag_code::value_is_of_type, diag_type::note,
+        DiagnosticTypeAfterMessage{.tid = operand_tid});
+    context.link_diagnostic(d0, d1);
+}
+
 } // namespace hir
 
 #endif

@@ -1,0 +1,16 @@
+// tests/hir/c51.br
+
+// unary operators on constants that don't have them
+
+compt var A = -"a"; // oops
+compt var B = +null; // oops
+compt var C = ~1.5; // oops
+compt i32 D = -true; // oops
+compt var FINE = (-1, +2.5, ~3, !true, !4);
+
+fn main() {
+    var _ = -"a"; // oops
+    var _ = ~'a'; // oops
+    var _ = -@void; // oops
+    var _ = -FINE.0;
+}

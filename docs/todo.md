@@ -2,8 +2,7 @@
 
 #### priority
 
-- [ ] tests: 
-    - [ ] fix peak broken peak RSS stats on small program perf tests on linux
+- [ ] finish `std/fs.br`
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
@@ -108,6 +107,8 @@
 
 - [x] go-to-def for imported files
 
+- [ ] completions for builtin types
+
 - [ ] later: move bearls into bear repo. clean up code & try to bring over commits 
 
 #### optimizations
@@ -152,6 +153,8 @@
 
 #### chores
 - [ ] fix highlighting of "\\\\" in bear.nvim
+- [ ] tests: 
+    - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
 lexer & parser 
 --------------

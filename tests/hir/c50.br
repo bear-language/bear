@@ -1,0 +1,22 @@
+// tests/hir/c50.br
+
+// `convertible_to_string` guards what a `String` takes, and works in other `requires` clauses
+
+import "std/string.br";
+
+struct S {}
+
+fn shout<T>(T val) -> std..String requires std..convertible_to_string::<T>() {
+    mut std..String s = std..String..from(val);
+    s.push('!');
+    return s;
+}
+
+fn main() {
+    var _ = shout(12);
+    var _ = shout(S{}); // oops
+    var _ = std..String..from(S{}); // oops
+    mut std..String s = {};
+    s.push_from(true);
+    s.push_from(S{}); // oops
+}

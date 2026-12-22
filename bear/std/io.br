@@ -1,0 +1,30 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/io.br
+
+mod std {
+
+deftype WriteError = BasicError;
+
+contract Write {
+    mt mut write([&]u8 from_buf) -> Res<usize, WriteError>;
+    mt mut flush() -> Res<void, WriteError>;
+}
+
+struct ContractError {
+    str what;
+}
+
+deftype ReadError = BasicError;
+
+contract Read {
+    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError>;
+}
+
+} // mod std

@@ -155,6 +155,7 @@ typedef enum token_type {
     TOK_ASSERT,                    // @assert
     TOK_IN_COMPT,                  // @in_compt
     TOK_DEBUG,                     // @debug
+    TOK_VOID_VALUE,                // @void
 
     // constructs
     TOK_REQUIRES,

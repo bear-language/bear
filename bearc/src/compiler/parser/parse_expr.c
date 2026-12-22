@@ -526,6 +526,8 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
         return parse_expr_nullary_builtin(p, TOK_IN_COMPT, AST_EXPR_IN_COMPT);
     case TOK_DEBUG:
         return parse_expr_nullary_builtin(p, TOK_DEBUG, AST_EXPR_DEBUG);
+    case TOK_VOID_VALUE:
+        return parse_expr_nullary_builtin(p, TOK_VOID_VALUE, AST_EXPR_VOID);
     default:
         break;
     }

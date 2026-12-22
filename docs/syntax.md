@@ -90,6 +90,7 @@
         - `@assert` `(` Expression \[, Expression]? `)`, parentheses may be elided
         - `@in_compt`
         - `@debug`
+        - `@void`
 #### Statements
 - *File*: TopLevelStatement(s)
 - Visibility: \[`pub` | `hid`]?

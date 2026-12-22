@@ -533,6 +533,8 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c47", 8);
     ASSERT_EQ_ERR("hir/c48", 7);
     ASSERT_EQ_ERR("hir/c49", 8);
+    ASSERT_EQ_ERR("hir/c50", 16);
+    ASSERT_EQ_ERR("hir/c51", 14);
 
     return TEST_RESULT;
 }

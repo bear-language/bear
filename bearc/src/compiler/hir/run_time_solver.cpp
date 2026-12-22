@@ -215,6 +215,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_DEBUG:
+    case AST_EXPR_VOID:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr, into_tid);
         // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     case AST_EXPR_IN_COMPT:
@@ -1737,6 +1738,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
     case AST_EXPR_TYPE_ID:
     case AST_EXPR_TYPE_TO_STR:
     case AST_EXPR_DEBUG:
+    case AST_EXPR_VOID:
         return ComptExprSolver{def_visitor}.solve_expr(fid, lctx.scope, expr);
         // ^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
     case AST_EXPR_IN_COMPT:
@@ -2603,17 +2605,6 @@ namespace {
         break;
     }
     return std::nullopt;
-}
-
-/// error at the operator + linked note with the operand's type
-void diag_invalid_unary_operand(Context& context, Span op_span, Span operand_span,
-                                TypeId operand_tid) {
-    auto d0 = context.emplace_diagnostic(op_span, diag_code::invalid_operand_for_unary_expression,
-                                         diag_type::error);
-    auto d1 = context.emplace_diagnostic_with_message_value(
-        operand_span, diag_code::value_is_of_type, diag_type::note,
-        DiagnosticTypeAfterMessage{.tid = operand_tid});
-    context.link_diagnostic(d0, d1);
 }
 } // namespace
 
