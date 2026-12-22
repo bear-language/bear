@@ -106,7 +106,7 @@
 
 #### language server / ContextDatabase stuff
 
-- [ ] go-to-def for imported files
+- [x] go-to-def for imported files
 
 - [ ] later: move bearls into bear repo. clean up code & try to bring over commits 
 

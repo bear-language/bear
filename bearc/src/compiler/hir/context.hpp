@@ -272,6 +272,9 @@ class Context {
     [[nodiscard]] OptId<DefId> look_up_variable(ScopeId scope, SymbolId sid) const;
     /// the directories a file's imports are looked for in, in order
     [[nodiscard]] std::vector<std::filesystem::path> import_dirs_for(FileId importer_id) const;
+    /// the file named by the string literal at an offset into an import, nullopt if there's none
+    [[nodiscard]] std::optional<std::filesystem::path> imported_file_at(FileId fid,
+                                                                        size_t offset) const;
     [[nodiscard]] OptId<DefId> look_up_type(ScopeId scope, SymbolId sid) const;
     [[nodiscard]] OptId<DefId> look_up_namespace(ScopeId scope, SymbolId sid) const;
     [[nodiscard]] OptId<DefId> look_up_local_variable(ScopeId scope, SymbolId sid) const;
@@ -1594,6 +1597,9 @@ class Context {
     [[nodiscard]] OptId<SymbolId> resolve_import_path(FileId importer_id, const ast_expr_t* path);
     /// parses every file reachable from `root_id` on a thread pool
     void prefetch_import_graph(FileId root_id);
+    /// doesn't touch the context, so it's thread safe. nullopt for bad escapes and missing files
+    [[nodiscard]] std::optional<std::filesystem::path>
+    try_resolve_import_lit(const token_t* path_tkn, std::string_view importer) const;
     using ImportPaths = llvm::SmallVector<std::pair<const ast_expr_t*, std::string>>;
     /// doesn't touch the context, so it's thread safe. paths that aren't literals go in `unsolved`
     [[nodiscard]] ImportPaths import_paths_of(const FileAst& ast, std::string_view path,

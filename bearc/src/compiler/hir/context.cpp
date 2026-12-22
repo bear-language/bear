@@ -1535,6 +1535,38 @@ OptId<SymbolId> Context::resolve_import_path(FileId importer_id, const ast_expr_
     return symbol_id(maybe_path.value().generic_string());
 }
 
+std::optional<std::filesystem::path>
+Context::try_resolve_import_lit(const token_t* path_tkn, std::string_view importer) const {
+    bool bad = false;
+    const std::string name
+        = decode_str_lit(path_tkn, [&bad](const char*, size_t, diag_code) { bad = true; });
+    if (bad) {
+        return std::nullopt;
+    }
+    return resolve_on_import_path(name, std::filesystem::path(importer).parent_path(), &args,
+                                  bear_dir);
+}
+
+std::optional<std::filesystem::path> Context::imported_file_at(FileId fid, size_t offset) const {
+    const ast_stmt_t* root = ast(fid).root();
+    if (!root) {
+        return std::nullopt;
+    }
+    const char* at = ast(fid).buffer() + offset;
+    for (size_t i = 0; i < root->stmt.file.stmts.len; i++) {
+        const ast_stmt_t* curr = root->stmt.file.stmts.start[i];
+        if (curr->type != AST_STMT_IMPORT) {
+            continue;
+        }
+        for (const token_t* tkn = curr->first; tkn <= curr->last; ++tkn) {
+            if (tkn->type == TOK_STR_LIT && at >= tkn->start && at < tkn->start + tkn->len) {
+                return try_resolve_import_lit(tkn, symbol(files.at(fid).path));
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 Context::ImportPaths Context::import_paths_of(const FileAst& ast, std::string_view path,
                                               std::vector<const ast_expr_t*>& unsolved) const {
     ImportPaths paths{};
@@ -1542,7 +1574,6 @@ Context::ImportPaths Context::import_paths_of(const FileAst& ast, std::string_vi
     if (!root) {
         return paths;
     }
-    const std::filesystem::path importer_dir = std::filesystem::path(path).parent_path();
     for (size_t i = 0; i < root->stmt.file.stmts.len; i++) {
         const ast_stmt* curr = root->stmt.file.stmts.start[i];
         if (curr->type != AST_STMT_IMPORT) {
@@ -1553,13 +1584,7 @@ Context::ImportPaths Context::import_paths_of(const FileAst& ast, std::string_vi
             unsolved.push_back(path_expr);
             continue;
         }
-        bool bad = false;
-        const std::string name = decode_str_lit(
-            path_expr->expr.literal.tkn, [&bad](const char*, size_t, diag_code) { bad = true; });
-        if (bad) {
-            continue;
-        }
-        if (auto resolved = resolve_on_import_path(name, importer_dir, &args, bear_dir)) {
+        if (auto resolved = try_resolve_import_lit(path_expr->expr.literal.tkn, path)) {
             paths.emplace_back(path_expr, resolved->generic_string());
         }
     }

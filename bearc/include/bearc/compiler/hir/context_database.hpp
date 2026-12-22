@@ -205,6 +205,12 @@ class ContextDatabase {
         return ctx->import_dirs_for(importer);
     }
 
+    /// the file named by the string literal at an offset into an import, nullopt if there's none
+    [[nodiscard]] std::optional<std::filesystem::path> imported_file_at(hir::FileId fid,
+                                                                        size_t offset) const {
+        return ctx->imported_file_at(fid, offset);
+    }
+
     /// how an `@` builtin (e.g. "@sizeof") is written and what it does, as markdown, nullopt if
     /// there's no such builtin
     [[nodiscard]] static std::optional<std::string> builtin_doc(std::string_view name);
