@@ -1,0 +1,35 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/stat_posix.br
+// everything but windows
+
+import "std/ctypes.br";
+import "std/c/platform_dependent/stat_linux.br" if std..target..OS is Linux
+    else "std/c/platform_dependent/stat_macos.br" if std..target..OS is MacOS
+    else "std/c/platform_dependent/stat_freebsd.br" if std..target..OS is FreeBSD
+    else "" if @static_assert(false, "std/c/posix/stat.br: unsupported os") else "";
+
+extern C {
+    fn stat(*char path, *mut CStat buf) -> i32;
+    fn fstat(i32 fd, *mut CStat buf) -> i32;
+    fn lstat(*char path, *mut CStat buf) -> i32;
+    fn fstatat(i32 dirfd, *char path, *mut CStat buf, i32 flags) -> i32;
+    fn chmod(*char path, CMode mode) -> i32;
+    fn fchmod(i32 fd, CMode mode) -> i32;
+    fn fchmodat(i32 dirfd, *char path, CMode mode, i32 flags) -> i32;
+    fn mkdir(*char path, CMode mode) -> i32;
+    fn mkdirat(i32 dirfd, *char path, CMode mode) -> i32;
+    fn mkfifo(*char path, CMode mode) -> i32;
+    fn mkfifoat(i32 dirfd, *char path, CMode mode) -> i32;
+    fn mknod(*char path, CMode mode, CDev dev) -> i32;
+    fn mknodat(i32 dirfd, *char path, CMode mode, CDev dev) -> i32;
+    fn umask(CMode mask) ~> CMode;
+    fn utimensat(i32 dirfd, *char path, *CTimespec times, i32 flags) -> i32;
+    fn futimens(i32 fd, *CTimespec times) -> i32;
+}

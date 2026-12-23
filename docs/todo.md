@@ -2,7 +2,7 @@
 
 #### priority
 
-- [ ] finish `std/fs.br`; write tests
+- [ ] finish `std/fs.br`; write tests; improve `std/print.br` stuff w/ better files
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
@@ -67,14 +67,6 @@
     - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
     - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
 
-- [ ] type-erased sink for `std..fmt`
-    - [ ] `struct Sink { *mut void ctx; fn(*mut void, [&]char) write; }`, w/ `.sink()` on `String`, `BufWriter<N>` (fd, flushes when full), and a stack-only `FixedBuf` (truncates)
-    - [ ] `format_into` writes to a `Sink` instead of a duck-typed `W` (one indirect call per write, no per-sink instances)
-    - [ ] `fmt..print`/`println` = stack `BufWriter` + `format_into` + `flush` (still one `write` per print, no heap); `format`/`String..from_fmt` stay as wrappers
-    - [ ] `contract Format { mt fmt(&mut Sink out, &Spec spec); }` for user types, w/ a pad helper for types that ignore the spec
-    - [ ] write errors: `BufWriter` records them and `flush()` reports (until variants are lowered)
-    - [ ] move printability from `String has From<T>` to `Format` (keep `From<T>` for conversions)
-
 - [ ] function purity recording, see TODO in `may_have_side_effects`
     - [ ] automatic detection 
     - [ ] enforce user defined `pure` functions (new keyword)
@@ -128,6 +120,10 @@
 ```
 
 #### misc. backends
+- [ ] `std..target..ARCH`: handle the target arch properly, akin to `std..target..OS`
+    - [ ] linux arm64 needs a different `CStat` layout, `O_DIRECTORY`, and `O_NOFOLLOW` in `std/c/platform_dependent/`; for now they're x86-64 only 
+    - [ ] if i feel like it: intel macs need annoying `$INODE64` symbols for `stat`/`fstat`/`lstat`
+
 - [ ] get `--target=foo-foo-foo` or whatever working 
 - [ ] figure out emscripten backend for online demos
 - [ ] C backend for fun

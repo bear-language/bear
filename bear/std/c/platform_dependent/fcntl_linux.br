@@ -1,0 +1,32 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/fcntl_linux.br
+// x86-64
+
+compt i32 O_CREAT = 64;
+compt i32 O_EXCL = 128;
+compt i32 O_NOCTTY = 256;
+compt i32 O_TRUNC = 512;
+compt i32 O_APPEND = 1024;
+compt i32 O_NONBLOCK = 2048;
+compt i32 O_DSYNC = 4096;
+compt i32 O_DIRECTORY = 65536;
+compt i32 O_NOFOLLOW = 131072;
+compt i32 O_CLOEXEC = 524288;
+compt i32 O_SYNC = 1052672;
+/// only windows has a text mode
+compt i32 O_BINARY = 0;
+
+compt i32 F_DUPFD_CLOEXEC = 1030;
+
+compt i32 AT_FDCWD = -100;
+compt i32 AT_SYMLINK_NOFOLLOW = 256;
+compt i32 AT_REMOVEDIR = 512;
+compt i32 AT_EACCESS = 512;
+compt i32 AT_SYMLINK_FOLLOW = 1024;

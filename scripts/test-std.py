@@ -56,6 +56,8 @@ RUN_TESTS = [
     (["std/functional_cg.br"], 42),
     (["std/functional_cg.br", "-g"], 42),
     (["std/multiarrlist_cg.br", "-g"], 0),
+    (["std/fs_cg.br"], 42),
+    (["std/fs_cg.br", "-g"], 42),
 ]
 
 DIAG_TESTS = [

@@ -1,0 +1,56 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/stat_macos.br
+
+import "std/ctypes.br";
+
+struct CStat has Default {
+    i32 st_dev;
+    u16 st_mode;
+    u16 st_nlink;
+    CIno st_ino;
+    CUid st_uid;
+    CGid st_gid;
+    i32 st_rdev;
+    CTimespec st_atim;
+    CTimespec st_mtim;
+    CTimespec st_ctim;
+    CTimespec st_birthtim;
+    COff st_size;
+    CBlkcnt st_blocks;
+    i32 st_blksize;
+    u32 st_flags;
+    u32 st_gen;
+    i32 _pad0;
+    [2]i64 _reserved;
+
+    fn default() -> Self => Self{
+        .st_dev = 0,
+        .st_mode = 0,
+        .st_nlink = 0,
+        .st_ino = 0,
+        .st_uid = 0,
+        .st_gid = 0,
+        .st_rdev = 0,
+        .st_atim = CTimespec..default(),
+        .st_mtim = CTimespec..default(),
+        .st_ctim = CTimespec..default(),
+        .st_birthtim = CTimespec..default(),
+        .st_size = 0,
+        .st_blocks = 0,
+        .st_blksize = 0,
+        .st_flags = 0,
+        .st_gen = 0,
+        ._pad0 = 0,
+        ._reserved = [0, 0],
+    }
+}
+
+compt CLong UTIME_NOW = -1;
+compt CLong UTIME_OMIT = -2;

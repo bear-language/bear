@@ -1,0 +1,55 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/stat_windows.br
+
+import "std/ctypes.br";
+
+/// `struct _stat64`
+struct CStat has Default {
+    u32 st_dev;
+    u16 st_ino;
+    u16 st_mode;
+    i16 st_nlink;
+    i16 st_uid;
+    i16 st_gid;
+    u32 st_rdev;
+    COff st_size;
+    CTime st_atime;
+    CTime st_mtime;
+    CTime st_ctime;
+
+    fn default() -> Self => Self{
+        .st_dev = 0,
+        .st_ino = 0,
+        .st_mode = 0,
+        .st_nlink = 0,
+        .st_uid = 0,
+        .st_gid = 0,
+        .st_rdev = 0,
+        .st_size = 0,
+        .st_atime = 0,
+        .st_mtime = 0,
+        .st_ctime = 0,
+    }
+}
+
+extern C {
+    fn _stat64(*char path, *mut CStat buf) -> i32;
+    fn _fstat64(i32 fd, *mut CStat buf) -> i32;
+    fn _chmod(*char path, i32 mode) -> i32;
+    fn _mkdir(*char path) -> i32;
+    fn _umask(i32 mask) ~> i32;
+}
+
+fn stat(*char path, *mut CStat buf) -> i32 => _stat64(path, buf)
+fn fstat(i32 fd, *mut CStat buf) -> i32 => _fstat64(fd, buf)
+fn chmod(*char path, CMode mode) -> i32 => _chmod(path, mode as i32)
+/// windows has no mode for directories
+fn mkdir(*char path, CMode _mode) -> i32 => _mkdir(path)
+fn umask(CMode mask) ~> CMode => _umask(mask as i32) as CMode

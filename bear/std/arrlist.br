@@ -93,6 +93,20 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
 
     mt to_slice() -> [&]T => self.elems[0...self.sz]
 
+    mt mut to_slice_mut() -> [&]mut T => self.elems[0...self.sz]
+
+    /// allocated but uninitialized room past the last element
+    mt mut spare_slice_mut() -> [&]mut T
+        => self.elems[self.sz...(self.sz if self.elems == null else self.cap)]
+
+    /// everything below `n` must already be initialized; elements past `n` aren't destructed
+    mt mut set_size(usize n) {
+        if n > self.sz && (self.elems == null || n > self.cap) {
+            @panic("std..ArrList: size exceeds capacity");
+        }
+        self.sz = n;
+    }
+
     mt capacity() -> usize => self.cap
 
     mt mut push(T elem) {

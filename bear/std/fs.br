@@ -46,9 +46,9 @@ struct File has Write + Read + Destruct {
     hid compt CMode NEW_FILE_MODE = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
 
     hid fn open_with(&String path, i32 flags) -> Res<Self, OpenError> {
-        mut i32 fd = ..open(path.cstr(), flags | O_CLOEXEC, NEW_FILE_MODE);
+        mut i32 fd = ..open(path.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
         while fd < 0 && errno() == EINTR {
-            fd = ..open(path.cstr(), flags | O_CLOEXEC, NEW_FILE_MODE);
+            fd = ..open(path.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
         }
         if fd < 0 {
             return Err(OpenError{.what = "std..fs..File: open failed"});
@@ -123,7 +123,7 @@ struct File has Write + Read + Destruct {
     
     deftype SeekError = BasicError;
 
-    mt mut seek(SeekFrom from_offset) -> Res<isize, SeekError> {
+    mt mut seek(SeekFrom from_offset) ~> Res<isize, SeekError> {
         isize res = match from_offset {
             Start(isize i) => ..lseek(self.fd, i, SEEK_SET),
             End(isize i) => ..lseek(self.fd, i, SEEK_END),
@@ -138,17 +138,44 @@ struct File has Write + Read + Destruct {
     }
 
     // length in bytes
-    mt length() -> Res<i64> {
+    mt length() -> Res<i64, BasicError> {
         mut CStat st;
         if (..fstat(self.fd, ^mut st) == -1) {
-            return Ok(-1 as i64);
+            return Err(BasicError{.what = "std..fs..File: length failed"});
         }
         return Ok(st.st_size);
     }
 }
 
-fn read_to_bytes::<P has ConvertibleToString>(P path) -> ArrList<u8> {
-    @todo;
+fn read_to_bytes::<P has ConvertibleToString>(P path) -> Res<ArrList<u8>, ReadError> {
+    return match File..open(@forward(path)) {
+        Ok(mut File f) => {
+            var len_res = f.length();
+            if len_res is Err(var e) {
+                return Err(ReadError{.what = e.what});
+            }
+            mut ArrList::u8 out;
+            // the length is a hint; extra byte lets EOF w/o growing
+            out.realloc(len_res.force() as usize + 1);
+            while true {
+                if out.size() == out.capacity() {
+                    out.realloc(out.capacity() * 2);
+                }
+                usize room = out.capacity() - out.size();
+                var read_res = f.read(out.spare_slice_mut());
+                if read_res is Err(var e) {
+                    return Err(ReadError{.what = e.what});
+                }
+                usize n = read_res.force();
+                out.set_size(out.size() + n);
+                if n < room {
+                    break;
+                }
+            }
+            return Ok(out);
+        },
+        Err => Err(ReadError{.what = "std..fs..read_to_bytes: error opening file"}),
+    };
 }
 
 fn read_to_string::<P has ConvertibleToString>(P path) -> String {

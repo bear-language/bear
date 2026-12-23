@@ -1,0 +1,31 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/fcntl_freebsd.br
+
+compt i32 O_CREAT = 512;
+compt i32 O_EXCL = 2048;
+compt i32 O_NOCTTY = 32768;
+compt i32 O_TRUNC = 1024;
+compt i32 O_APPEND = 8;
+compt i32 O_NONBLOCK = 4;
+compt i32 O_DSYNC = 16777216;
+compt i32 O_DIRECTORY = 131072;
+compt i32 O_NOFOLLOW = 256;
+compt i32 O_CLOEXEC = 1048576;
+compt i32 O_SYNC = 128;
+/// only windows has a text mode
+compt i32 O_BINARY = 0;
+
+compt i32 F_DUPFD_CLOEXEC = 17;
+
+compt i32 AT_FDCWD = -100;
+compt i32 AT_SYMLINK_NOFOLLOW = 512;
+compt i32 AT_REMOVEDIR = 2048;
+compt i32 AT_EACCESS = 256;
+compt i32 AT_SYMLINK_FOLLOW = 1024;

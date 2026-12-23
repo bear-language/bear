@@ -1,0 +1,90 @@
+// tests/std/fs_cg.br
+
+import "std/fs.br";
+import "std/string.br";
+import "std/arrlist.br";
+import "std/c/posix/unistd.br";
+
+// tests run in parallel, so give give procs unique files
+fn path() -> std..String {
+    mut std..String s = std..String..from("bear_std_fs_cg_");
+    s.push_from(&std..String..from(getpid() as i64));
+    return s;
+}
+
+fn write_n(usize n) -> bool {
+    mut std..ArrList::u8 bytes;
+    for var i in 0...n {
+        bytes.push((i % 251) as u8);
+    }
+    mut std..fs..File f = std..fs..File..create(path()).force();
+    return f.write(bytes.to_slice()).force() == n;
+}
+
+fn reads_back(usize n) -> bool {
+    if !write_n(n) {
+        return false;
+    }
+    var bytes = std..fs..read_to_bytes(path()).force();
+    if bytes.size() != n {
+        return false;
+    }
+    for var i in 0...n {
+        if bytes.to_slice()[i] != (i % 251) as u8 {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn size_is(i64 n) -> bool => std..fs..File..open(path()).force().length().force() == n
+
+fn appends() -> bool {
+    if !write_n(5) {
+        return false;
+    }
+    {
+        mut std..fs..File f = std..fs..File..open_as(path(), std..fs..File..OpenFlags..Append).force();
+        mut std..ArrList::u8 more;
+        more.push_with(98 as u8, 101 as u8, 97 as u8, 114 as u8);
+        if f.write(more.to_slice()).force() != 4 {
+            return false;
+        }
+    }
+    var bytes = std..fs..read_to_bytes(path()).force();
+    return bytes.size() == 9 && bytes.to_slice()[4] == 4 && bytes.to_slice()[5] == 98;
+}
+
+fn create_new_works() -> bool {
+    return std..fs..File..create_new(path()) is Ok && std..fs..File..create_new(path()) is Err;
+}
+
+fn fails(std..String p) -> bool => std..fs..read_to_bytes(@forward(p)) is Err
+
+fn main() -> i32 {
+    if !reads_back(0) {
+        return 1;
+    }
+    if !reads_back(11) {
+        return 2;
+    }
+    if !reads_back(100000) {
+        return 3;
+    }
+    if !reads_back(3) || !size_is(3) { // shorter, so it must have been truncated
+        return 6;
+    }
+    if !appends() || !size_is(9) {
+        return 7;
+    }
+    if unlink(path().cstr()) != 0 || !fails(path()) {
+        return 4;
+    }
+    if !fails(std..String..from(".")) { // dir 
+        return 5;
+    }
+    if !create_new_works() || unlink(path().cstr()) != 0 {
+        return 8;
+    }
+    return 42;
+}

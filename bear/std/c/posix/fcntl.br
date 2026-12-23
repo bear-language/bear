@@ -9,35 +9,22 @@
 // std/c/posix/fcntl.br
 
 import "std/ctypes.br";
+import "std/c/platform_dependent/fcntl_linux.br" if std..target..OS is Linux
+    else "std/c/platform_dependent/fcntl_macos.br" if std..target..OS is MacOS
+    else "std/c/platform_dependent/fcntl_freebsd.br" if std..target..OS is FreeBSD
+    else "std/c/platform_dependent/fcntl_windows.br" if std..target..OS is Windows
+    else "" if @static_assert(false, "std/c/posix/fcntl.br: unsupported os") else "";
 
 compt i32 O_RDONLY = 0;
 compt i32 O_WRONLY = 1;
 compt i32 O_RDWR = 2;
-compt i32 O_CREAT = 64;
-compt i32 O_EXCL = 128;
-compt i32 O_NOCTTY = 256;
-compt i32 O_TRUNC = 512;
-compt i32 O_APPEND = 1024;
-compt i32 O_NONBLOCK = 2048;
-compt i32 O_DSYNC = 4096;
-compt i32 O_DIRECTORY = 65536;
-compt i32 O_NOFOLLOW = 131072;
-compt i32 O_CLOEXEC = 524288;
-compt i32 O_SYNC = 1052672;
 
 compt i32 F_DUPFD = 0;
 compt i32 F_GETFD = 1;
 compt i32 F_SETFD = 2;
 compt i32 F_GETFL = 3;
 compt i32 F_SETFL = 4;
-compt i32 F_DUPFD_CLOEXEC = 1030;
 compt i32 FD_CLOEXEC = 1;
-
-compt i32 AT_FDCWD = -100;
-compt i32 AT_SYMLINK_NOFOLLOW = 256;
-compt i32 AT_REMOVEDIR = 512;
-compt i32 AT_EACCESS = 512;
-compt i32 AT_SYMLINK_FOLLOW = 1024;
 
 extern C {
     fn open(*char path, i32 flags, ...) -> i32;
