@@ -683,7 +683,9 @@ inline bool diag_if_too_many_decomps(Context& ctx, Span decomp_span, DefId varia
 
 inline bool decomp_type_matches(Context& ctx, TypeId written_tid, DefId member_did) {
     const TypeId needed_tid = ctx.def(member_did).as<DefVariable>().type_id;
-    if (ctx.type_inferable_as(written_tid, needed_tid)) {
+    // top-level `mut` only makes the binding mutable
+    if (ctx.type_inferable_as(ctx.without_binding_mut(written_tid),
+                              ctx.without_binding_mut(needed_tid))) {
         return true;
     }
     const auto d0 = ctx.emplace_diagnostic_with_message_value(

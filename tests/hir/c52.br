@@ -1,0 +1,62 @@
+// tests/hir/c52.br
+
+// `mut` on a decomposed variant member only makes the binding mutable
+
+struct Counter {
+    i32 n;
+    mt mut bump() => self.n += 1
+}
+
+variant V {
+    A(i32 x),
+    B(Counter c),
+    C(&i32 r),
+}
+
+fn take(V v) -> i32 {
+    return match v {
+        A(mut i32 x) => {
+            x += 1;
+            return x;
+        },
+        B(mut Counter c) => {
+            c.bump();
+            return c.n;
+        },
+        C(&i32 r) => r,
+    };
+}
+
+fn take_var(V v) -> i32 {
+    if v is A(mut var x) {
+        x += 1;
+        return x;
+    }
+    if v is B(mut var c) {
+        c.bump();
+        return c.n;
+    }
+    return 0;
+}
+
+fn immut(V v) {
+    match v {
+        A(i32 x) => x += 1, // oops
+        B(var c) => c.bump(), // oops
+        else => @void,
+    };
+}
+
+fn wrong(V v) -> i32 => match v {
+    A(mut i64 x) => 1, // oops
+    else => 0,
+}
+
+compt i32 K = match V..A(3) {
+    A(mut i32 x) => x,
+    else => 0,
+};
+
+fn main() {
+    @static_assert(K == 3);
+}

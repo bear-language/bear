@@ -2455,7 +2455,7 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
         const Span span{context, fid, var->first, var->last};
         ExecId rhs_eid = context.emplace_exec(
             ExecMemberAccess{.owner = variant_eid, .member = member_did}, span);
-        TypeId tid = member_tid;
+        TypeId tid = context.with_mut(member_tid, written_ty.mut);
         if (by_ref) {
             const auto maybe_borrow
                 = try_checked_borrow(context, rhs_eid, context.ref_is_mut(written_ty), span);
