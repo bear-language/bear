@@ -9,6 +9,7 @@
 // std/cstd.br
 
 import "std/c/ctype.br";
+import "std/c/errno.br";
 import "std/c/locale.br";
 import "std/c/math.br";
 import "std/c/signal.br";

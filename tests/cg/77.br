@@ -1,0 +1,18 @@
+// tests/cg/77.br
+
+// `@forward` is a grouping at compt
+
+compt i32 A = @forward(40);
+compt i32 B = @forward((A)) + @forward(1);
+compt var C = @forward(B);
+compt bool D = @forward(true) && !@forward(false);
+
+fn pass<T>(T x) -> T => @forward(x)
+compt i32 E = pass(C);
+
+fn main() -> i32 {
+    compt i32 local = @forward(E) + 1;
+    if compt !D { return 1; }
+    [@forward(2)]i32 arr = [0, 0];
+    return local + arr.len as i32 - 2;
+}

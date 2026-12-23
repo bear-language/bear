@@ -1,0 +1,49 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/errno.br
+
+import "std/c/platform_dependent/errno_linux.br" if std..target..OS is Linux
+    else "std/c/platform_dependent/errno_bsd.br" if std..target..OS is MacOS
+                                                    || std..target..OS is FreeBSD
+    else "std/c/platform_dependent/errno_windows.br" if std..target..OS is Windows
+    else "" if @static_assert(false, "std/c/errno.br: unsupported os") else "";
+
+compt i32 EPERM = 1;
+compt i32 ENOENT = 2;
+compt i32 ESRCH = 3;
+compt i32 EINTR = 4;
+compt i32 EIO = 5;
+compt i32 ENXIO = 6;
+compt i32 E2BIG = 7;
+compt i32 ENOEXEC = 8;
+compt i32 EBADF = 9;
+compt i32 ECHILD = 10;
+compt i32 EWOULDBLOCK = EAGAIN;
+compt i32 ENOMEM = 12;
+compt i32 EACCES = 13;
+compt i32 EFAULT = 14;
+compt i32 EBUSY = 16;
+compt i32 EEXIST = 17;
+compt i32 EXDEV = 18;
+compt i32 ENODEV = 19;
+compt i32 ENOTDIR = 20;
+compt i32 EISDIR = 21;
+compt i32 EINVAL = 22;
+compt i32 ENFILE = 23;
+compt i32 EMFILE = 24;
+compt i32 ENOTTY = 25;
+compt i32 EFBIG = 27;
+compt i32 ENOSPC = 28;
+compt i32 ESPIPE = 29;
+compt i32 EROFS = 30;
+compt i32 EMLINK = 31;
+compt i32 EPIPE = 32;
+compt i32 EDOM = 33;
+compt i32 ERANGE = 34;
+

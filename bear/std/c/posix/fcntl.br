@@ -1,0 +1,47 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/posix/fcntl.br
+
+import "std/ctypes.br";
+
+compt i32 O_RDONLY = 0;
+compt i32 O_WRONLY = 1;
+compt i32 O_RDWR = 2;
+compt i32 O_CREAT = 64;
+compt i32 O_EXCL = 128;
+compt i32 O_NOCTTY = 256;
+compt i32 O_TRUNC = 512;
+compt i32 O_APPEND = 1024;
+compt i32 O_NONBLOCK = 2048;
+compt i32 O_DSYNC = 4096;
+compt i32 O_DIRECTORY = 65536;
+compt i32 O_NOFOLLOW = 131072;
+compt i32 O_CLOEXEC = 524288;
+compt i32 O_SYNC = 1052672;
+
+compt i32 F_DUPFD = 0;
+compt i32 F_GETFD = 1;
+compt i32 F_SETFD = 2;
+compt i32 F_GETFL = 3;
+compt i32 F_SETFL = 4;
+compt i32 F_DUPFD_CLOEXEC = 1030;
+compt i32 FD_CLOEXEC = 1;
+
+compt i32 AT_FDCWD = -100;
+compt i32 AT_SYMLINK_NOFOLLOW = 256;
+compt i32 AT_REMOVEDIR = 512;
+compt i32 AT_EACCESS = 512;
+compt i32 AT_SYMLINK_FOLLOW = 1024;
+
+extern C {
+    fn open(*char path, i32 flags, ...) -> i32;
+    fn openat(i32 dirfd, *char path, i32 flags, ...) -> i32;
+    fn creat(*char path, CMode mode) -> i32;
+    fn fcntl(i32 fd, i32 cmd, ...) -> i32;
+}

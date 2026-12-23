@@ -17,3 +17,21 @@ deftype CClock = i64;
 deftype CSSize = i64;
 deftype CStr = *char;
 deftype CPthread = u64;
+deftype CPid = i32;
+deftype COff = i64;
+deftype CUid = u32;
+deftype CGid = u32;
+deftype CUSeconds = u32;
+deftype CMode = u32;
+deftype CDev = u64;
+deftype CIno = u64;
+deftype CNlink = u64;
+deftype CBlksize = i64;
+deftype CBlkcnt = i64;
+
+struct CTimespec has Default {
+    CTime tv_sec;
+    CLong tv_nsec;
+
+    fn default() -> Self => Self{.tv_sec = 0, .tv_nsec = 0}
+}

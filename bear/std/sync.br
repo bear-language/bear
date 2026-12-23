@@ -9,7 +9,7 @@
 // std/sync.br
 
 import "std/c/stdlib.br";
-import "std/posix.br";
+import "std/c/posix/pthread.br";
 import "std/memory.br";
 import "std/function.br";
 

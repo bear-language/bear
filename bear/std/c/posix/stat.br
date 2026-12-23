@@ -1,0 +1,91 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/posix/stat.br
+
+import "std/ctypes.br";
+
+struct CStat has Default {
+    CDev st_dev;
+    CIno st_ino;
+    CNlink st_nlink;
+    CMode st_mode;
+    CUid st_uid;
+    CGid st_gid;
+    i32 _pad0;
+    CDev st_rdev;
+    COff st_size;
+    CBlksize st_blksize;
+    CBlkcnt st_blocks;
+    CTimespec st_atim;
+    CTimespec st_mtim;
+    CTimespec st_ctim;
+    [3]i64 _reserved;
+
+    fn default() -> Self => Self{.st_dev = 0, .st_ino = 0, .st_nlink = 0, .st_mode = 0,
+                                 .st_uid = 0, .st_gid = 0, ._pad0 = 0, .st_rdev = 0,
+                                 .st_size = 0, .st_blksize = 0, .st_blocks = 0,
+                                 .st_atim = CTimespec..default(),
+                                 .st_mtim = CTimespec..default(),
+                                 .st_ctim = CTimespec..default(), ._reserved = [0, 0, 0]}
+}
+
+compt CMode S_IFMT = 61440;
+compt CMode S_IFSOCK = 49152;
+compt CMode S_IFLNK = 40960;
+compt CMode S_IFREG = 32768;
+compt CMode S_IFBLK = 24576;
+compt CMode S_IFDIR = 16384;
+compt CMode S_IFCHR = 8192;
+compt CMode S_IFIFO = 4096;
+
+compt CMode S_ISUID = 2048;
+compt CMode S_ISGID = 1024;
+compt CMode S_ISVTX = 512;
+compt CMode S_IRWXU = 448;
+compt CMode S_IRUSR = 256;
+compt CMode S_IWUSR = 128;
+compt CMode S_IXUSR = 64;
+compt CMode S_IRWXG = 56;
+compt CMode S_IRGRP = 32;
+compt CMode S_IWGRP = 16;
+compt CMode S_IXGRP = 8;
+compt CMode S_IRWXO = 7;
+compt CMode S_IROTH = 4;
+compt CMode S_IWOTH = 2;
+compt CMode S_IXOTH = 1;
+
+compt CLong UTIME_NOW = 1073741823;
+compt CLong UTIME_OMIT = 1073741822;
+
+fn S_ISREG(CMode m) -> bool => (m & S_IFMT) == S_IFREG
+fn S_ISDIR(CMode m) -> bool => (m & S_IFMT) == S_IFDIR
+fn S_ISLNK(CMode m) -> bool => (m & S_IFMT) == S_IFLNK
+fn S_ISCHR(CMode m) -> bool => (m & S_IFMT) == S_IFCHR
+fn S_ISBLK(CMode m) -> bool => (m & S_IFMT) == S_IFBLK
+fn S_ISFIFO(CMode m) -> bool => (m & S_IFMT) == S_IFIFO
+fn S_ISSOCK(CMode m) -> bool => (m & S_IFMT) == S_IFSOCK
+
+extern C {
+    fn stat(*char path, *mut CStat buf) -> i32;
+    fn fstat(i32 fd, *mut CStat buf) -> i32;
+    fn lstat(*char path, *mut CStat buf) -> i32;
+    fn fstatat(i32 dirfd, *char path, *mut CStat buf, i32 flags) -> i32;
+    fn chmod(*char path, CMode mode) -> i32;
+    fn fchmod(i32 fd, CMode mode) -> i32;
+    fn fchmodat(i32 dirfd, *char path, CMode mode, i32 flags) -> i32;
+    fn mkdir(*char path, CMode mode) -> i32;
+    fn mkdirat(i32 dirfd, *char path, CMode mode) -> i32;
+    fn mkfifo(*char path, CMode mode) -> i32;
+    fn mkfifoat(i32 dirfd, *char path, CMode mode) -> i32;
+    fn mknod(*char path, CMode mode, CDev dev) -> i32;
+    fn mknodat(i32 dirfd, *char path, CMode mode, CDev dev) -> i32;
+    fn umask(CMode mask) ~> CMode;
+    fn utimensat(i32 dirfd, *char path, *CTimespec times, i32 flags) -> i32;
+    fn futimens(i32 fd, *CTimespec times) -> i32;
+}

@@ -8,7 +8,7 @@
 
 // std/print.br
 
-import "std/posix.br";
+import "std/c/posix/unistd.br";
 import "std/string.br";
 
 mod std {

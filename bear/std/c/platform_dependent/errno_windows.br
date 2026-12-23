@@ -1,0 +1,17 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/errno_windows.br
+
+compt i32 EAGAIN = 11;
+
+extern C {
+    fn _errno() -> *mut i32;
+}
+
+fn errno() -> i32 => _errno().*

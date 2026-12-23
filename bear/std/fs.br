@@ -8,46 +8,142 @@
 
 // std/fs.br
 
+import "std/arrlist.br";
 import "std/string.br";
 import "std/io.br";
+import "std/c/errno.br";
+import "std/c/posix/fcntl.br";
+import "std/c/posix/unistd.br";
+import "std/c/posix/stat.br";
 
 mod std {
 
 /// contains standard library functions and types for operating on files
 mod fs {
 
-struct File has Write + Read { 
-    /// TODO: factor out platform-dependent behavior into another file
+struct File has Write + Read + Destruct { 
     hid i32 fd;
-    fn create::<P has ConvertibleToString >(P file_path) requires convertible_to_string::<P>() {
-        @todo;
-    }
-    fn open::<P has ConvertibleToString>(P file_path) -> Res<Self> {
-        @todo;
-    }
-    fn open_as::<P has ConvertibleToString>(P file_path, OpenOptions choice) -> Res<Self> {
-        @todo;
-    }
-    fn create_new::<P has ConvertibleToString>(P file_path) -> Res<Self> {
-        @todo;
-    }
-
-    variant OpenOptions {
+   
+    variant OpenFlags {
         Read,
         Write,
-        Append,
         ReadWrite,
-    }
-    
-    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
-        @todo;
-    }
-    mt mut flush() -> Res<void, WriteError> {
-        @todo;
+        Append,
+        ReadAppend,
     }
 
+    variant SeekFrom {
+        Start(isize),
+        End(isize),
+        Current(isize),
+    }
+    
+    fn from_fd(i32 fd) -> Self => {.fd = fd}
+
+    deftype OpenError = BasicError;
+
+    /// rw-rw-rw-, before the umask
+    hid compt CMode NEW_FILE_MODE = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+
+    hid fn open_with(&String path, i32 flags) -> Res<Self, OpenError> {
+        mut i32 fd = ..open(path.cstr(), flags | O_CLOEXEC, NEW_FILE_MODE);
+        while fd < 0 && errno() == EINTR {
+            fd = ..open(path.cstr(), flags | O_CLOEXEC, NEW_FILE_MODE);
+        }
+        if fd < 0 {
+            return Err(OpenError{.what = "std..fs..File: open failed"});
+        }
+        return Ok(Self..from_fd(fd));
+    }
+
+    /// opens for writing, creating it or truncating it
+    fn create::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
+        => open_with(&String..from(file_path), O_WRONLY | O_CREAT | O_TRUNC)
+
+    /// opens for reading
+    fn open::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
+        => open_with(&String..from(file_path), O_RDONLY)
+
+    fn open_as::<P has ConvertibleToString>(P file_path, OpenFlags choice)
+        -> Res<Self, OpenError> {
+        i32 flags = match choice {
+            Read => O_RDONLY,
+            Write => O_WRONLY,
+            ReadWrite => O_RDWR,
+            Append => O_WRONLY | O_APPEND,
+            ReadAppend => O_RDWR | O_APPEND,
+        };
+        return open_with(&String..from(file_path), flags);
+    }
+
+    /// opens for reading and writing, failing if it already exists
+    fn create_new::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
+        => open_with(&String..from(file_path), O_RDWR | O_CREAT | O_EXCL)
+
+    /// writes all of `from_buf`
+    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
+        mut usize done = 0;
+        while done < from_buf.len {
+            CSSize n = ..write(self.fd, ^from_buf[done] as *void, from_buf.len - done);
+            if n < 0 && errno() == EINTR {
+                continue;
+            }
+            if n <= 0 {
+                return Err(WriteError{.what = "std..fs..File: write failed"});
+            }
+            done += n as usize;
+        }
+        return Ok(done);
+    }
+
+    /// writes are unbuffered, so flushing is a no-op
+    mt mut flush() -> Res<void, WriteError> {
+        var _ = self.fd;
+        return Ok(@void);
+    }
+
+    /// reads until `into_buf` is full or reaches EOF 
     mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> {
-        @todo;
+        mut usize done = 0;
+        while done < into_buf.len {
+            CSSize n = ..read(self.fd, ^mut into_buf[done] as *mut void, into_buf.len - done);
+            if n < 0 && errno() == EINTR {
+                continue;
+            }
+            if n < 0 {
+                return Err(ReadError{.what = "std..fs..File: read failed"});
+            }
+            if n == 0 {
+                break;
+            }
+            done += n as usize;
+        }
+        return Ok(done);
+    }
+    
+    deftype SeekError = BasicError;
+
+    mt mut seek(SeekFrom from_offset) -> Res<isize, SeekError> {
+        isize res = match from_offset {
+            Start(isize i) => ..lseek(self.fd, i, SEEK_SET),
+            End(isize i) => ..lseek(self.fd, i, SEEK_END),
+            Current(isize i) => ..lseek(self.fd, i, SEEK_CUR),
+        };
+        
+        return Ok(res) if res >= 0 else Err(SeekError{.what = "std..fs..File: seek failed"});
+    }
+
+    mt mut destruct() {
+        ..close(self.fd);
+    }
+
+    // length in bytes
+    mt length() -> Res<i64> {
+        mut CStat st;
+        if (..fstat(self.fd, ^mut st) == -1) {
+            return Ok(-1 as i64);
+        }
+        return Ok(st.st_size);
     }
 }
 
@@ -72,6 +168,43 @@ fn rename::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 from, P2 
 }
 
 fn remove_file::<P has ConvertibleToString>(P path) {
+    @todo;
+}
+
+deftype Error = BasicError;
+
+/// fails if the parent doesn't exist or `path` already does
+fn create_dir::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+    @todo;
+}
+
+/// creates `path` and any missing parents
+fn create_dir_recursive::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+    @todo;
+}
+
+/// fails if `path` isn't empty
+fn remove_dir::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+    @todo;
+}
+
+/// removes `path` and within it
+fn remove_dir_all::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+    @todo;
+}
+
+/// names of the entries in `path`, w/o `.` and `..`
+fn read_dir::<P has ConvertibleToString>(P path) -> Res<ArrList<String>, Error> {
+    @todo;
+}
+
+/// follows symlinks
+fn metadata::<P has ConvertibleToString>(P path) -> Res<CStat, Error> {
+    @todo;
+}
+
+fn hard_link::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 src, P2 dst)
+    -> Res<void, Error> {
     @todo;
 }
 

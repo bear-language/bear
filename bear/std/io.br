@@ -17,10 +17,6 @@ contract Write {
     mt mut flush() -> Res<void, WriteError>;
 }
 
-struct ContractError {
-    str what;
-}
-
 deftype ReadError = BasicError;
 
 contract Read {

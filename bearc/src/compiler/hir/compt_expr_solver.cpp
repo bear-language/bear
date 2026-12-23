@@ -39,8 +39,9 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
         return {};
     }
 
-    while (expr->type == AST_EXPR_GROUPING) {
-        expr = expr->expr.grouping.expr;
+    while (expr->type == AST_EXPR_GROUPING || expr->type == AST_EXPR_FORWARD) {
+        expr = expr->type == AST_EXPR_GROUPING ? expr->expr.grouping.expr
+                                               : expr->expr.ptr_intrinsic.ptr;
     }
 
     if (expr->type == AST_EXPR_PACK_ELEM) {
@@ -462,6 +463,9 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
                                         into_tid);
         break;
     }
+    case AST_EXPR_FORWARD:
+        return solve_builtin_compt_expr(fid, scope, expr->expr.ptr_intrinsic.ptr, into_builtin,
+                                        into_tid);
     case AST_EXPR_PRE_UNARY: {
         // eventually allow sizeof, allignof
         token_type_e t = expr->expr.unary.op->type;
@@ -679,7 +683,6 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
-    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_STATICS_OF:
@@ -1013,6 +1016,7 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         maybe_eid = solve_expr_binary(fid, scope, expr);
         break;
     case AST_EXPR_GROUPING:
+    case AST_EXPR_FORWARD:
         maybe_eid = solve_expr(fid, scope, expr);
         break;
     case AST_EXPR_MATCH:
@@ -1116,7 +1120,6 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_PTR_WRITE:
     case AST_EXPR_PTR_READ:
     case AST_EXPR_FORGET:
-    case AST_EXPR_FORWARD:
     case AST_EXPR_PACK_EXPAND:
     case AST_EXPR_PACK_ELEM:
     case AST_EXPR_INVALID:

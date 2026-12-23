@@ -1089,18 +1089,16 @@ variant Opt<T> {
     None,
 
     fn force(Self self) -> T => match(self) {
-        Some(T t) => t if compt @same_type(T, decay T)
-                     else &mut t if compt @same_type(T, &mut decay T) else &t,
+        Some(T t) => @forward(t),
         None => @panic("forced a None"),
     };
 }
-variant Res<T, E = BasicError> {
+variant Res<T, E = void> {
     Ok(T t),
     Err(E e),
 
     fn force(Self self) -> T => match(self) {
-        Ok(T t) => t if compt @same_type(T, decay T)
-                   else &mut t if compt @same_type(T, &mut decay T) else &t,
+        Ok(T t) => @forward(t),
         Err(var _) => @panic("forced an Err"),
     };
 }
