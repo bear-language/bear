@@ -2,9 +2,7 @@
 
 #### priority
 
-- [ ] finish `std/fs.br`
-
-- [ ] add `@void` to `bear.nvim`/`bear-vscode`
+- [ ] finish `std/fs.br`; write tests
 
 - [ ] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
 
