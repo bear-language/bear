@@ -1606,9 +1606,9 @@ class Context {
                                               std::vector<const ast_expr_t*>& unsolved) const;
     void report_generic_inst_limit(Span span);
     [[nodiscard]] DefId outermost_generic_def(DefId generic_did) const;
-    [[nodiscard]] OptId<DefId> make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
-                                                              GenericArgIdSliceId gen_args_id,
-                                                              std::optional<Span> request_span);
+    [[nodiscard]] OptId<DefId> make_new_generic_instantiation(
+        DefVisitor& def_visitor, DefId did, GenericArgIdSliceId gen_args_id,
+        InlineIdMap<CanonicalGenericArgsId, DefId>& instances, std::optional<Span> request_span);
     [[nodiscard]] std::optional<Span> request_span_from_gen_args(DefId generic_did,
                                                                  GenericArgIdSliceId gen_args_id);
     [[nodiscard]] const InstanceRequest* instance_request(DefId instance) const;

@@ -134,5 +134,22 @@ fn main() -> i32 {
         return 23;
     }
 
+    // clones don't share a buffer
+    mut String original = String..from("bear");
+    mut String cloned = original.clone();
+    if !cloned.equals_str("bear") || cloned.cstr() == original.cstr() || strlen(cloned.cstr()) != 4 {
+        return 24;
+    }
+    cloned.push('s');
+    original.push_str("ing");
+    if !cloned.equals_str("bears") || !original.equals_str("bearing") {
+        return 25;
+    }
+    String empty = String..new();
+    String empty_clone = empty.clone();
+    if !empty_clone.is_empty() || empty_clone.capacity() != 0 || strlen(empty_clone.cstr()) != 0 {
+        return 26;
+    }
+
     return 42;
 }

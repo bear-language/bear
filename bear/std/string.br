@@ -28,7 +28,7 @@ fn convertible_to_string::<T>() -> bool => match (@type_id(T)) {
 /// if a `String` can be made from, or have pushed to it, a value of type `T`
 contract ConvertibleToString requires convertible_to_string::<Self>();
 
-struct String has Default + Destruct
+struct String has Default + Destruct + Clone
         + From<str> + From<char> + From<bool>
         + From<i8> + From<i16> + From<i32> + From<i64>
         + From<u8> + From<u16> + From<u32> + From<u64>
@@ -81,6 +81,13 @@ struct String has Default + Destruct
     }
 
     fn default() -> Self => new()
+
+    /// a deep copy; doesn't allocate when empty
+    mt clone() -> Self {
+        mut Self s = new();
+        s.push_slice(self.to_slice());
+        return s;
+    }
 
     mt size() -> usize => self.sz
 

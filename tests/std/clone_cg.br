@@ -1,0 +1,35 @@
+// tests/std/clone_cg.br
+
+import "std/string.br";
+import "std/memory.br";
+
+fn dup<T has Clone>(&T t) -> T => t.clone()
+
+struct NoClone { i32 x; }
+
+fn main() -> i32 {
+    var s = std..String..from("bear");
+    var d = dup(&s);
+    if !d.equals_str("bear") || d.cstr() == s.cstr() {
+        return 1;
+    }
+    var rc = std..Rc..new(5);
+    var rc2 = dup(&rc);
+    if rc2.strong_count() != 2 {
+        return 2;
+    }
+    var w = rc.downgrade();
+    var w2 = dup(&w);
+    if rc.weak_count() != 2 || w2.upgrade().get() != 5 {
+        return 3;
+    }
+    i32 n = 7;
+    str st = "hi";
+    if dup(&n) != 7 || dup(&st).len != 2 || n.clone() != 7 {
+        return 4;
+    }
+    if compt @has_contract(NoClone, std..Clone) {
+        return 5;
+    }
+    return 42;
+}

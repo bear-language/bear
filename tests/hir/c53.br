@@ -1,0 +1,48 @@
+// tests/hir/c53.br
+
+// generic instances naming themselves by their own args, like `Self`
+
+struct Foo<T> has Clone {
+    T x;
+    mt clone() -> Foo<T> {
+        return {.x = self.x};
+    }
+}
+
+struct Node<T> {
+    T val;
+    *Node<T> next;
+}
+
+fn sum<T>(T n) -> T {
+    if n == 0 {
+        return 0;
+    }
+    return n + sum::<T>(n - 1);
+}
+
+struct ByValue<T> {
+    T x;
+    ByValue<T> inner; // oops, infinite size
+}
+
+struct A<T> {
+    B<T> b;
+}
+
+struct B<T> {
+    A<T> a; // oops, infinite size
+}
+
+struct Grows<T> {
+    *Grows<*T> inner; // oops, never ends
+}
+
+fn takes(&ByValue<i32> _v, &A<i32> _a, &Grows<i32> _g) -> i32 => 0
+
+fn main() -> i32 {
+    var f = Foo::<i32>{.x = 1};
+    Node<i32> a = {.val = 1, .next = null};
+    Node<i32> b = {.val = 2, .next = ^a};
+    return f.clone().x + b.next->val + sum::<i32>(3);
+}

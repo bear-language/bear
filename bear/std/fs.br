@@ -21,6 +21,21 @@ mod std {
 /// contains standard library functions and types for operating on files
 mod fs {
 
+// TODO: proper path abstraction
+
+/// models on OS path.
+/// - implicitly converible from either a `std..String` or a `str` literal.
+variant Path {
+    implicit Lit(str),
+    implicit String(std..String),
+
+    /// owned, since a `str` needn't be null-terminated
+    fn into_string(Self self) -> std..String => match self {
+        Lit(str s) => std..String..from(s),
+        String(std..String s) => s,
+    }
+}
+
 struct File has Write + Read + Destruct { 
     hid i32 fd;
    
@@ -45,10 +60,11 @@ struct File has Write + Read + Destruct {
     /// rw-rw-rw-, before the umask
     hid compt CMode NEW_FILE_MODE = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
 
-    hid fn open_with(&String path, i32 flags) -> Res<Self, OpenError> {
-        mut i32 fd = ..open(path.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
+    hid fn open_with(Path path, i32 flags) -> Res<Self, OpenError> {
+        var name = path.into_string();
+        mut i32 fd = ..open(name.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
         while fd < 0 && errno() == EINTR {
-            fd = ..open(path.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
+            fd = ..open(name.cstr(), flags | O_CLOEXEC | O_BINARY, NEW_FILE_MODE);
         }
         if fd < 0 {
             return Err(OpenError{.what = "std..fs..File: open failed"});
@@ -57,14 +73,14 @@ struct File has Write + Read + Destruct {
     }
 
     /// opens for writing, creating it or truncating it
-    fn create::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
-        => open_with(&String..from(file_path), O_WRONLY | O_CREAT | O_TRUNC)
+    fn create(Path file_path) -> Res<Self, OpenError>
+        => open_with(@forward(file_path), O_WRONLY | O_CREAT | O_TRUNC)
 
     /// opens for reading
-    fn open::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
-        => open_with(&String..from(file_path), O_RDONLY)
+    fn open(Path file_path) -> Res<Self, OpenError>
+        => open_with(@forward(file_path), O_RDONLY)
 
-    fn open_as::<P has ConvertibleToString>(P file_path, OpenFlags choice)
+    fn open_as(Path file_path, OpenFlags choice)
         -> Res<Self, OpenError> {
         i32 flags = match choice {
             Read => O_RDONLY,
@@ -73,12 +89,12 @@ struct File has Write + Read + Destruct {
             Append => O_WRONLY | O_APPEND,
             ReadAppend => O_RDWR | O_APPEND,
         };
-        return open_with(&String..from(file_path), flags);
+        return open_with(@forward(file_path), flags);
     }
 
     /// opens for reading and writing, failing if it already exists
-    fn create_new::<P has ConvertibleToString>(P file_path) -> Res<Self, OpenError>
-        => open_with(&String..from(file_path), O_RDWR | O_CREAT | O_EXCL)
+    fn create_new(Path file_path) -> Res<Self, OpenError>
+        => open_with(@forward(file_path), O_RDWR | O_CREAT | O_EXCL)
 
     /// writes all of `from_buf`
     mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
@@ -147,7 +163,7 @@ struct File has Write + Read + Destruct {
     }
 }
 
-fn read_to_bytes::<P has ConvertibleToString>(P path) -> Res<ArrList<u8>, ReadError> {
+fn read_to_bytes(Path path) -> Res<ArrList<u8>, ReadError> {
     return match File..open(@forward(path)) {
         Ok(mut File f) => {
             var len_res = f.length();
@@ -178,60 +194,66 @@ fn read_to_bytes::<P has ConvertibleToString>(P path) -> Res<ArrList<u8>, ReadEr
     };
 }
 
-fn read_to_string::<P has ConvertibleToString>(P path) -> String {
-    @todo;
-}
-
-fn write::<P has ConvertibleToString, D has Write>(P path, D data) {
-    @todo;
-}
-
-fn copy::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 from, P2 to) {
-    @todo;
-}
-
-fn rename::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 from, P2 to)	{
-    @todo;
-}
-
-fn remove_file::<P has ConvertibleToString>(P path) {
-    @todo;
-}
-
 deftype Error = BasicError;
 
+fn read_to_string(Path path) -> Res<String, Error> {
+    return match read_to_bytes(@forward(path)) {
+        Err(var e) => Err(e),
+        Ok(ArrList::u8 o) => Ok(String..from(o.to_slice())),
+    };
+}
+
+fn write::<D has Write>(Path path, D data) ~> Res<void, Error> {
+    @todo;
+}
+
+fn copy(Path from, Path to) ~> Res<void, Error> {
+    @todo;
+}
+
+fn rename(Path from, Path to)	~> Res<void, Error> {
+    @todo;
+}
+
+fn remove_file(Path path) ~> Res<void, Error> {
+    if (..unlink(path.into_string().cstr()) == -1) {
+        return Err({.what = "std..fs..remove_file: error removing file"});
+    }
+    return Ok(@void);
+}
+
 /// fails if the parent doesn't exist or `path` already does
-fn create_dir::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+fn create_dir(Path path) ~> Res<void, Error> {
     @todo;
 }
 
 /// creates `path` and any missing parents
-fn create_dir_recursive::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+fn create_dir_recursive(Path path) ~> Res<void, Error> {
     @todo;
 }
 
 /// fails if `path` isn't empty
-fn remove_dir::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+fn remove_dir(Path path) ~> Res<void, Error> {
     @todo;
 }
 
 /// removes `path` and within it
-fn remove_dir_all::<P has ConvertibleToString>(P path) -> Res<void, Error> {
+fn remove_dir_recursive(Path path) ~> Res<void, Error> {
     @todo;
 }
 
 /// names of the entries in `path`, w/o `.` and `..`
-fn read_dir::<P has ConvertibleToString>(P path) -> Res<ArrList<String>, Error> {
+fn list_dir(Path path) -> Res<ArrList<String>, Error> {
     @todo;
 }
 
 /// follows symlinks
-fn metadata::<P has ConvertibleToString>(P path) -> Res<CStat, Error> {
+fn metadata(Path path) -> Res<CStat, Error> {
     @todo;
 }
 
-fn hard_link::<P1 has ConvertibleToString, P2 has ConvertibleToString>(P1 src, P2 dst)
-    -> Res<void, Error> {
+fn hard_link(Path src, Path dst)
+    ~> Res<void, Error> {
     @todo;
 }
 

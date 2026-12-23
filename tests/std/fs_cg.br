@@ -6,8 +6,8 @@ import "std/arrlist.br";
 import "std/c/posix/unistd.br";
 
 // tests run in parallel, so give give procs unique files
-fn path() -> std..String {
-    mut std..String s = std..String..from("bear_std_fs_cg_");
+fn path() -> std..fs..Path {
+    mut std..String s = std..String..from("__bear_std_fs_cg_");
     s.push_from(&std..String..from(getpid() as i64));
     return s;
 }
@@ -59,7 +59,7 @@ fn create_new_works() -> bool {
     return std..fs..File..create_new(path()) is Ok && std..fs..File..create_new(path()) is Err;
 }
 
-fn fails(std..String p) -> bool => std..fs..read_to_bytes(@forward(p)) is Err
+fn fails(std..fs..Path p) -> bool => std..fs..read_to_bytes(@forward(p)) is Err
 
 fn main() -> i32 {
     if !reads_back(0) {
@@ -77,13 +77,13 @@ fn main() -> i32 {
     if !appends() || !size_is(9) {
         return 7;
     }
-    if unlink(path().cstr()) != 0 || !fails(path()) {
+    if std..fs..remove_file(path()) is Err {
         return 4;
     }
-    if !fails(std..String..from(".")) { // dir 
+    if !fails(".") { // dir 
         return 5;
     }
-    if !create_new_works() || unlink(path().cstr()) != 0 {
+    if !create_new_works() || std..fs..remove_file(path()) is Err {
         return 8;
     }
     return 42;

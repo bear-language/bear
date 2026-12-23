@@ -233,7 +233,7 @@ struct RcInner<T> {
 } // mod internal
 
 /// non-atomic reference-counted pointer to a heap-allocated `T`
-struct Rc<T> has Destruct {
+struct Rc<T> has Destruct + Clone {
     *mut internal..RcInner<T> inner;
 
     /// moves `value` to the heap with a strong count of 1
@@ -260,7 +260,7 @@ struct Rc<T> has Destruct {
     fn ptr_eq(&Rc<T> a, &Rc<T> b) -> bool => a.inner == b.inner
 
     /// returns a new `Rc` sharing this value, bumping the strong count
-    mt clone() -> Rc<T> {
+    mt clone() -> Self {
         ++self.inner->strong;
         return {.inner = self.inner};
     }
@@ -308,11 +308,11 @@ struct Rc<T> has Destruct {
 }
 
 /// non-owning reference to an `Rc`'s value, made with `Rc.downgrade`
-struct Weak<T> has Destruct {
+struct Weak<T> has Destruct + Clone {
     *mut internal..RcInner<T> inner;
     
     /// returns a new `Weak` to the same value, bumping the weak count
-    mt clone() -> Weak<T> {
+    mt clone() -> Self {
         ++self.inner->weak;
         return {.inner = self.inner};
     }

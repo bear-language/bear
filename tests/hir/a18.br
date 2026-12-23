@@ -53,7 +53,7 @@ compt fn is_num<T>() -> bool =>
 fn square<T has Multiply>(T val) -> T => T..multiply(val, val)
 
 struct NumWrapper<T> 
-has Plus + Minus + Multiply + Divide + Arithmetic<NumWrapper<T>> // oops, circular instant/definition
+has Plus + Minus + Multiply + Divide + Arithmetic<NumWrapper<T>> // fine, the ones before it are already known
 {
     T val = 0 if is_num::<T>() else @err("`" + @type_to_str(decay T) + "` is not a numeric type so instatiation of " + @type_to_str(decay Self) + " is invalid") as T; // default value
     fn plus(Self lhs, Self rhs) -> Self => Self{.val = lhs.val + rhs.val} 
@@ -62,8 +62,6 @@ has Plus + Minus + Multiply + Divide + Arithmetic<NumWrapper<T>> // oops, circul
     fn divide(Self lhs, Self rhs) -> Self => Self{.val = lhs.val / rhs.val}
 
 }
-
-// error recover is quite good, this all still instatiates, that one circular contract just cannot be evaluated:
 
 compt NumWrapper<i32> c = {.val = 42};
 

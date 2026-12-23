@@ -1058,6 +1058,27 @@ contract Default for char { fn default() -> Self => '\0' }
 contract Default for bool { fn default() -> Self => false }
 contract Default for str { fn default() -> Self => "" }
 
+/// an explicit copy, for types that own something or are costly to copy
+contract Clone {
+    mt clone() -> Self;
+}
+mod std {
+use Clone;
+}
+contract Clone for u8 { mt clone() -> Self => self }
+contract Clone for i8 { mt clone() -> Self => self }
+contract Clone for u16 { mt clone() -> Self => self }
+contract Clone for i16 { mt clone() -> Self => self }
+contract Clone for u32 { mt clone() -> Self => self }
+contract Clone for i32 { mt clone() -> Self => self }
+contract Clone for u64 { mt clone() -> Self => self }
+contract Clone for i64 { mt clone() -> Self => self }
+contract Clone for f32 { mt clone() -> Self => self }
+contract Clone for f64 { mt clone() -> Self => self }
+contract Clone for char { mt clone() -> Self => self }
+contract Clone for bool { mt clone() -> Self => self }
+contract Clone for str { mt clone() -> Self => self }
+
 contract From<T> {
     fn from(T val) -> Self;
 }
@@ -1698,10 +1719,9 @@ void Context::prefetch_import_graph(FileId root_id) {
     }
 }
 
-[[nodiscard]] OptId<DefId>
-Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
-                                        GenericArgIdSliceId gen_args_id,
-                                        std::optional<Span> request_span) {
+[[nodiscard]] OptId<DefId> Context::make_new_generic_instantiation(
+    DefVisitor& def_visitor, DefId did, GenericArgIdSliceId gen_args_id,
+    InlineIdMap<CanonicalGenericArgsId, DefId>& instances, std::optional<Span> request_span) {
     def_visitor.visit_as_transparent(did);
 
     const OptId<DefId> maybe_instance_did
@@ -1731,6 +1751,9 @@ Context::make_new_generic_instantiation(DefVisitor& def_visitor, DefId did,
     // make sure generic args are locable
     ScopeId instance_scope = scope_for_def(maybe_instance_did.as_id());
     insert_gen_args_into_scope(did, maybe_instance_did.as_id(), instance_scope, gen_args_id);
+
+    // registered before resolving, so that the instance can name itself
+    instances.insert(canonical_gen_args(gen_args_id), maybe_instance_did.as_id());
 
     const auto og_resol = resol_state_of(did);
 
@@ -5533,13 +5556,12 @@ CanonicalGenericArgsId Context::canonical_gen_args(GenericArgIdSliceId slice_id)
             return {};
         }
         inst_cnts.insert(orig_def_id, CountId{inst_cnt + 1});
-        const auto new_instance = make_new_generic_instantiation(def_visitor, orig_def_id,
-                                                                 generic_args_id, request_span);
+        const auto new_instance = make_new_generic_instantiation(
+            def_visitor, orig_def_id, generic_args_id, map, request_span);
 
         if (new_instance.empty()) {
             return {};
         }
-        map.insert(canonical_args, new_instance.as_id());
         return new_instance.as_id();
     }
     return maybe_instance.as_id();
