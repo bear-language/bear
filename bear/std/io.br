@@ -23,4 +23,24 @@ contract Read {
     mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError>;
 }
 
+struct BufWriter<W has Write> has From<W> + Destruct {
+    hid W held;
+    [&]mut u8 buf;
+
+    compt usize BUF_SZ = 1 << 12;
+
+    fn new(W w) -> Self => {.held = w, .buf = std..alloc_slice(BUF_SZ)}
+
+    /// internal buf size has an 8 byte minimum
+    fn new_with_buf_size(W w, usize sz) -> Self => {.held = w, .buf = std..alloc_slice(std..max(sz, 8))}
+
+    compt *fn(W)->Self from = new;
+
+    mt mut destruct() {
+        std..dealloc_slice(self.buf);
+    }
+
+    // TODO: finish
+}
+
 } // mod std
