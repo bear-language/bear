@@ -2,11 +2,18 @@
 
 #### priority
 
-- [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
-    - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
-    - [ ] add a `bearc --init` to fill in a build.br as well (this should make a `.bearls` files)
-    - [ ] use the `build.br` system instead of normal compilation via `bearc --build` (this should also fill in a `.bearls` file appropriately)
-    - [ ] directory wise as well (find `build.br`) `bearc --build` / `bearc --build .` / `bearc --build path/to/dir`
+- [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
+    - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
+        - [ ] targets: root file, exe/lib, import paths, defines, flags, output name
+        - [ ] run commands with dependencies, e.g. to compile and link in a C program
+    - [ ] evaluate `build.br` in its own `Context`, then copy its `Scheme` into a c++ struct 
+    - [ ] make a `bearc_args_t` per target, and compile each in dependency order
+    - [ ] inject build values into each target's `std..build..*`, like `-D` does for `std..env..*`
+    - [ ] `bearc --build` / `bearc --build .` / `bearc --build path/to/dir` finds `build.br` and uses it instead of normal compilation. also probably allow `-b` = `--build`
+    - [ ] `bearc --init` to fill in a `build.br`
+    - [ ] `bearc --run` / `bearc -r`  builds and runs
+    - [ ] figure out how to have good per-target limited recompilation
+    - [ ] bearls: read the `Scheme` from `build.br` directly, or have `--init`/`--build` fill in a `.bearls`
     - [ ] make sure nested `build.br` is easy to work with if desired
 
 - [ ] LLVM 
@@ -20,8 +27,8 @@
     - [x] at first, just non-capturing (besides compt/static values, i.e. all but local runtime variables) 
     - [x] closures are `Callable`
     - [x] `Callable` sugar via `SomeCallable()` automatically desugaring to `SomeCallable.invoke()`
+    - [x] deduce return type like how yield types get deduced
     - [ ] eventually, move each capture in unless explicit `&foo` borrow
-    - [ ] deduce return type like how yield types get deduced
 
 - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
