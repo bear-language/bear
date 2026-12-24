@@ -32,7 +32,6 @@
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
     - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; once runtime/sliced `str`s exist, restrict the implicit `.@ptr` to literals or add an explicit C string type
-    - [ ] scrap the `import C "foo.h";` construct or have it automatically translate-c (halfway between old/new Zig)
 
 - [ ] linker driver invocation improvements
     - [ ] inputs: extra bear objects, user `.o`/`.a` files

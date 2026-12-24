@@ -920,9 +920,6 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
     case AST_STMT_IMPORT:
         print_title("import statement");
         print_delineator_from_type(TOK_IMPORT);
-        if (stmt->stmt.import.extern_language) {
-            print_id_tok(stmt->stmt.import.extern_language);
-        }
         pretty_print_expr(stmt->stmt.import.path);
         if (stmt->stmt.import.has_into_mod) {
             print_delineator_from_type(TOK_RARROW);

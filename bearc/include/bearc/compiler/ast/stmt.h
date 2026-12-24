@@ -156,8 +156,6 @@ typedef struct ast_stmt_module {
  * imports the file named by a compt `str` expression
  */
 typedef struct ast_stmt_import {
-    /// NULLable/optional
-    token_t* extern_language;
     ast_expr_t* path;
     /// introduce inside a module
     token_ptr_slice_t into_mod;

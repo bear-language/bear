@@ -846,9 +846,6 @@ ast_stmt_t* parse_stmt_import(parser_t* p) {
     if (!import_tkn) {
         return parser_sync_stmt(p);
     }
-    // an identifier can also begin the path expression
-    import_stmt->stmt.import.extern_language
-        = parser_peek_n(p, 1)->type == TOK_STR_LIT ? parser_match_token(p, TOK_IDENTIFIER) : NULL;
     ast_expr_t* path = parse_expr(p);
     if (path->type == AST_EXPR_INVALID) {
         return parser_sync_stmt(p);

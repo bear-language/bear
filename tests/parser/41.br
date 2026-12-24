@@ -1,6 +1,5 @@
 import "foobar.br";
 import "foo.br";
-import C "foo.h";
 fn main() {
     [3]i32 a = [1, 2, 3];
 }

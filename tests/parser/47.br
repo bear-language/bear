@@ -1,4 +1,4 @@
-import C "stdio.h";
+import C "stdio.h"; // oops, not a thing
 
 fn main([&]str args) {
     my_printf("ben's age: ", 42);
