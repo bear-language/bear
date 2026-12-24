@@ -1,0 +1,38 @@
+// tests/std/fd_cg.br
+
+import "std/fd.br";
+import "std/fs.br";
+import "std/c/posix/unistd.br";
+
+fn main() -> i32 {
+    use std..fs..File;
+
+    // going out of scope doesn't close stdout
+    {
+        var _ = std..stdout().write("one\n" as [&]u8).force();
+    }
+    var _ = std..stdout().write("two\n" as [&]u8).force();
+
+    [2]mut i32 ends = [0; 2];
+    if pipe(^mut ends[0]) != 0 {
+        return 1;
+    }
+    mut File reader = File..from_raw_fd(ends[0]);
+    [8]mut u8 buf = [0; 8];
+    {
+        mut File writer = File..from_fd(std..Fd..new(ends[1]));
+        var _ = writer.write("abcde" as [&]u8).force();
+        if std..read_full(&mut reader, buf[0...2]).force() != 2 || buf[1] != 'b' {
+            return 2;
+        }
+        // gives what's there instead of waiting to fill `buf`
+        if reader.read(buf[0...8]).force() != 3 || buf[2] != 'e' {
+            return 3;
+        }
+    }
+    // `writer` closed its end
+    if reader.read(buf[0...8]).force() != 0 {
+        return 4;
+    }
+    return 42;
+}

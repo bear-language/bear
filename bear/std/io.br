@@ -13,6 +13,8 @@ mod std {
 deftype WriteError = BasicError;
 
 contract Write {
+    /// may take less than all of `from_buf`
+    /// - returns bum bytes written
     mt mut write([&]u8 from_buf) -> Res<usize, WriteError>;
     mt mut flush() -> Res<void, WriteError>;
 }
@@ -20,7 +22,27 @@ contract Write {
 deftype ReadError = BasicError;
 
 contract Read {
+    /// may read less than `into_buf.len`; 
+    /// - returns bytes num read
     mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError>;
+}
+
+/// reads until `into_buf` is full or the end is reached
+/// - returns the number of bytes read
+fn read_full::<R has Read>(&mut R from, [&]mut u8 into_buf) -> Res<usize, ReadError> {
+    mut usize done = 0;
+    while done < into_buf.len {
+        var res = from.read(into_buf[done...into_buf.len]);
+        if res is Err(var e) {
+            return Err(e);
+        }
+        usize n = res.force();
+        if n == 0 {
+            break;
+        }
+        done += n;
+    }
+    return Ok(done);
 }
 
 struct BufWriter<W has Write> has From<W> + Destruct {

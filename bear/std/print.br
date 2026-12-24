@@ -8,36 +8,19 @@
 
 // std/print.br
 
-import "std/c/posix/unistd.br";
+import "std/fd.br";
 import "std/string.br";
 
 mod std {
 
-hid fn write_all(i32 fd, *char buf, usize len) {
-    mut *char at = buf;
-    mut usize left = len;
-    while left != 0 {
-        CSSize n = write(fd, at as *void, left);
-        if n <= 0 {
-            return;
-        }
-        at += n as usize;
-        left -= n as usize;
-    }
-}
-
-hid fn write_string(i32 fd, &String s) => write_all(fd, s.cstr(), s.size())
-
+/// prints to `stdout`, ignoring failures
 fn print<T>(T val) {
     if compt @same_type(T, str) {
-        if val.len != 0 {
-            write_all(1, ^val[0], val.len);
-        }
+        var _ = stdout().write(val as [&]u8);
     } else if compt @same_type(T, String) {
-        write_string(1, &val);
+        var _ = stdout().write(val.to_slice());
     } else {
-        String out = String..from(val);
-        write_string(1, &out);
+        var _ = stdout().write(String..from(val).to_slice());
     }
 }
 

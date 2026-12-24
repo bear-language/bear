@@ -11,6 +11,7 @@
 import "std/arrlist.br";
 import "std/string.br";
 import "std/io.br";
+import "std/fd.br";
 import "std/c/errno.br";
 import "std/c/posix/fcntl.br";
 import "std/c/posix/unistd.br";
@@ -36,8 +37,9 @@ variant Path {
     }
 }
 
+/// owns its file descriptor, closing it when destructed
 struct File has Write + Read + Destruct { 
-    hid i32 fd;
+    hid Fd fd;
    
     variant OpenFlags {
         Read,
@@ -53,7 +55,11 @@ struct File has Write + Read + Destruct {
         Current(isize),
     }
     
-    fn from_fd(i32 fd) -> Self => {.fd = fd}
+    /// takes ownership of `fd`, so it'll be closed, and copies of it shouldn't be used after that
+    fn from_fd(Fd fd) -> Self => {.fd = fd}
+
+    /// like `from_fd`, but from the descriptor's number
+    fn from_raw_fd(i32 fd) -> Self => from_fd(Fd..new(fd))
 
     deftype OpenError = BasicError;
 
@@ -69,7 +75,7 @@ struct File has Write + Read + Destruct {
         if fd < 0 {
             return Err(OpenError{.what = "std..fs..File: open failed"});
         }
-        return Ok(Self..from_fd(fd));
+        return Ok(Self..from_raw_fd(fd));
     }
 
     /// opens for writing, creating it or truncating it
@@ -97,66 +103,34 @@ struct File has Write + Read + Destruct {
         => open_with(@forward(file_path), O_RDWR | O_CREAT | O_EXCL)
 
     /// writes all of `from_buf`
-    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
-        mut usize done = 0;
-        while done < from_buf.len {
-            CSSize n = ..write(self.fd, ^from_buf[done] as *void, from_buf.len - done);
-            if n < 0 && errno() == EINTR {
-                continue;
-            }
-            if n <= 0 {
-                return Err(WriteError{.what = "std..fs..File: write failed"});
-            }
-            done += n as usize;
-        }
-        return Ok(done);
-    }
+    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> => self.fd.write(from_buf)
 
     /// writes are unbuffered, so flushing is a no-op
-    mt mut flush() -> Res<void, WriteError> {
-        var _ = self.fd;
-        return Ok(@void);
-    }
+    mt mut flush() -> Res<void, WriteError> => self.fd.flush()
 
-    /// reads until `into_buf` is full or reaches EOF 
-    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> {
-        mut usize done = 0;
-        while done < into_buf.len {
-            CSSize n = ..read(self.fd, ^mut into_buf[done] as *mut void, into_buf.len - done);
-            if n < 0 && errno() == EINTR {
-                continue;
-            }
-            if n < 0 {
-                return Err(ReadError{.what = "std..fs..File: read failed"});
-            }
-            if n == 0 {
-                break;
-            }
-            done += n as usize;
-        }
-        return Ok(done);
-    }
-    
+    /// reads up to `into_buf.len` bytes, maybe less; gives 0 at EOF
+    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> => self.fd.read(into_buf)
+
     deftype SeekError = BasicError;
 
     mt mut seek(SeekFrom from_offset) ~> Res<isize, SeekError> {
         isize res = match from_offset {
-            Start(isize i) => ..lseek(self.fd, i, SEEK_SET),
-            End(isize i) => ..lseek(self.fd, i, SEEK_END),
-            Current(isize i) => ..lseek(self.fd, i, SEEK_CUR),
+            Start(isize i) => ..lseek(self.fd.raw(), i, SEEK_SET),
+            End(isize i) => ..lseek(self.fd.raw(), i, SEEK_END),
+            Current(isize i) => ..lseek(self.fd.raw(), i, SEEK_CUR),
         };
         
         return Ok(res) if res >= 0 else Err(SeekError{.what = "std..fs..File: seek failed"});
     }
 
     mt mut destruct() {
-        ..close(self.fd);
+        ..close(self.fd.raw());
     }
 
     // length in bytes
     mt length() -> Res<i64, BasicError> {
         mut CStat st;
-        if (..fstat(self.fd, ^mut st) == -1) {
+        if (..fstat(self.fd.raw(), ^mut st) == -1) {
             return Err(BasicError{.what = "std..fs..File: length failed"});
         }
         return Ok(st.st_size);
@@ -177,16 +151,15 @@ fn read_to_bytes(Path path) -> Res<ArrList<u8>, ReadError> {
                 if out.size() == out.capacity() {
                     out.realloc(out.capacity() * 2);
                 }
-                usize room = out.capacity() - out.size();
                 var read_res = f.read(out.spare_slice_mut());
                 if read_res is Err(var e) {
                     return Err(ReadError{.what = e.what});
                 }
                 usize n = read_res.force();
-                out.set_size(out.size() + n);
-                if n < room {
+                if n == 0 {
                     break;
                 }
+                out.set_size(out.size() + n);
             }
             return Ok(out);
         },
@@ -219,6 +192,9 @@ fn read_into::<W has Write>(&mut W into, Path path) ~> Res<usize, Error> {
                     return Err(e);
                 }
                 usize n = read_res.force();
+                if n == 0 {
+                    break;
+                }
                 mut usize done = 0;
                 // a writer may take less than it's given
                 while done < n {
@@ -233,9 +209,6 @@ fn read_into::<W has Write>(&mut W into, Path path) ~> Res<usize, Error> {
                     done += taken;
                 }
                 total += n;
-                if n < CHUNK_SZ {
-                    break;
-                }
             }
             return Ok(total);
         },
