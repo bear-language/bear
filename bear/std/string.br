@@ -11,7 +11,7 @@
 import "std/c/stdio.br";
 import "std/c/string.br";
 import "std/fmt.br";
-import "std/io.br";
+import "std/rw.br";
 import "std/math.br";
 import "std/memory.br";
 import "std/type.br";

@@ -8,7 +8,7 @@
 
 // std/fd.br
 
-import "std/io.br";
+import "std/rw.br";
 import "std/c/errno.br";
 import "std/c/posix/unistd.br";
 

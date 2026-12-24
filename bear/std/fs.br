@@ -10,7 +10,7 @@
 
 import "std/arrlist.br";
 import "std/string.br";
-import "std/io.br";
+import "std/rw.br";
 import "std/fd.br";
 import "std/c/errno.br";
 import "std/c/posix/fcntl.br";
