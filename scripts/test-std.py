@@ -62,6 +62,10 @@ RUN_TESTS = [
     (["std/clone_cg.br", "-g"], 42),
     (["std/fd_cg.br"], 42, "one\ntwo\n"),
     (["std/fd_cg.br", "-g"], 42, "one\ntwo\n"),
+    (["std/rw_cg.br"], 42),
+    (["std/rw_cg.br", "-g"], 42),
+    (["std/io_cg.br"], 42),
+    (["std/io_cg.br", "-g"], 42),
 ]
 
 DIAG_TESTS = [

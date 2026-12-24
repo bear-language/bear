@@ -38,8 +38,8 @@ variant Path {
 }
 
 /// owns its file descriptor, closing it when destructed
-struct File has Write + Read + Destruct { 
-    hid Fd fd;
+struct File has io..Write + io..Read + Destruct { 
+    hid io..Fd fd;
    
     variant OpenFlags {
         Read,
@@ -56,10 +56,10 @@ struct File has Write + Read + Destruct {
     }
     
     /// takes ownership of `fd`, so it'll be closed, and copies of it shouldn't be used after that
-    fn from_fd(Fd fd) -> Self => {.fd = fd}
+    fn from_fd(io..Fd fd) -> Self => {.fd = fd}
 
     /// like `from_fd`, but from the descriptor's number
-    fn from_raw_fd(i32 fd) -> Self => from_fd(Fd..new(fd))
+    fn from_raw_fd(i32 fd) -> Self => from_fd(io..Fd..new(fd))
 
     deftype OpenError = BasicError;
 
@@ -103,13 +103,13 @@ struct File has Write + Read + Destruct {
         => open_with(@forward(file_path), O_RDWR | O_CREAT | O_EXCL)
 
     /// writes all of `from_buf`
-    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> => self.fd.write(from_buf)
+    mt mut write([&]u8 from_buf) -> Res<usize, io..WriteError> => self.fd.write(from_buf)
 
     /// writes are unbuffered, so flushing is a no-op
-    mt mut flush() -> Res<void, WriteError> => self.fd.flush()
+    mt mut flush() -> Res<void, io..WriteError> => self.fd.flush()
 
     /// reads up to `into_buf.len` bytes, maybe less; gives 0 at EOF
-    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> => self.fd.read(into_buf)
+    mt mut read([&]mut u8 into_buf) -> Res<usize, io..ReadError> => self.fd.read(into_buf)
 
     deftype SeekError = BasicError;
 
@@ -137,12 +137,12 @@ struct File has Write + Read + Destruct {
     }
 }
 
-fn read_to_bytes(Path path) -> Res<ArrList<u8>, ReadError> {
+fn read_to_bytes(Path path) -> Res<ArrList<u8>, io..ReadError> {
     return match File..open(@forward(path)) {
         Ok(mut File f) => {
             var len_res = f.length();
             if len_res is Err(var e) {
-                return Err(ReadError{.what = e.what});
+                return Err(io..ReadError{.what = e.what});
             }
             mut ArrList::u8 out;
             // the length is a hint; extra byte lets EOF w/o growing
@@ -153,7 +153,7 @@ fn read_to_bytes(Path path) -> Res<ArrList<u8>, ReadError> {
                 }
                 var read_res = f.read(out.spare_slice_mut());
                 if read_res is Err(var e) {
-                    return Err(ReadError{.what = e.what});
+                    return Err(io..ReadError{.what = e.what});
                 }
                 usize n = read_res.force();
                 if n == 0 {
@@ -163,7 +163,7 @@ fn read_to_bytes(Path path) -> Res<ArrList<u8>, ReadError> {
             }
             return Ok(out);
         },
-        Err => Err(ReadError{.what = "std..fs..read_to_bytes: error opening file"}),
+        Err => Err(io..ReadError{.what = "std..fs..read_to_bytes: error opening file"}),
     };
 }
 
@@ -178,7 +178,7 @@ fn read_to_string(Path path) -> Res<String, Error> {
 
 /// appends the contents of the file at `path` to `into`, a chunk at a time; gives the number of
 /// bytes read
-fn read_into::<W has Write>(&mut W into, Path path) ~> Res<usize, Error> {
+fn read_into::<W has io..Write>(&mut W into, Path path) ~> Res<usize, Error> {
     // TODO: use `BufWriter` once it's written
     return match File..open(@forward(path)) {
         Err(var e) => Err(e),
@@ -218,7 +218,7 @@ fn read_into::<W has Write>(&mut W into, Path path) ~> Res<usize, Error> {
 compt var read_into_file = read_into::File;
 
 /// writes `data` to the file at `path`, creating it or replacing its contents
-fn write(Path path, [&]u8 data) ~> Res<void, WriteError> {
+fn write(Path path, [&]u8 data) ~> Res<void, io..WriteError> {
     return match File..create(@forward(path)) {
         Err(var e) => Err(e),
         Ok(mut File f) => match f.write(data) {

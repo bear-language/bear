@@ -8,7 +8,13 @@
 
 // std/rw.br
 
+import "std/c/string.br";
+import "std/math.br";
+import "std/memory.br";
+
 mod std {
+
+mod io {
 
 deftype WriteError = BasicError;
 
@@ -25,6 +31,12 @@ contract Read {
     /// may read less than `into_buf.len`; 
     /// - returns bytes num read
     mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError>;
+}
+
+contract LineRead {
+    /// reads thru the next `\n`, or until `into_buf` is full or at the end
+    /// - returns num bytes read
+    mt mut read_line([&]mut u8 into_buf) -> Res<usize, ReadError>;
 }
 
 /// reads until `into_buf` is full or the end is reached
@@ -45,24 +57,158 @@ fn read_full::<R has Read>(&mut R from, [&]mut u8 into_buf) -> Res<usize, ReadEr
     return Ok(done);
 }
 
-struct BufWriter<W has Write> has From<W> + Destruct {
+/// flushes when destructed, ignoring failures
+struct BufWriter<W has Write> has Write + From<W> + Destruct {
     hid W held;
-    [&]mut u8 buf;
+    hid [&]mut u8 buf;
+    hid usize used = 0;
 
     compt usize BUF_SZ = 1 << 12;
+    compt usize MIN_BUF_SZ = 8;
 
-    fn new(W w) -> Self => {.held = w, .buf = std..alloc_slice(BUF_SZ)}
+    fn new(W w) -> Self => new_with_buf_size(@forward(w), BUF_SZ)
 
     /// internal buf size has an 8 byte minimum
-    fn new_with_buf_size(W w, usize sz) -> Self => {.held = w, .buf = std..alloc_slice(std..max(sz, 8))}
+    fn new_with_buf_size(W w, usize sz) -> Self => {
+        .held = @forward(w),
+        .buf = std..alloc_slice::<u8>(std..max(sz, MIN_BUF_SZ)),
+    }
 
-    compt *fn(W)->Self from = new;
+    fn from(W w) -> Self => new(@forward(w))
+
+    hid mt mut drain() -> Res<void, WriteError> {
+        mut usize done = 0;
+        mut bool failed = false;
+        while done < self.used && !failed {
+            var res = self.held.write(self.buf[done...self.used]);
+            usize n = 0 if res is Err else res.force();
+            done += n;
+            failed = n == 0;
+        }
+        if done != 0 && done != self.used {
+            memmove(^mut self.buf[0] as *mut void, ^self.buf[done] as *void, self.used - done);
+        }
+        self.used -= done;
+        if failed {
+            return Err(WriteError{.what = "std..BufWriter: write failed"});
+        }
+        return Ok(@void);
+    }
+
+    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
+        if from_buf.len == 0 {
+            return Ok(0);
+        }
+        if from_buf.len > self.buf.len - self.used {
+            var res = self.drain();
+            if res is Err(var e) {
+                return Err(e);
+            }
+        }
+        if from_buf.len >= self.buf.len {
+            return self.held.write(from_buf);
+        }
+        memcpy(^mut self.buf[self.used] as *mut void, ^from_buf[0] as *void, from_buf.len);
+        self.used += from_buf.len;
+        return Ok(from_buf.len);
+    }
+
+    mt mut flush() -> Res<void, WriteError> {
+        var res = self.drain();
+        if res is Err(var e) {
+            return Err(e);
+        }
+        return self.held.flush();
+    }
+
+    mt mut destruct() {
+        var _ = self.flush();
+        std..dealloc_slice(self.buf);
+    }
+}
+
+struct BufReader<R has Read> has Read + LineRead + From<R> + Destruct {
+    hid R held;
+    hid [&]mut u8 buf;
+    hid usize at = 0;
+    hid usize end = 0;
+
+    compt usize BUF_SZ = 1 << 12;
+    compt usize MIN_BUF_SZ = 8;
+
+    fn new(R r) -> Self => new_with_buf_size(@forward(r), BUF_SZ)
+
+    /// internal buf size has an 8 byte minimum
+    fn new_with_buf_size(R r, usize sz) -> Self => {
+        .held = @forward(r),
+        .buf = std..alloc_slice::<u8>(std..max(sz, MIN_BUF_SZ)),
+    }
+
+    fn from(R r) -> Self => new(@forward(r))
+
+    hid mt mut fill() -> Res<usize, ReadError> {
+        if self.at == self.end {
+            var res = self.held.read(self.buf);
+            if res is Err(var e) {
+                return Err(e);
+            }
+            self.at = 0;
+            self.end = res.force();
+        }
+        return Ok(self.end - self.at);
+    }
+
+    hid mt mut take([&]mut u8 into_buf, usize n) {
+        memcpy(^mut into_buf[0] as *mut void, ^self.buf[self.at] as *void, n);
+        self.at += n;
+    }
+
+    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> {
+        if into_buf.len == 0 {
+            return Ok(0);
+        }
+        if self.at == self.end && into_buf.len >= self.buf.len {
+            return self.held.read(into_buf);
+        }
+        var res = self.fill();
+        if res is Err(var e) {
+            return Err(e);
+        }
+        usize n = std..min(res.force(), into_buf.len);
+        if n != 0 {
+            self.take(into_buf, n);
+        }
+        return Ok(n);
+    }
+
+    mt mut read_line([&]mut u8 into_buf) -> Res<usize, ReadError> {
+        mut usize done = 0;
+        while done < into_buf.len {
+            var res = self.fill();
+            if res is Err(var e) {
+                return Err(e);
+            }
+            usize room = std..min(res.force(), into_buf.len - done);
+            if room == 0 {
+                break;
+            }
+            *void newline = memchr(^self.buf[self.at] as *void, '\n' as i32, room);
+            bool found = newline != null;
+            usize n = newline as usize - ^self.buf[self.at] as usize + 1 if found else room;
+            self.take(into_buf[done...into_buf.len], n);
+            done += n;
+            if found {
+                break;
+            }
+        }
+        return Ok(done);
+    }
 
     mt mut destruct() {
         std..dealloc_slice(self.buf);
     }
-
-    // TODO: finish
 }
+
+} // mod io
 
 } // mod std

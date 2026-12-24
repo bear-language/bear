@@ -14,7 +14,7 @@ fn digit_sum(&std..String s) -> i32 {
     return sum;
 }
 
-fn write_twice<W has std..Write>(&mut W out, [&]u8 bytes) -> usize {
+fn write_twice<W has std..io..Write>(&mut W out, [&]u8 bytes) -> usize {
     usize n = out.write(bytes).force() + out.write(bytes).force();
     out.flush().force();
     return n;

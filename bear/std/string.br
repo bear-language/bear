@@ -34,8 +34,8 @@ struct String has Default + Destruct + Clone
         + From<u8> + From<u16> + From<u32> + From<u64>
         + From<f32> + From<f64>
         + From<String> + From<[&]u8>
-        + Write + Read {
-    deftype Error = WriteError;
+        + io..Write + io..Read {
+    deftype Error = io..WriteError;
 
     hid *mut char chars = null;
     hid usize sz = 0;
@@ -136,19 +136,19 @@ struct String has Default + Destruct + Clone
     }
 
     /// appends all of `from_buf`, and never fails
-    mt mut write([&]u8 from_buf) -> Res<usize, WriteError> {
+    mt mut write([&]u8 from_buf) -> Res<usize, io..WriteError> {
         self.push_bytes(from_buf);
         return Ok(from_buf.len);
     }
 
     /// does nothing, since writes aren't buffered
-    mt mut flush() -> Res<void, WriteError> {
+    mt mut flush() -> Res<void, io..WriteError> {
         &var _ = &self;
         return Ok(@void);
     }
 
     /// moves up to `into_buf.len` bytes off the front and into `into_buf`; gives 0 once empty
-    mt mut read([&]mut u8 into_buf) -> Res<usize, ReadError> {
+    mt mut read([&]mut u8 into_buf) -> Res<usize, io..ReadError> {
         usize n = min(self.sz, into_buf.len);
         if n != 0 {
             memmove(^mut into_buf[0] as *mut void, self.chars as *void, n);

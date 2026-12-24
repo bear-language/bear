@@ -16,11 +16,11 @@ mod std {
 /// prints to `stdout`, ignoring failures
 fn print::<T has Into::String>(T val) {
     if compt @same_type(T, str) {
-        var _ = stdout().write(val as [&]u8);
+        var _ = io..stdout().write(val as [&]u8);
     } else if compt @same_type(T, String) {
-        var _ = stdout().write(val.to_slice());
+        var _ = io..stdout().write(val.to_slice());
     } else {
-        var _ = stdout().write(String..from(val).to_slice());
+        var _ = io..stdout().write(String..from(val).to_slice());
     }
 }
 

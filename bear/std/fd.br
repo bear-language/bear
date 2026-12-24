@@ -14,6 +14,8 @@ import "std/c/posix/unistd.br";
 
 mod std {
 
+mod io {
+
 /// a file descriptor that isn't owned, so it's freely copied and never closed; see `std..fs..File`
 /// for one that is
 struct Fd has Write + Read {
@@ -65,5 +67,7 @@ struct Fd has Write + Read {
 fn stdin() -> Fd => Fd..new(STDIN_FILENO)
 fn stdout() -> Fd => Fd..new(STDOUT_FILENO)
 fn stderr() -> Fd => Fd..new(STDERR_FILENO)
+
+} // mod io
 
 } // mod std

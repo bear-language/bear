@@ -1,0 +1,36 @@
+// tests/std/io_cg.br
+
+import "std/fs.br";
+import "std/io.br";
+import "std/c/posix/unistd.br";
+
+fn main() -> i32 {
+    use std..fs..File;
+
+    [2]mut i32 ends = [0; 2];
+    if pipe(^mut ends[0]) != 0 || dup2(ends[0], STDIN_FILENO) < 0 {
+        return 1;
+    }
+    {
+        mut File w = File..from_raw_fd(ends[1]);
+        var _ = w.write("one\n\n" as [&]u8).force();
+        // longer than what's read at a time
+        for var _ in 0...600 {
+            var _ = w.write("x" as [&]u8).force();
+        }
+        var _ = w.write("\nlast" as [&]u8).force();
+    }
+    if !std..io..read_line().force().equals_str("one\n") {
+        return 2;
+    }
+    if !std..io..read_line().force().equals_str("\n") {
+        return 3;
+    }
+    if std..io..read_line().force().size() != 601 {
+        return 4;
+    }
+    if !std..io..read_line().force().equals_str("last") || !std..io..read_line().force().is_empty() {
+        return 5;
+    }
+    return 42;
+}

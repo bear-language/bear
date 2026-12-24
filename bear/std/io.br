@@ -1,0 +1,49 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/io.br
+
+import "std/fd.br";
+import "std/memory.br";
+import "std/rw.br";
+import "std/string.br";
+
+mod std {
+
+mod io {
+
+hid fn stdin_reader() -> &mut BufReader<Fd> {
+    static mut *mut BufReader<Fd> reader = null;
+    if reader == null {
+        reader = std..alloc();
+        @ptr_write(reader, BufReader..new(stdin()));
+    }
+    return &mut reader.*;
+}
+
+/// reads a line from `stdin`, `\n` included; empty at EOF
+fn read_line() -> Res<String, ReadError> {
+    &mut var input = &mut stdin_reader();
+    mut String line;
+    [256]mut u8 chunk = [0; 256];
+    while true {
+        var res = input.read_line(chunk[0...256]);
+        if res is Err(var e) {
+            return Err(e);
+        }
+        usize n = res.force();
+        line.push_slice(chunk[0...n]);
+        if n == 0 || chunk[n - 1] == '\n' {
+            return Ok(line);
+        }
+    }
+}
+
+} // mod io
+
+} // mod std
