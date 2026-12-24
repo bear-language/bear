@@ -27,9 +27,6 @@
 
 - [ ] impl proper runtime Exec hashing so parallel match/if-else branches can be hashed and compared for duplicativity
 
-- [ ] ranges
-    - [ ] `.start` / `.end` access for builtin ranges `...` and `...=`, figure out how to handle inclusivity here
-
 - [ ] better main 
     - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
     - [ ] juicy? or maybe just a bit juicy
@@ -164,8 +161,6 @@ lexer & parser
 hir
 ---
 - [ ] once stdlib is farther along, perhaps use the knowledge of stdlib names and Levenshtein distance to recommend imports on undeclared ids
-- [ ] generic args should only need layout if the instance holds them by value (`struct Node {Loop::Node l;}` w/ `struct Loop<T> {*T t;}` is wrongly circular)
-- [ ] track generic instantiation resol progress separately from normal resol progress, could fix an instance holding a ptr to itself being wrongly circular (`struct Node<T> {*Node::T next;}`)
 
 projects
 --------
