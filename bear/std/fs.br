@@ -13,6 +13,8 @@ import "std/string.br";
 import "std/rw.br";
 import "std/fd.br";
 import "std/c/errno.br";
+import "std/c/stdio.br";
+import "std/c/posix/dirent.br";
 import "std/c/posix/fcntl.br";
 import "std/c/posix/unistd.br";
 import "std/c/posix/stat.br";
@@ -176,42 +178,42 @@ fn read_to_string(Path path) -> Res<String, Error> {
     };
 }
 
+hid fn copy_all::<W has io..Write>(&mut W into, &mut File from) -> Res<usize, Error> {
+    compt usize CHUNK_SZ = 1 << 14;
+    [CHUNK_SZ]mut u8 chunk = [0; CHUNK_SZ];
+    mut usize total = 0;
+    while true {
+        var read_res = from.read(chunk[0...CHUNK_SZ]);
+        if read_res is Err(var e) {
+            return Err(e);
+        }
+        usize n = read_res.force();
+        if n == 0 {
+            return Ok(total);
+        }
+        mut usize done = 0;
+        // a writer may take less than it's given
+        while done < n {
+            var write_res = into.write(chunk[done...n]);
+            if write_res is Err(var e) {
+                return Err(e);
+            }
+            usize taken = write_res.force();
+            if taken == 0 {
+                return Err({.what = "std..fs: writer stopped early"});
+            }
+            done += taken;
+        }
+        total += n;
+    }
+}
+
 /// appends the contents of the file at `path` to `into`, a chunk at a time; gives the number of
 /// bytes read
 fn read_into::<W has io..Write>(&mut W into, Path path) ~> Res<usize, Error> {
-    // TODO: use `BufWriter` once it's written
     return match File..open(@forward(path)) {
         Err(var e) => Err(e),
-        Ok(mut File f) => {
-            compt usize CHUNK_SZ = 1 << 14;
-            [CHUNK_SZ]mut u8 chunk = [0; CHUNK_SZ];
-            mut usize total = 0;
-            while true {
-                var read_res = f.read(chunk[0...CHUNK_SZ]);
-                if read_res is Err(var e) {
-                    return Err(e);
-                }
-                usize n = read_res.force();
-                if n == 0 {
-                    break;
-                }
-                mut usize done = 0;
-                // a writer may take less than it's given
-                while done < n {
-                    var write_res = into.write(chunk[done...n]);
-                    if write_res is Err(var e) {
-                        return Err(e);
-                    }
-                    usize taken = write_res.force();
-                    if taken == 0 {
-                        return Err({.what = "std..fs..read_into: writer stopped early"});
-                    }
-                    done += taken;
-                }
-                total += n;
-            }
-            return Ok(total);
-        },
+        Ok(mut File f) => copy_all(&mut into, &mut f),
     };
 }
 
@@ -229,11 +231,49 @@ fn write(Path path, [&]u8 data) ~> Res<void, io..WriteError> {
 }
 
 fn copy(Path from, Path to) ~> Res<void, Error> {
-    @todo;
+    String src = from.into_string();
+    String dst = to.into_string();
+    var src_res = metadata(src.clone());
+    if src_res is Err(var e) {
+        return Err(e);
+    }
+    CStat src_info = src_res.force();
+    if S_ISDIR(src_info.st_mode) {
+        return Err({.what = "std..fs..copy: cannot copy a directory"});
+    }
+    // opening `dst` would truncate `src`; windows doesn't give an `st_ino`
+    if metadata(dst.clone()) is Ok(CStat dst_info) {
+        if src_info.st_ino != 0 && src_info.st_ino == dst_info.st_ino && src_info.st_dev == dst_info.st_dev {
+            return Err({.what = "std..fs..copy: both paths are the same file"});
+        }
+    }
+    var in_res = File..open(src.clone());
+    if in_res is Err {
+        return Err({.what = "std..fs..copy: error opening source"});
+    }
+    mut File in_file = in_res.force();
+    var out_res = File..create(dst.clone());
+    if out_res is Err {
+        return Err({.what = "std..fs..copy: error opening destination"});
+    }
+    {
+        mut File out_file = out_res.force();
+        var copy_res = copy_all(&mut out_file, &mut in_file);
+        if copy_res is Err(var e) {
+            return Err(e);
+        }
+    }
+    if ..chmod(dst.cstr(), src_info.st_mode as CMode & (S_IRWXU | S_IRWXG | S_IRWXO)) != 0 {
+        return Err({.what = "std..fs..copy: error setting permissions"});
+    }
+    return Ok(@void);
 }
 
-fn rename(Path from, Path to)	~> Res<void, Error> {
-    @todo;
+fn rename(Path from, Path to) ~> Res<void, Error> {
+    if ..rename(from.into_string().cstr(), to.into_string().cstr()) != 0 {
+        return Err({.what = "std..fs..rename: error renaming"});
+    }
+    return Ok(@void);
 }
 
 fn remove_file(Path path) ~> Res<void, Error> {
@@ -243,39 +283,120 @@ fn remove_file(Path path) ~> Res<void, Error> {
     return Ok(@void);
 }
 
+/// rwxrwxrwx
+hid compt CMode NEW_DIR_MODE = S_IRWXU | S_IRWXG | S_IRWXO;
+
 /// fails if the parent doesn't exist or `path` already does
 fn create_dir(Path path) ~> Res<void, Error> {
-    @todo;
+    if ..mkdir(path.into_string().cstr(), NEW_DIR_MODE) != 0 {
+        return Err({.what = "std..fs..create_dir: error creating directory"});
+    }
+    return Ok(@void);
 }
 
 /// creates `path` and any missing parents
 fn create_dir_recursive(Path path) ~> Res<void, Error> {
-    @todo;
+    String name = path.into_string();
+    mut String prefix;
+    for var i in 0...name.size() {
+        char c = name.to_slice()[i];
+        if i != 0 && (c == '/' || (c == '\\' && std..target..OS is Windows)) {
+            // it may exist already, and if it's a real failure then so is the last one
+            var _ = ..mkdir(prefix.cstr(), NEW_DIR_MODE);
+        }
+        prefix.push(c);
+    }
+    if ..mkdir(name.cstr(), NEW_DIR_MODE) != 0 {
+        mut CStat info;
+        if ..stat(name.cstr(), ^mut info) != 0 || !S_ISDIR(info.st_mode) {
+            return Err({.what = "std..fs..create_dir_recursive: error creating directory"});
+        }
+    }
+    return Ok(@void);
 }
 
 /// fails if `path` isn't empty
 fn remove_dir(Path path) ~> Res<void, Error> {
-    @todo;
+    if ..rmdir(path.into_string().cstr()) != 0 {
+        return Err({.what = "std..fs..remove_dir: error removing directory"});
+    }
+    return Ok(@void);
 }
 
-/// removes `path` and within it
+/// true if `name` is a directory, else false since is a symlink to one
+hid fn is_real_dir(&String name) -> bool {
+    mut CStat info;
+    return ..lstat(name.cstr(), ^mut info) == 0 && S_ISDIR(info.st_mode);
+}
+
+/// removes `path` and everything in it, but not what symlinks lead to
 fn remove_dir_recursive(Path path) ~> Res<void, Error> {
-    @todo;
+    mut String name = path.into_string();
+    // a trailing slash would follow a symlink
+    while name.size() > 1 && name.to_slice()[name.size() - 1] == '/' {
+        var _ = name.pop();
+    }
+    if !is_real_dir(&name) {
+        return Err({.what = "std..fs..remove_dir_recursive: not a directory"});
+    }
+    var list_res = list_dir(name.clone());
+    if list_res is Err(var e) {
+        return Err(e);
+    }
+    ArrList<String> entries = list_res.force();
+    for var i in 0...entries.size() {
+        mut String child = name.clone();
+        child.push('/');
+        child.push_string(&entries.to_slice()[i]);
+        var res = remove_dir_recursive(child.clone()) if is_real_dir(&child) else remove_file(child.clone());
+        if res is Err(var e) {
+            return Err(e);
+        }
+    }
+    return remove_dir(name);
 }
 
 /// names of the entries in `path`, w/o `.` and `..`
 fn list_dir(Path path) -> Res<ArrList<String>, Error> {
-    @todo;
+    *mut DIR dir = ..opendir(path.into_string().cstr());
+    if dir == null {
+        return Err({.what = "std..fs..list_dir: error opening directory"});
+    }
+    mut ArrList<String> names;
+    while true {
+        // null means either a failure or the end, so only `errno` can tell
+        set_errno(0);
+        *CDirent entry = ..readdir(dir);
+        if entry == null {
+            break;
+        }
+        String name = String..from_cstr(^entry.*.d_name[0]);
+        if !name.equals_str(".") && !name.equals_str("..") {
+            names.push(name);
+        }
+    }
+    bool failed = errno() != 0;
+    ..closedir(dir);
+    if failed {
+        return Err({.what = "std..fs..list_dir: error reading directory"});
+    }
+    return Ok(names);
 }
 
 /// follows symlinks
 fn metadata(Path path) -> Res<CStat, Error> {
-    @todo;
+    mut CStat info;
+    if ..stat(path.into_string().cstr(), ^mut info) != 0 {
+        return Err({.what = "std..fs..metadata: error reading metadata"});
+    }
+    return Ok(info);
 }
 
-fn hard_link(Path src, Path dst)
-    ~> Res<void, Error> {
-    @todo;
+fn hard_link(Path src, Path dst) ~> Res<void, Error> {
+    if ..link(src.into_string().cstr(), dst.into_string().cstr()) != 0 {
+        return Err({.what = "std..fs..hard_link: error linking"});
+    }
+    return Ok(@void);
 }
 
 } // mod fs 

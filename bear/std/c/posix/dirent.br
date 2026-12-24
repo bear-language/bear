@@ -1,0 +1,25 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/posix/dirent.br
+
+import "std/ctypes.br";
+import "std/c/platform_dependent/dirent_linux.br" if std..target..OS is Linux
+    else "std/c/platform_dependent/dirent_macos.br" if std..target..OS is MacOS
+    else "std/c/platform_dependent/dirent_freebsd.br" if std..target..OS is FreeBSD
+    else "std/c/platform_dependent/dirent_windows.br" if std..target..OS is Windows
+    else "" if @static_assert(false, "std/c/posix/dirent.br: unsupported os") else "";
+
+struct DIR;
+
+extern C {
+    fn opendir(*char path) -> *mut DIR;
+    fn readdir(*mut DIR dir) -> *mut CDirent;
+    fn rewinddir(*mut DIR dir);
+    fn closedir(*mut DIR dir) ~> i32;
+}

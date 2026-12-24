@@ -15,3 +15,4 @@ extern C {
 }
 
 fn errno() -> i32 => __errno_location().*
+fn set_errno(i32 e) { __errno_location().* = e; }

@@ -1,0 +1,19 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/dirent_linux.br
+
+import "std/ctypes.br";
+
+struct CDirent {
+    CIno d_ino;
+    COff d_off;
+    u16 d_reclen;
+    u8 d_type;
+    [256]char d_name;
+}

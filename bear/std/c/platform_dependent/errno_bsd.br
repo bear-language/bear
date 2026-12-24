@@ -16,3 +16,4 @@ extern C {
 }
 
 fn errno() -> i32 => __error().*
+fn set_errno(i32 e) { __error().* = e; }

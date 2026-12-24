@@ -9,6 +9,8 @@
 // std/c/posix/unistd.br
 
 import "std/ctypes.br";
+import "std/c/platform_dependent/link_windows.br" if std..target..OS is Windows
+    else "std/c/platform_dependent/link_posix.br";
 
 compt i32 STDIN_FILENO = 0;
 compt i32 STDOUT_FILENO = 1;
@@ -75,7 +77,6 @@ extern C {
     fn isatty(i32 fd) -> i32;
     fn ttyname(i32 fd) -> *mut char;
     fn ttyname_r(i32 fd, *mut char buf, usize size) -> i32;
-    fn link(*char old_path, *char new_path) -> i32;
     fn linkat(i32 old_dirfd, *char old_path, i32 new_dirfd, *char new_path, i32 flags) -> i32;
     fn symlink(*char target, *char link_path) -> i32;
     fn symlinkat(*char target, i32 new_dirfd, *char link_path) -> i32;

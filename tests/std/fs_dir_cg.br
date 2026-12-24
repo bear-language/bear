@@ -1,0 +1,127 @@
+// tests/std/fs_dir_cg.br
+
+import "std/fs.br";
+import "std/string.br";
+import "std/c/posix/stat.br";
+import "std/c/posix/unistd.br";
+
+// tests run in parallel, so each process gets its own directory
+fn at(str rest) -> std..String {
+    mut std..String s = std..String..from("__bear_std_fs_dir_cg_");
+    s.push_from(getpid() as i64);
+    s.push_str(rest);
+    return s;
+}
+
+fn put(str rest, str contents) => std..fs..write(at(rest), contents as [&]u8).force()
+
+fn holds(str rest, str contents) -> bool => match std..fs..read_to_string(at(rest)) {
+    Ok(std..String s) => s.equals_str(contents),
+    Err => false,
+}
+
+fn exists(str rest) -> bool => std..fs..metadata(at(rest)) is Ok
+
+fn dirs() -> i32 {
+    use std..fs..*;
+
+    if create_dir(at("")) is Err || create_dir(at("")) is Ok || create_dir(at("/no/parent")) is Ok {
+        return 1;
+    }
+    // some of it exists, then all of it does
+    if create_dir_recursive(at("/a/b/c")) is Err || create_dir_recursive(at("/a/b/c/")) is Err {
+        return 2;
+    }
+    if !S_ISDIR(metadata(at("/a/b/c")).force().st_mode) {
+        return 3;
+    }
+    put("/f", "bear");
+    if create_dir_recursive(at("/f")) is Ok || create_dir_recursive(at("/f/g")) is Ok {
+        return 4;
+    }
+    if remove_dir(at("/a")) is Ok || remove_dir(at("/a/b/c")) is Err || exists("/a/b/c") {
+        return 5;
+    }
+    var names = list_dir(at("")).force();
+    if names.size() != 2 || list_dir(at("/none")) is Ok || list_dir(at("/f")) is Ok {
+        return 6;
+    }
+    bool a_first = names.to_slice()[0].equals_str("a");
+    if !names.to_slice()[0 if a_first else 1].equals_str("a") || !names.to_slice()[1 if a_first else 0].equals_str("f") {
+        return 7;
+    }
+    return 0;
+}
+
+fn files() -> i32 {
+    use std..fs..*;
+
+    put("/f", "bear");
+    put("/g", "something longer");
+    if copy(at("/f"), at("/g")) is Err || !holds("/g", "bear") || !holds("/f", "bear") {
+        return 10;
+    }
+    if copy(at("/f"), at("/f")) is Ok || !holds("/f", "bear") {
+        return 11;
+    }
+    if copy(at("/none"), at("/g")) is Ok || copy(at("/a"), at("/g")) is Ok || !holds("/g", "bear") {
+        return 12;
+    }
+    if rename(at("/g"), at("/h")) is Err || exists("/g") || !holds("/h", "bear") || rename(at("/g"), at("/h")) is Ok {
+        return 13;
+    }
+    if hard_link(at("/f"), at("/link")) is Err || hard_link(at("/f"), at("/link")) is Ok {
+        return 14;
+    }
+    if copy(at("/f"), at("/link")) is Ok || !holds("/f", "bear") {
+        return 15;
+    }
+    put("/f", "both");
+    if !holds("/link", "both") || metadata(at("/none")) is Ok {
+        return 16;
+    }
+    return 0;
+}
+
+fn posix_only() -> i32 {
+    use std..fs..*;
+
+    // permissions come along
+    if chmod(at("/f").cstr(), 448) != 0 || copy(at("/f"), at("/exe")) is Err
+            || (metadata(at("/exe")).force().st_mode & 511) != 448 {
+        return 20;
+    }
+    create_dir_recursive(at("/keep/in")).force();
+    put("/keep/in/f", "safe");
+    create_dir_recursive(at("/gone/deep/er")).force();
+    put("/gone/deep/f", "x");
+    if symlink(std..String..from("../keep").cstr(), at("/gone/out").cstr()) != 0
+            || symlink(std..String..from("keep").cstr(), at("/out").cstr()) != 0 {
+        return 21;
+    }
+    if remove_dir_recursive(at("/gone")) is Err || exists("/gone") || !holds("/keep/in/f", "safe") {
+        return 22;
+    }
+    if remove_dir_recursive(at("/out")) is Ok || remove_dir_recursive(at("/out/")) is Ok || !holds("/keep/in/f", "safe") {
+        return 23;
+    }
+    return 0;
+}
+
+fn main() -> i32 {
+    use std..fs..*;
+
+    mut i32 res = dirs();
+    if res == 0 {
+        res = files();
+    }
+    if compt !(std..target..OS is Windows) {
+        if res == 0 {
+            res = posix_only();
+        }
+    }
+    if remove_dir_recursive(at("/h")) is Ok || remove_dir_recursive(at("")) is Err || exists("") {
+        return 30;
+    }
+    return 42 if res == 0 else res;
+}
