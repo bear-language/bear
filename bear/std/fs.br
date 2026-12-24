@@ -203,8 +203,56 @@ fn read_to_string(Path path) -> Res<String, Error> {
     };
 }
 
-fn write::<D has Write>(Path path, D data) ~> Res<void, Error> {
-    @todo;
+/// appends the contents of the file at `path` to `into`, a chunk at a time; gives the number of
+/// bytes read
+fn read_into::<W has Write>(&mut W into, Path path) ~> Res<usize, Error> {
+    // TODO: use `BufWriter` once it's written
+    return match File..open(@forward(path)) {
+        Err(var e) => Err(e),
+        Ok(mut File f) => {
+            compt usize CHUNK_SZ = 1 << 14;
+            [CHUNK_SZ]mut u8 chunk = [0; CHUNK_SZ];
+            mut usize total = 0;
+            while true {
+                var read_res = f.read(chunk[0...CHUNK_SZ]);
+                if read_res is Err(var e) {
+                    return Err(e);
+                }
+                usize n = read_res.force();
+                mut usize done = 0;
+                // a writer may take less than it's given
+                while done < n {
+                    var write_res = into.write(chunk[done...n]);
+                    if write_res is Err(var e) {
+                        return Err(e);
+                    }
+                    usize taken = write_res.force();
+                    if taken == 0 {
+                        return Err({.what = "std..fs..read_into: writer stopped early"});
+                    }
+                    done += taken;
+                }
+                total += n;
+                if n < CHUNK_SZ {
+                    break;
+                }
+            }
+            return Ok(total);
+        },
+    };
+}
+
+compt var read_into_file = read_into::File;
+
+/// writes `data` to the file at `path`, creating it or replacing its contents
+fn write(Path path, [&]u8 data) ~> Res<void, WriteError> {
+    return match File..create(@forward(path)) {
+        Err(var e) => Err(e),
+        Ok(mut File f) => match f.write(data) {
+            Err(var e) => Err(e),
+            Ok => Ok(@void),
+        },
+    };
 }
 
 fn copy(Path from, Path to) ~> Res<void, Error> {

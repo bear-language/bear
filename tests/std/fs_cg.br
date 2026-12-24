@@ -55,6 +55,48 @@ fn appends() -> bool {
     return bytes.size() == 9 && bytes.to_slice()[4] == 4 && bytes.to_slice()[5] == 98;
 }
 
+/// takes at most 3 bytes at a time, or none once `full`
+struct Picky has std..Write {
+    usize taken = 0;
+    bool full = false;
+
+    mt mut write([&]u8 from_buf) -> Res<usize, std..WriteError> {
+        usize n = 0 if self.full else 3 if from_buf.len > 3 else from_buf.len;
+        self.taken += n;
+        return Ok(n);
+    }
+
+    mt mut flush() -> Res<void, std..WriteError> {
+        &var _ = &self;
+        return Ok(@void);
+    }
+}
+
+fn writes_and_reads_into(usize n) -> bool {
+    mut std..ArrList::u8 bytes;
+    for var i in 0...n {
+        bytes.push((i % 251) as u8);
+    }
+    if std..fs..write(path(), bytes.to_slice()) is Err || !size_is(n as i64) {
+        return false;
+    }
+    mut std..String s = std..String..from("ab");
+    if std..fs..read_into(&mut s, path()).force() != n || s.size() != n + 2 {
+        return false;
+    }
+    for var i in 0...n {
+        if s.to_slice()[i + 2] as u8 != (i % 251) as u8 {
+            return false;
+        }
+    }
+    mut Picky picky = {};
+    if std..fs..read_into(&mut picky, path()).force() != n || picky.taken != n {
+        return false;
+    }
+    mut Picky full = {.full = true};
+    return (std..fs..read_into(&mut full, path()) is Err) == (n != 0);
+}
+
 fn create_new_works() -> bool {
     return std..fs..File..create_new(path()) is Ok && std..fs..File..create_new(path()) is Err;
 }
@@ -76,6 +118,12 @@ fn main() -> i32 {
     }
     if !appends() || !size_is(9) {
         return 7;
+    }
+    // around the chunk size, then shorter so it has to replace the old contents
+    if !writes_and_reads_into(16383) || !writes_and_reads_into(16384)
+            || !writes_and_reads_into(40000) || !writes_and_reads_into(5)
+            || !writes_and_reads_into(0) {
+        return 9;
     }
     if std..fs..remove_file(path()) is Err {
         return 4;

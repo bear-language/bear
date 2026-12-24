@@ -1868,7 +1868,7 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_ARRAY_INIT:
         return guard_exec_type(solve_array_init_impl(*this, fid, scope, {}, expr, maybe_into_tid));
     case AST_EXPR_COMPT:
-        return solve_expr(fid, scope, expr->expr.compt_expr.inner, maybe_into_tid);
+        return guard_exec_type(solve_expr(fid, scope, expr->expr.compt_expr.inner, maybe_into_tid));
     case AST_EXPR_SUBSCRIPT:
         return guard_exec_type(solve_expr_subscript(fid, scope, expr));
     case AST_EXPR_MATCH:
