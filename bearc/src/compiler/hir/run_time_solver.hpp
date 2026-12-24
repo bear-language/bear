@@ -49,6 +49,7 @@ class RuntimeSolver {
         ExecId rhs;
         OptId<DefId> flag;
         bool conditional{};
+        bool dropped{}; // on some path so far
     };
     llvm::SmallVector<Owned> owned;
     BackedInlineIdMap<DefId, CountId> owned_idx;
@@ -63,6 +64,31 @@ class RuntimeSolver {
         Span span;
     };
     llvm::SmallVector<PendingPackMove> pending_pack_moves;
+    /// a drop whose exec is filled in once the operands evaluated before it are solved
+    struct DeferredDrop {
+        ExecId reserved;
+        DefId did;
+        Span span;
+    };
+    /// an operand solved before a skipped one that's evaluated first
+    struct EarlyOperand {
+        ExecId value;
+        MoveMapId moves;
+        llvm::SmallVector<ExecId> uses;
+        llvm::SmallVector<DefId> live_defs;
+    };
+    /// operands of one expression that can only be solved after later ones
+    struct SkippedOperands {
+        MoveMapId map;
+        bool solving_later_ones{true};
+        /// each with what stands for it in `live_defs`
+        llvm::SmallVector<std::pair<const ast_expr_t*, DefId>, 2> operands{};
+        llvm::SmallVector<DeferredDrop> drops{};
+        /// variables used so far by the later operand being solved
+        llvm::SmallVector<ExecId> uses{};
+        llvm::SmallVector<EarlyOperand> early{};
+    };
+    llvm::SmallVector<SkippedOperands, 0> skipped;
     HirSize conditional_depth{};
     static constexpr size_t MAX_COMPT_FOR_ITERATIONS = 512;
 
@@ -137,6 +163,30 @@ class RuntimeSolver {
                                                   const ast_expr_t* expr);
 
     [[nodiscard]] OptId<ExecId> consume(LexicalCtx lctx, ExecId eid);
+
+    /// an operand that's been evaluated while the ones after it are solved
+    struct HeldOperand {
+        ExecId value;
+        ExecId held;
+        DefId tmp;
+    };
+    /// owns `eid` in a temporary, so that an early exit in a later operand drops it
+    [[nodiscard]] std::optional<HeldOperand> hold_operand(ExecId eid);
+    /// ends the hold, undoing the temporary if no exit needed it
+    void release_operand(const HeldOperand& operand);
+
+    /// exits in the operands after `expr` will drop what solving it ends up making
+    void skip_operand(const ast_expr_t* expr, MoveMapId map, bool first);
+    /// notes `eid` as solved early, past `live_depth`, giving the move map for the next operand
+    [[nodiscard]] MoveMapId note_early_operand(ExecId eid, MoveMapId moves, size_t live_depth);
+    void finish_skipping();
+    /// catches up with an early operand, now that everything evaluated before it is solved
+    [[nodiscard]] bool reach_early_operand(ExecId eid, MoveMapId map);
+    /// reports a use of `var` if it's moved
+    [[nodiscard]] bool check_not_moved(ExecId var, MoveMapId map);
+    /// fills in the drops that waited on `expr`, which made the live defs past `live_depth`
+    void settle_skipped_operand(const ast_expr_t* expr, size_t live_depth);
+    [[nodiscard]] size_t live_depth() const noexcept { return live_defs.size(); }
 
     [[nodiscard]] OptId<ExecId> materialize(ExecId eid, bool mut, bool movable = false);
     [[nodiscard]] bool try_expand_runtime_pack(ExecId place_eid, IdSlice<DefId> members, Span span,

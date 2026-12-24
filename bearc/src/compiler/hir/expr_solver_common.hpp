@@ -24,6 +24,7 @@
 #include "llvm/ADT/SmallBitVector.h"
 
 #include <functional>
+#include <utility>
 
 namespace hir {
 
@@ -43,6 +44,67 @@ solve_expr_helper(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> ma
                                  expr, maybe_into_tid);
     }
 }
+
+/// operands of one expression, solved in the order that they're evaluated
+template <class Solver> class HeldOperands {
+    Solver& solver;
+    llvm::SmallVector<RuntimeSolver::HeldOperand, 4> held{};
+    size_t live_depth;
+    /// the caller's map while it's skipping operands, and what to put back
+    OptId<MoveMapId>* map{};
+    OptId<MoveMapId> outer_map{};
+
+  public:
+    explicit HeldOperands(Solver& solver) : solver{solver}, live_depth{solver.live_depth()} {}
+    HeldOperands(const HeldOperands&) = delete;
+    HeldOperands& operator=(const HeldOperands&) = delete;
+    ~HeldOperands() { release(); }
+
+    /// what to use in place of `eid`, solved from `expr`
+    [[nodiscard]] ExecId hold(ExecId eid, const ast_expr_t* expr = nullptr) {
+        if (const auto operand = solver.hold_operand(eid)) {
+            held.push_back(operand.value());
+            eid = operand->held;
+        }
+        solver.settle_skipped_operand(expr, live_depth);
+        if (map) {
+            *map = solver.note_early_operand(eid, map->as_id(), live_depth);
+        }
+        live_depth = solver.live_depth();
+        return eid;
+    }
+
+    /// leaves `expr` to be solved after the operands past it, whose moves `maybe_move_map` keeps
+    /// apart until then
+    void skip(const ast_expr_t* expr, OptId<MoveMapId>& maybe_move_map) {
+        solver.skip_operand(expr, maybe_move_map.as_id(), !map);
+        if (!map) {
+            map = &maybe_move_map;
+            outer_map = maybe_move_map;
+            maybe_move_map = solver.get_context().make_persistent_move_map(maybe_move_map);
+        }
+    }
+
+    void release() {
+        for (const auto& operand : held) {
+            solver.release_operand(operand);
+        }
+        held.clear();
+        if (map) {
+            solver.finish_skipping();
+            *std::exchange(map, nullptr) = outer_map;
+        }
+    }
+};
+
+/// nothing can exit early at compt
+template <> class HeldOperands<ComptExprSolver> {
+  public:
+    explicit HeldOperands(ComptExprSolver&) {}
+    [[nodiscard]] ExecId hold(ExecId eid, const ast_expr_t* = nullptr) { return eid; }
+    void skip(const ast_expr_t*, OptId<MoveMapId>&) {}
+    void release() {}
+};
 
 [[nodiscard]] static inline OptId<TypeId> usable_into_tid(Context& context,
                                                           OptId<TypeId> maybe_into_tid) {
@@ -843,33 +905,51 @@ template <IsExprSolver Solver>
 
     if (maybe_instance.empty() && maybe_guide.has_value()) {
         llvm::SmallVector<OptId<TypeId>> tids_by_field(fields.len);
-        for (const auto step_idx : context.deduction_guide(maybe_guide.as_id())) {
-            const HirSize order_idx = context.deduction_step(step_idx).order_idx;
-            if (order_idx >= fields.len || tids_by_field[order_idx].has_value()) {
+        const auto steps = deduction_steps_by_arg(context, maybe_guide.as_id(), fields.len);
+        HeldOperands held{solver};
+        for (size_t i = 0; i < init_slice.len; ++i) {
+            const ast_expr_t* init = init_slice.start[i];
+            if (init->type != AST_EXPR_STRUCT_MEMBER_INIT) {
                 continue;
             }
-            const ast_stmt_t* field = try_unravel_instance_fields(fields.start[order_idx]);
-            if (!field) {
-                continue;
-            }
-            const SymbolId field_sid = context.symbol_id(field->type == AST_STMT_VAR_DECL
-                                                             ? field->stmt.var_decl.name
-                                                             : field->stmt.var_init_decl.name);
-            for (HirSize i = 0; i < init_slice.len; ++i) {
-                const ast_expr_t* init = init_slice.start[i];
-                if (init->type != AST_EXPR_STRUCT_MEMBER_INIT
-                    || context.symbol_id(init->expr.struct_member_init.id) != field_sid) {
+            const SymbolId init_sid = context.symbol_id(init->expr.struct_member_init.id);
+            for (size_t f = 0; f < fields.len; ++f) {
+                const ast_stmt_t* field = try_unravel_instance_fields(fields.start[f]);
+                if (!field || tids_by_field[f].has_value()) {
                     continue;
                 }
-                presolved[i] = solve_expr_helper(solver, fid, scope, maybe_move_map,
-                                                 init->expr.struct_member_init.value);
-                if (presolved[i].empty()) {
+                const bool is_decl = field->type == AST_STMT_VAR_DECL;
+                if (context.symbol_id(is_decl ? field->stmt.var_decl.name
+                                              : field->stmt.var_init_decl.name)
+                    != init_sid) {
+                    continue;
+                }
+                OptTombId<TypeId> maybe_tid{};
+                if (f >= steps.size() || steps[f].empty()) {
+                    maybe_tid = try_param_type_mid_deduction(
+                        context, def_visitor, generic_did, maybe_guide.as_id(), {},
+                        is_decl ? field->stmt.var_decl.type : field->stmt.var_init_decl.type,
+                        tids_by_field);
+                    if (maybe_tid.is_tomb()) {
+                        return {};
+                    }
+                    if (maybe_tid.empty()) {
+                        held.skip(init->expr.struct_member_init.value, maybe_move_map);
+                        break;
+                    }
+                }
+                const auto maybe_eid
+                    = solve_expr_helper(solver, fid, scope, maybe_move_map,
+                                        init->expr.struct_member_init.value, maybe_tid.as_opt());
+                if (maybe_eid.empty()) {
                     return {};
                 }
-                tids_by_field[order_idx] = solver.infer_type_from_exec(presolved[i].as_id());
+                tids_by_field[f] = solver.infer_type_from_exec(maybe_eid.as_id());
+                presolved[i] = held.hold(maybe_eid.as_id());
                 break;
             }
         }
+        held.release();
 
         maybe_gen_args = try_generic_args_from_deduction_guide(context, solver.get_def_visitor(),
                                                                maybe_guide.as_id(), tids_by_field);
@@ -934,6 +1014,8 @@ template <IsExprSolver Solver>
     llvm::SmallBitVector poisoned_members(member_dids.len());
     bool cooked = false;
     bool all_compt = true;
+    HeldOperands held{solver};
+    llvm::SmallVector<DefId> written_order{};
     for (auto i = 0uz; i < init_slice.len; i++) {
         ast_expr_t* member_init_expr = init_slice.start[i];
         if (member_init_expr->type != AST_EXPR_STRUCT_MEMBER_INIT) {
@@ -959,7 +1041,8 @@ template <IsExprSolver Solver>
         TypeId mem_tid = context.def(maybe_mem_did.as_id()).as<DefVariable>().type_id;
         OptId<ExecId> maybe_eid
             = (i < presolved_inits.size() && presolved_inits[i].has_value())
-                  ? check_solved_exec_against<Solver>(context, presolved_inits[i].as_id(), mem_tid)
+                  ? finish_presolved(solver, fid, scope, maybe_move_map, mem_init.value,
+                                     presolved_inits[i].as_id(), mem_tid)
                   : solve_expr_helper(solver, fid, scope, maybe_move_map, mem_init.value, mem_tid);
         if (!maybe_eid) {
             poisoned_members.set(context.def(maybe_mem_did.as_id()).member_idx);
@@ -975,8 +1058,11 @@ template <IsExprSolver Solver>
             continue;
         }
         all_compt &= context.exec(maybe_eid.as_id()).compt;
-        mem_defs_to_execs.insert(maybe_mem_did.as_id(), maybe_eid.as_id());
+        mem_defs_to_execs.insert(maybe_mem_did.as_id(),
+                                 held.hold(maybe_eid.as_id(), mem_init.value));
+        written_order.push_back(maybe_mem_did.as_id());
     }
+    held.release();
 
     llvm::SmallVector<ExecId> member_init_execs{};
     for (const auto didx : member_dids) {
@@ -1013,6 +1099,7 @@ template <IsExprSolver Solver>
             member_init_execs.push_back(maybe_eid.as_id());
         } else if (maybe_default_eid) {
             member_init_execs.push_back(maybe_default_eid.as_id());
+            written_order.push_back(did);
         }
     }
     if (rel_arity == relative_arity::too_many) {
@@ -1049,11 +1136,18 @@ template <IsExprSolver Solver>
         }
     }
 
+    const bool compt = is_compt_eval || all_compt;
+    const bool in_declared_order = std::ranges::is_sorted(
+        written_order, {}, [&context](DefId did) { return context.def(did).member_idx; });
+
     // all good, set the exec
     return context.emplace_exec(
         ExecStructInit{.member_inits = context.freeze_id_vec(member_init_execs),
-                       .struct_def_id = struct_did},
-        Span{context, fid, expr}, /*should_be_compt=*/is_compt_eval || all_compt);
+                       .struct_def_id = struct_did,
+                       .written_order = compt || in_declared_order
+                                            ? IdSlice<DefId>{}
+                                            : context.freeze_id_vec(written_order)},
+        Span{context, fid, expr}, compt);
 }
 
 /// what an array or slice wants its elems to be
@@ -1137,6 +1231,7 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     }
 
     llvm::SmallVector<ExecId> elem_execs{};
+    HeldOperands held{solver};
 
     for (HirSize i = 0; i < list_slice.len; ++i) {
         const ast_expr_t* expr = list_slice.start[i];
@@ -1145,8 +1240,9 @@ solve_list_literal_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
         if (maybe_exec.empty()) {
             return std::nullopt; // poisoned
         }
-        elem_execs.push_back(maybe_exec.as_id());
+        elem_execs.push_back(held.hold(maybe_exec.as_id()));
     }
+    held.release();
 
     IdSlice<ExecId> elem_slice = context.freeze_id_vec(elem_execs);
 
@@ -1239,6 +1335,7 @@ solve_tuple_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId
     }
 
     bool all_compt = true;
+    HeldOperands held{solver};
 
     for (auto i = 0uz; i < exprs.len; ++i) {
         const OptId<TypeId> elem_into_tid
@@ -1252,8 +1349,9 @@ solve_tuple_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId
 
         all_compt &= context.exec(maybe_eid.as_id()).compt;
 
-        eid_vec.push_back(maybe_eid.as_id());
+        eid_vec.push_back(held.hold(maybe_eid.as_id()));
     }
+    held.release();
 
     return make_tuple_init(solver, eid_vec, Span{context, fid, expr}, all_compt);
 }
@@ -1616,6 +1714,7 @@ solve_variant_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
     bool cooked = false;
     bool all_compt = true;
     llvm::SmallVector<ExecId> member_init_vec;
+    HeldOperands held{solver};
     for (size_t i = 0; i < args.len; i++) {
         const ast_expr_t* arg = args.start[i];
         const TypeId tid = context.def(var_field_def.members.get(i)).as<DefVariable>().type_id;
@@ -1629,8 +1728,9 @@ solve_variant_init_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMap
             continue; // poisoned
         }
         all_compt &= context.exec(maybe_eid.as_id()).compt;
-        member_init_vec.push_back(maybe_eid.as_id());
+        member_init_vec.push_back(held.hold(maybe_eid.as_id(), arg));
     }
+    held.release();
     if (cooked) {
         const Def& field_def = context.def(variant_field_did);
         context.force_link_diagnostic(context.emplace_diagnostic_with_message_value(
@@ -1659,24 +1759,39 @@ template <IsExprSolver Solver>
 [[nodiscard]] OptId<GenericArgIdSliceId>
 try_gen_args_from_presolved_args(Solver& solver, FileId fid, ScopeId scope,
                                  OptId<MoveMapId> maybe_move_map, ast_slice_of_exprs_t args,
-                                 DeductionGuideId guide_id,
+                                 DeductionGuideId guide_id, DefId generic_did,
+                                 IdSlice<GenericArgId> explicit_args, ast_slice_of_params_t params,
                                  llvm::SmallVectorImpl<OptId<ExecId>>& presolved, bool& poisoned) {
     Context& context = solver.get_context();
     llvm::SmallVector<OptId<TypeId>> tids_by_arg(args.len);
-    llvm::SmallBitVector attempted(args.len);
-    for (const auto step_idx : context.deduction_guide(guide_id)) {
-        const HirSize i = context.deduction_step(step_idx).order_idx;
-        if (i >= args.len || attempted.test(i)) {
-            continue;
-        }
-        attempted.set(i);
-        presolved[i] = presolve_for_deduction(solver, fid, scope, maybe_move_map, args.start[i]);
+    HeldOperands held{solver};
+    for (const auto [i, maybe_step] :
+         llvm::enumerate(deduction_steps_by_arg(context, guide_id, args.len))) {
         if (presolved[i].empty()) {
-            poisoned = true;
-            return {};
+            if (maybe_step.has_value()) {
+                presolved[i]
+                    = presolve_for_deduction(solver, fid, scope, maybe_move_map, args.start[i]);
+            } else {
+                const auto maybe_tid = try_param_type_mid_deduction(
+                    context, solver.get_def_visitor(), generic_did, guide_id, explicit_args,
+                    params.start[i]->type, tids_by_arg);
+                if (maybe_tid.has_value()) {
+                    presolved[i] = solve_expr_helper(solver, fid, scope, maybe_move_map,
+                                                     args.start[i], maybe_tid.as_id());
+                } else if (!maybe_tid.is_tomb()) {
+                    held.skip(args.start[i], maybe_move_map);
+                    continue;
+                }
+            }
+            if (presolved[i].empty()) {
+                poisoned = true;
+                return {};
+            }
+            presolved[i] = held.hold(presolved[i].as_id(), args.start[i]);
         }
         tids_by_arg[i] = solver.infer_type_from_exec(presolved[i].as_id());
     }
+    held.release();
     return try_generic_args_from_deduction_guide(context, solver.get_def_visitor(), guide_id,
                                                  tids_by_arg);
 }
@@ -1715,8 +1830,9 @@ template <IsExprSolver Solver>
                                  : OptId<DeductionGuideId>{};
     if (maybe_guide.has_value()) {
         bool poisoned = false;
-        maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
-                                                          maybe_guide.as_id(), presolved, poisoned);
+        maybe_gen_args = try_gen_args_from_presolved_args(
+            solver, fid, scope, maybe_move_map, args, maybe_guide.as_id(), variant_did, {},
+            field->stmt.variant_field_decl.params, presolved, poisoned);
         if (poisoned) {
             return {};
         }
@@ -1825,8 +1941,9 @@ try_deduced_static_fn_call(Solver& solver, FileId fid, ScopeId scope,
             continue;
         }
         bool poisoned = false;
-        maybe_gen_args = try_gen_args_from_presolved_args(solver, fid, scope, maybe_move_map, args,
-                                                          maybe_guide.as_id(), presolved, poisoned);
+        maybe_gen_args = try_gen_args_from_presolved_args(
+            solver, fid, scope, maybe_move_map, args, maybe_guide.as_id(), struct_did,
+            explicit_args, fn_decl->params, presolved, poisoned);
         if (poisoned) {
             return OptId<ExecId>{};
         }
@@ -2343,7 +2460,9 @@ template <IsExprSolver Solver>
     const SymbolId fn_sid
         = maybe_callable_sid.has_value() ? maybe_callable_sid.as_id() : context.def(func_did).name;
 
+    HeldOperands held_self{solver};
     if (maybe_self_val.has_value()) {
+        maybe_self_val = held_self.hold(maybe_self_val.as_id());
         out_args.push_back(maybe_self_val.as_id());
     }
 
@@ -2393,6 +2512,7 @@ template <IsExprSolver Solver>
         };
         llvm::SmallVector<ExecId> eid_vec{};
         bool all_compt = true;
+        HeldOperands held{solver};
         for (HirSize i = 0; i < elems.len; i++) {
             const auto maybe_eid
                 = solve_expr_helper(solver, fid, scope, maybe_move_map, elems.start[i],
@@ -2401,8 +2521,9 @@ template <IsExprSolver Solver>
                 return {};
             }
             all_compt &= context.exec(maybe_eid.as_id()).compt;
-            eid_vec.push_back(maybe_eid.as_id());
+            eid_vec.push_back(held.hold(maybe_eid.as_id()));
         }
+        held.release();
         if (elems.len == 1) {
             if (const auto maybe_member_tid = member_tid(0)) {
                 const auto maybe_checked = check_solved_exec_against<Solver>(
@@ -2522,50 +2643,66 @@ template <IsExprSolver Solver>
         }
 
         if (maybe_gen_args.empty() && maybe_deduction_guide.has_value()) {
-            llvm::SmallBitVector attempted(total_args);
             if (maybe_self_val.has_value()) {
                 solved_args[0] = maybe_self_val;
-                attempted.set(0);
             }
-            for (const auto step_idx : context.deduction_guide(maybe_deduction_guide.as_id())) {
-                const HirSize p = context.deduction_step(step_idx).order_idx + implicit_self_offset;
-                if (p >= total_args || attempted.test(p)) {
-                    continue;
-                }
-                attempted.set(p);
-                if (context.deduction_step(step_idx).sub_idx == DeductionStep::ARG_VALUE) {
-                    if constexpr (std::same_as<Solver, ComptExprSolver>) {
-                        solved_args[p]
-                            = solver.solve_expr(fid, scope, exprs.start[p - self_offset]);
+            const HirSize arg_cnt = total_args - std::min(total_args, implicit_self_offset);
+            const HirSize param_cnt = is_fn_decl ? gen_fn_node->stmt.fn_decl->params.len : arg_cnt;
+            llvm::SmallVector<OptId<TypeId>> tids_by_param(param_cnt);
+            tids_by_param.push_back(maybe_usable_into_tid);
+            const auto eids_by_param = llvm::MutableArrayRef{solved_args}.take_back(arg_cnt);
+            HeldOperands held{solver};
+            for (const auto [i, maybe_step] : llvm::enumerate(deduction_steps_by_arg(
+                     context, maybe_deduction_guide.as_id(), std::min(arg_cnt, param_cnt)))) {
+                OptId<ExecId>& solved = eids_by_param[i];
+                if (solved.empty()) {
+                    const ast_expr_t* arg = exprs.start[i + implicit_self_offset - self_offset];
+                    if (maybe_step.empty()) {
+                        const auto maybe_tid
+                            = is_fn_decl ? try_param_type_mid_deduction(
+                                               context, solver.get_def_visitor(), func_did,
+                                               maybe_deduction_guide.as_id(), explicit_args,
+                                               gen_fn_node->stmt.fn_decl->params.start[i]->type,
+                                               tids_by_param, eids_by_param)
+                                         : OptTombId<TypeId>{};
+                        issue |= maybe_tid.is_tomb();
+                        if (!maybe_tid.has_value()) {
+                            held.skip(arg, maybe_move_map);
+                            continue;
+                        }
+                        solved = solve_arg(arg, maybe_tid.as_id());
+                    } else if (!std::same_as<Solver, ComptExprSolver>
+                               && context.deduction_step(maybe_step.as_id()).sub_idx
+                                      == DeductionStep::ARG_VALUE) {
+                        solved
+                            = ComptExprSolver{solver.get_def_visitor()}.solve_expr(fid, scope, arg);
+                    } else if (arg == &pack_tuple) {
+                        solved = solve_arg(arg, {});
                     } else {
-                        solved_args[p] = ComptExprSolver{solver.get_def_visitor()}.solve_expr(
-                            fid, scope, exprs.start[p - self_offset]);
+                        solved = presolve_for_deduction(solver, fid, scope, maybe_move_map, arg);
                     }
-                } else if (exprs.start[p - self_offset] == &pack_tuple) {
-                    solved_args[p] = solve_arg(&pack_tuple, {});
-                } else {
-                    solved_args[p] = presolve_for_deduction(solver, fid, scope, maybe_move_map,
-                                                            exprs.start[p - self_offset]);
+                    if (solved.empty()) {
+                        issue = true;
+                        if (maybe_step.empty()) {
+                            context.force_link_diagnostic(
+                                context.emplace_diagnostic_with_message_value(
+                                    context.name_span_for_def(func_did), diag_code::declared_here,
+                                    diag_type::note, DiagnosticSymbolBeforeMessage{.sid = fn_sid}));
+                        }
+                        continue;
+                    }
+                    solved = held.hold(solved.as_id(), arg);
                 }
-                issue |= solved_args[p].empty();
+                tids_by_param[i] = solver.infer_type_from_exec(solved.as_id());
             }
+            held.release();
             if (issue) {
                 return {};
             }
 
-            llvm::SmallVector<OptId<TypeId>> tids_by_param{};
-            for (HirSize p = implicit_self_offset; p < total_args; ++p) {
-                tids_by_param.push_back(solved_args[p].has_value()
-                                            ? solver.infer_type_from_exec(solved_args[p].as_id())
-                                            : OptId<TypeId>{});
-            }
-            if (is_fn_decl) {
-                tids_by_param.resize(gen_fn_node->stmt.fn_decl->params.len);
-                tids_by_param.push_back(maybe_usable_into_tid);
-            }
             maybe_gen_args = try_generic_args_from_deduction_guide(
                 context, solver.get_def_visitor(), maybe_deduction_guide.as_id(), tids_by_param,
-                llvm::ArrayRef<OptId<ExecId>>{solved_args}.drop_front(implicit_self_offset));
+                eids_by_param);
         }
 
         if (maybe_gen_args.has_value()) {
@@ -2626,6 +2763,7 @@ template <IsExprSolver Solver>
         }
         func_did = maybe_gen_instant.as_id();
         params = context.def(maybe_gen_instant.as_id()).as<DefFunction>().params;
+        HeldOperands held{solver};
         for (HirSize i = 0; i < exprs.len; ++i) {
             const HirSize p = i + self_offset;
             const OptId<TypeId> maybe_param_tid
@@ -2633,27 +2771,23 @@ template <IsExprSolver Solver>
                       ? OptId<TypeId>{context.def(params.get(p)).as<DefVariable>().type_id}
                       : std::nullopt;
             OptId<ExecId> maybe_arg_eid{};
-            if (solved_args[p].has_value() && exprs.start[i] != &pack_tuple) {
+            if (solved_args[p].has_value()) {
                 maybe_arg_eid = finish_presolved(solver, fid, scope, maybe_move_map, exprs.start[i],
                                                  solved_args[p].as_id(), maybe_param_tid);
-            } else if (solved_args[p].has_value()) {
-                maybe_arg_eid = maybe_param_tid.has_value()
-                                    ? check_solved_exec_against<Solver>(
-                                          context, solved_args[p].as_id(), maybe_param_tid.as_id())
-                                    : solved_args[p];
             } else {
                 maybe_arg_eid = solve_arg(exprs.start[i], maybe_param_tid);
             }
             if (maybe_arg_eid.empty()) {
                 issue = true;
             } else {
-                out_args.push_back(maybe_arg_eid.as_id());
+                out_args.push_back(held.hold(maybe_arg_eid.as_id(), exprs.start[i]));
             }
             total_arg_cnt++;
         }
     } else {
 
         params = context.def(func_did).as<DefFunction>().params;
+        HeldOperands held{solver};
 
         for (HirSize i = 0; i < exprs.len; i++) {
             const ast_expr_t* arg = exprs.start[i];
@@ -2680,11 +2814,13 @@ template <IsExprSolver Solver>
             if (maybe_arg_eid.empty()) {
                 issue = true;
             } else {
-                out_args.push_back(maybe_arg_eid.as_id());
+                out_args.push_back(held.hold(maybe_arg_eid.as_id(), exprs.start[i]));
             }
             total_arg_cnt++;
         }
     }
+
+    held_self.release();
 
     // the args had to be solved, but there's no whole signature to check them against
     if (is_poisoned()) {
@@ -2800,6 +2936,7 @@ template <IsExprSolver Solver>
 
     bool issue = false;
     llvm::SmallVector<ExecId> arg_vec{};
+    HeldOperands held{solver};
     for (HirSize i = 0; i < exprs.len; i++) {
         const OptId<TypeId> maybe_into_tid
             = (i < param_types.len()) ? OptId<TypeId>{context.type_id(param_types.get(i))}
@@ -2809,9 +2946,10 @@ template <IsExprSolver Solver>
         if (maybe_arg_eid.empty()) {
             issue = true;
         } else {
-            arg_vec.push_back(maybe_arg_eid.as_id());
+            arg_vec.push_back(held.hold(maybe_arg_eid.as_id()));
         }
     }
+    held.release();
 
     if (exprs.len != param_types.len()) {
         const SymbolId callee_sid = context.symbol_id(context.exec(callee_eid).span);

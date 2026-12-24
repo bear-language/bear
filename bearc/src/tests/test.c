@@ -541,6 +541,7 @@ br_test_result_t test_hir(void) {
     char* args_c55[] = {"bearc",   "tests/hir/c55.br", "-I",          "tests/lib", "-DFOO=bar",
                         "-DEMPTY", "-DTWICE=first",    "-DTWICE=a=b", "--check",   "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args_c55, 2);
+    ASSERT_EQ_ERR("hir/c56", 11);
 
     return TEST_RESULT;
 }

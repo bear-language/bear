@@ -166,6 +166,24 @@ namespace hir {
     return nullptr;
 }
 
+[[nodiscard]] static OptId<GenericArgId>
+try_generic_arg_from_step(Context& context, DefVisitor& def_visitor, DeductionStep step,
+                          llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
+                          llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx) {
+    if (step.sub_idx == DeductionStep::ARG_VALUE) {
+        if (step.order_idx >= eids_by_order_idx.size() || eids_by_order_idx[step.order_idx].empty()
+            || !context.exec(eids_by_order_idx[step.order_idx].as_id()).compt) {
+            return {};
+        }
+        return context.emplace_generic_arg(eids_by_order_idx[step.order_idx].as_id());
+    }
+    if (step.order_idx >= tids_by_order_idx.size() || tids_by_order_idx[step.order_idx].empty()) {
+        return {};
+    }
+    return deduction_step_helper(context, def_visitor, tids_by_order_idx[step.order_idx].as_id(),
+                                 step);
+}
+
 [[nodiscard]] OptId<GenericArgIdSliceId>
 try_generic_args_from_deduction_guide(Context& context, DefVisitor& def_visitor,
                                       DeductionGuideId guide_id,
@@ -175,34 +193,80 @@ try_generic_args_from_deduction_guide(Context& context, DefVisitor& def_visitor,
 
     const IdSlice<DeductionStepId> guide = context.deduction_guide(guide_id);
 
-    for (auto step_idx = guide.begin(); step_idx != guide.end(); ++step_idx) {
-        const auto step = context.deduction_step(step_idx);
-        if (step.sub_idx == DeductionStep::ARG_VALUE) {
-            if (step.order_idx >= eids_by_order_idx.size()
-                || eids_by_order_idx[step.order_idx].empty()
-                || !context.exec(eids_by_order_idx[step.order_idx].as_id()).compt) {
-                return {};
-            }
-            gen_args.push_back(
-                context.emplace_generic_arg(eids_by_order_idx[step.order_idx].as_id()));
-            continue;
-        }
-        if (step.order_idx >= tids_by_order_idx.size()) {
+    for (const auto step_idx : guide) {
+        const auto maybe_arg
+            = try_generic_arg_from_step(context, def_visitor, context.deduction_step(step_idx),
+                                        tids_by_order_idx, eids_by_order_idx);
+        if (maybe_arg.empty()) {
             return {};
         }
-        const auto maybe_tid = tids_by_order_idx[step.order_idx];
-        if (maybe_tid.empty()) {
-            return {};
-        }
-        const auto maybe_deduced
-            = deduction_step_helper(context, def_visitor, maybe_tid.as_id(), step);
-        if (maybe_deduced.empty()) {
-            return {};
-        }
-        gen_args.push_back(maybe_deduced.as_id());
+        gen_args.push_back(maybe_arg.as_id());
     }
 
     return context.emplace_generic_arg_id_slice(context.freeze_id_vec(gen_args));
+}
+
+llvm::SmallVector<OptId<DeductionStepId>>
+deduction_steps_by_arg(Context& context, DeductionGuideId guide_id, HirSize arg_cnt) {
+    llvm::SmallVector<OptId<DeductionStepId>> steps{};
+    for (const auto step_idx : context.deduction_guide(guide_id)) {
+        const HirSize i = context.deduction_step(step_idx).order_idx;
+        if (i >= arg_cnt) {
+            continue;
+        }
+        if (i >= steps.size()) {
+            steps.resize(i + 1);
+        }
+        if (steps[i].empty()) {
+            steps[i] = context.deduction_step_id(step_idx);
+        }
+    }
+    return steps;
+}
+
+OptTombId<TypeId> try_param_type_mid_deduction(Context& context, DefVisitor& def_visitor,
+                                               DefId generic_did, DeductionGuideId guide_id,
+                                               IdSlice<GenericArgId> explicit_args,
+                                               const ast_type_t* type,
+                                               llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
+                                               llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx) {
+    const Def& def = context.def(generic_did);
+    const ScopeId scope = context.make_small_scope(context.containing_scope(generic_did), def.span);
+    const IdSlice<DeductionStepId> guide = context.deduction_guide(guide_id);
+    const auto params = context.try_generic_params_for_def(generic_did).value();
+
+    llvm::SmallVector<SymbolId> unknown{};
+    for (HirSize i = 0; i < params.len(); ++i) {
+        const HirSize step_idx = i - explicit_args.len(); // wraps for explicit args
+        const GenericParam param = context.gen_param(params.get(i));
+        const auto maybe_arg
+            = i < explicit_args.len()
+                  ? OptId<GenericArgId>{context.gen_arg_id(explicit_args.get(i))}
+              : step_idx < guide.len()
+                  ? try_generic_arg_from_step(context, def_visitor,
+                                              context.deduction_step(guide.get(step_idx)),
+                                              tids_by_order_idx, eids_by_order_idx)
+                  : OptId<GenericArgId>{};
+        if (maybe_arg.has_value()
+            && context.gen_arg(maybe_arg.as_id()).holds<TypeId>()
+                   == param.holds<GenericParamType>()) {
+            context.insert_gen_arg_into_scope(param, context.gen_arg(maybe_arg.as_id()),
+                                              generic_did, scope);
+        } else {
+            unknown.push_back(param.name);
+        }
+    }
+    // the struct's own scope isn't there until it's instantiated
+    if (def.holds<DefGenericStruct>()) {
+        unknown.push_back(context.symbol_id<"Self">());
+        llvm::append_range(unknown,
+                           llvm::make_first_range(context.deftypes_in_struct(generic_did)));
+    }
+    if (context.type_mentions_any(type, unknown)) {
+        return {};
+    }
+    return OptTombId<TypeId>::or_tomb(
+        TypeResolver{context, def_visitor}.resolve_type(def.span.file_id, scope, type));
 }
 
 } // namespace hir

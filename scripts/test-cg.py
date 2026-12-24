@@ -196,6 +196,8 @@ TESTS = [
     (["cg/78.br", "-g"], 42),
     (["cg/80.br"], 33),
     (["cg/80.br", "-g"], 33),
+    (["cg/82.br"], 42),
+    (["cg/82.br", "-g"], 42),
     (
         ["cg/79.br", "-DGREETING=hi there", "--forward-env", "-DPATH=mine"],
         42,

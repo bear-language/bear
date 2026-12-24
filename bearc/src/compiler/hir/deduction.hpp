@@ -43,9 +43,11 @@ struct GuideSurroundings {
     ast_slice_of_generic_params_t bounds{};
 };
 
+using StructDeftype = std::pair<SymbolId, const ast_type_t*>;
+
 /// deftypes a guide may expand
 struct GuideDeftypes {
-    llvm::ArrayRef<std::pair<SymbolId, const ast_type_t*>> aliases;
+    llvm::ArrayRef<StructDeftype> aliases;
     HirSize max_nested{};
 };
 
@@ -56,6 +58,18 @@ try_generic_args_from_deduction_guide(Context& context, DefVisitor& def_visitor,
                                       DeductionGuideId guide_id,
                                       llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
                                       llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx = {});
+
+/// the first step that uses each arg, up to the last arg that `guide_id` needs
+[[nodiscard]] llvm::SmallVector<OptId<DeductionStepId>>
+deduction_steps_by_arg(Context& context, DeductionGuideId guide_id, HirSize arg_cnt);
+
+/// a param's type, if it only depends on the generic args known so far, or a tomb if it's invalid
+[[nodiscard]] OptTombId<TypeId>
+try_param_type_mid_deduction(Context& context, DefVisitor& def_visitor, DefId generic_did,
+                             DeductionGuideId guide_id, IdSlice<GenericArgId> explicit_args,
+                             const ast_type_t* type,
+                             llvm::ArrayRef<OptId<TypeId>> tids_by_order_idx,
+                             llvm::ArrayRef<OptId<ExecId>> eids_by_order_idx = {});
 
 } // namespace hir
 

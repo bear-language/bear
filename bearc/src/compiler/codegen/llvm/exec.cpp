@@ -1602,7 +1602,9 @@ llvm::Value* lower_struct_init(CodeGen& cg, ExecId eid, const ExecStructInit& in
         return nullptr;
     }
     llvm::AllocaInst* slot = materialize(cg, nullptr, lowered->type);
-    for (HirSize i = 0; i < init.member_inits.len(); ++i) {
+    for (HirSize n = 0; n < init.member_inits.len(); ++n) {
+        const HirSize i
+            = init.written_order.is_empty() ? n : ctx.def(init.written_order.get(n)).member_idx;
         llvm::Value* member = lower_operand(cg, ctx.exec_id(init.member_inits.get(i)));
         if (!member) {
             return nullptr;

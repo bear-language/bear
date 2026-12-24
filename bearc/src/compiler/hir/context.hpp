@@ -649,6 +649,7 @@ class Context {
     ///
     /// - WARNING: must be called exactly once per reserved exec and never on any other exec
     void set_reserved_exec_value(ExecId eid, const ExecValue& value);
+    void replace_exec_value(ExecId eid, const ExecValue& value);
 
     [[nodiscard]] GenericArgId emplace_generic_arg(GenericArgValue value);
 
@@ -1145,6 +1146,14 @@ class Context {
                                      IdSlice<GenericParamId> gen_params,
                                      bool thru_return_type = false);
 
+    [[nodiscard]] std::optional<IdSlice<GenericParamId>>
+    try_generic_params_for_def(DefId did) const;
+    [[nodiscard]] bool type_mentions_any(const ast_type_t* type, llvm::ArrayRef<SymbolId> names);
+    [[nodiscard]] llvm::SmallVector<StructDeftype, 4> deftypes_in_struct(DefId struct_did);
+    /// makes a generic param's arg locable by its name
+    void insert_gen_arg_into_scope(const GenericParam& param, GenericArg arg, DefId parent,
+                                   ScopeId scope);
+
     [[nodiscard]] OptId<DeductionGuideId>
     try_deduction_guide_for_params(ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params,
                                    bool self_is_generic = false,
@@ -1624,9 +1633,6 @@ class Context {
     value_gen_args_as_param_types(DefId did, GenericArgIdSliceId gen_args_id);
     [[nodiscard]] bool validate_gen_args_for_def(DefVisitor& def_visitor, DefId did,
                                                  GenericArgIdSliceId gen_args_id);
-
-    [[nodiscard]] std::optional<IdSlice<GenericParamId>>
-    try_generic_params_for_def(DefId did) const;
 
     [[nodiscard]] OptId<DefId> try_generic_parent_for_def(DefId did) const;
 

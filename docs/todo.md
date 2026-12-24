@@ -2,6 +2,19 @@
 
 #### priority
 
+- [ ] `str` to `i64`/`u64`/`f64` parsing in `std`, returning a `Res` 
+
+- [ ] `std..HashMap`
+    - [ ] `Hash` contract + key equality probably thru `Equals` contract (maybe should be intrinsic)
+    - [ ] `std..Map` contract (rename the iter adapter `std..Map` to `std..MapIter` in `functional.br` first)
+    - [ ] look up `String` keys with a `str`, so lookups don't allocate
+    - [ ] later: `std..FlatMap`, `std..InlineMap<K, V, N>`
+
+- [ ] impl `try foo` syntax sugar for `Opt` and `Res` (maybe with `or_return` keyword, but just one of the two)
+    - [ ] `Opt` only in fns returning `Opt`, `Res` only in fns returning `Res`; errors convert via `implicit`
+    - [ ] error in closures without an explicit return type, at first
+    - [ ] test early returns w/ pending dtors, in `match` arms, and in loops
+
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
         - [ ] targets: root file, exe/lib, import paths, defines, flags, output name
@@ -36,7 +49,7 @@
 
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
-    - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; once runtime/sliced `str`s exist, restrict the implicit `.@ptr` to literals or add an explicit C string type
+    - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; runtime/sliced `str`s exist now, so restrict the implicit `.@ptr` to literals or add an explicit C string type
 
 - [ ] linker driver invocation improvements
     - [ ] symbol exports: imported definitions are merged across bear objects (`weak_odr`)
@@ -73,15 +86,12 @@
 - [ ] tuples/packs
     - [ ] `@slice_struct(tup, start, end)` (end is optional) to slice a struct or anon struct (helpful for pack expansion)
 
-- [ ] `@str(ptr, len)`, ctor for `str`
-
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
-    - [ ] impl `try foo` syntax sugar for `Opt` and `Err`
 
 - [ ] add disambiguating `do foo::<BAR>()` for expr statements
 
-- [ ] `@volatile_load(src)` / `@volatile_store(dst, src)`
+- [ ] `@volatile_load(src)` / `@volatile_store(dst, src)` or maybe just volatile blocks
 
 - [ ] intrinsic atomics (not builtin types but special-cased structs)
     - [ ] use them to lazily allocate the `pthread_mutex_t` in `std..Mutex` on first `lock()` 

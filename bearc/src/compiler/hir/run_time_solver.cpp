@@ -25,6 +25,7 @@
 #include "compiler/token.h"
 #include <algorithm>
 #include <bit>
+#include <functional>
 
 namespace hir {
 
@@ -162,7 +163,7 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     }
     const DefId did = maybe_did.as_id();
     if (auto* const it = std::ranges::find(stmt_temps, did);
-        it != stmt_temps.end() && exec.holds<ExecAssignment>()) {
+        it != stmt_temps.end() && exec.holds<ExecAssignment>() && !find_owned(did)->dropped) {
         const ExecId rvalue_eid = exec.as<ExecAssignment>().rhs;
         stmt_temps.erase(it);
         live_defs.erase(std::ranges::find(live_defs, did));
@@ -741,6 +742,123 @@ void RuntimeSolver::finish_stmt_temps(InProgressBlock& block, LexicalCtx lctx, s
         span);
 }
 
+std::optional<RuntimeSolver::HeldOperand> RuntimeSolver::hold_operand(ExecId eid) {
+    const Exec& exec = context.exec(eid);
+    const Span span = exec.span;
+    if (exec.compt || context.is_lvalue(eid)) {
+        return std::nullopt;
+    }
+    const auto maybe_tid = infer_type_from_exec(eid);
+    if (maybe_tid.empty() || context.type_is_copyable(maybe_tid.as_id())) {
+        return std::nullopt;
+    }
+    const TypeId tid = maybe_tid.as_id();
+    const DefId tmp = context.register_def(context.symbol_id<"operand">(), false, false, 0, span,
+                                           nullptr, DefVariable{.type_id = tid});
+    locals.push_back(tmp);
+    live_defs.push_back(tmp);
+    const ExecId var = context.emplace_exec(ExecVariable{.def_id = tmp, .type_id = tid}, span);
+    const ExecId init = context.emplace_exec(ExecAssignment{.lhs = var, .rhs = eid}, span);
+    return HeldOperand{.value = eid,
+                       .held = context.emplace_exec(ExecMove{.moved_def = tmp, .exec = init}, span),
+                       .tmp = tmp};
+}
+
+void RuntimeSolver::release_operand(const HeldOperand& operand) {
+    live_defs.erase(std::ranges::find(live_defs, operand.tmp));
+    if (context.mention_state_of(operand.tmp) == Def::mention_state::unused) {
+        const ExecValue value = context.exec(operand.value).value;
+        context.replace_exec_value(operand.held, value);
+        locals.erase(std::ranges::find(locals, operand.tmp));
+    }
+    context.promote_mention_state_of(operand.tmp, Def::mention_state::used_and_mutated);
+}
+
+void RuntimeSolver::skip_operand(const ast_expr_t* expr, MoveMapId map, bool first) {
+    if (first) {
+        skipped.push_back(SkippedOperands{.map = map});
+    }
+    const DefId marker = context.register_def(
+        context.symbol_id<"skipped operand">(), false, false, 0, Span::generated(), nullptr,
+        DefVariable{.type_id = context.type_for_builtin(builtin_type::voidd)});
+    context.promote_mention_state_of(marker, Def::mention_state::used_and_mutated);
+    live_defs.push_back(marker);
+    skipped.back().operands.emplace_back(expr, marker);
+}
+
+void RuntimeSolver::finish_skipping() {
+    auto& group = *std::find_if(skipped.rbegin(), skipped.rend(),
+                                std::mem_fn(&SkippedOperands::solving_later_ones));
+    group.solving_later_ones = false;
+    for (const DefId marker : llvm::make_second_range(group.operands)) {
+        live_defs.erase(std::ranges::find(live_defs, marker));
+    }
+    // these aren't live yet when a skipped operand is evaluated
+    for (EarlyOperand& early : group.early) {
+        llvm::erase_if(early.live_defs,
+                       [this](DefId did) { return !llvm::is_contained(live_defs, did); });
+        llvm::erase_if(live_defs,
+                       [&](DefId did) { return llvm::is_contained(early.live_defs, did); });
+    }
+}
+
+MoveMapId RuntimeSolver::note_early_operand(ExecId eid, MoveMapId moves, size_t live_depth) {
+    skipped.back().early.push_back(EarlyOperand{
+        .value = eid,
+        .moves = moves,
+        .uses = std::exchange(skipped.back().uses, {}),
+        .live_defs = llvm::SmallVector<DefId>{llvm::drop_begin(live_defs, live_depth)}});
+    return context.make_persistent_move_map(moves);
+}
+
+bool RuntimeSolver::reach_early_operand(ExecId eid, MoveMapId map) {
+    for (SkippedOperands& group : skipped) {
+        auto* const it = llvm::find_if(group.early, [eid](auto& e) { return e.value == eid; });
+        if (it == group.early.end()) {
+            continue;
+        }
+        const EarlyOperand early = *it;
+        group.early.erase(it);
+        live_defs.append(early.live_defs);
+        if (!llvm::all_of(early.uses, [&](ExecId var) { return check_not_moved(var, map); })) {
+            return false;
+        }
+        context.move_map(early.moves).for_each_local_move([&](DefId did, MoveResult res) {
+            context.move_map(map).insert(did, res);
+        });
+    }
+    return true;
+}
+
+void RuntimeSolver::settle_skipped_operand(const ast_expr_t* expr, size_t live_depth) {
+    for (SkippedOperands& group : skipped) {
+        auto* const it = llvm::find_if(group.operands, [expr](auto& o) { return o.first == expr; });
+        if (it == group.operands.end()) {
+            continue;
+        }
+        const DefId marker = it->second;
+        group.operands.erase(it);
+        // the rest wait until nothing else can move them
+        llvm::erase_if(group.drops, [&](const DeferredDrop& drop) {
+            if (drop.did != marker && !group.operands.empty()) {
+                return false;
+            }
+            InProgressBlock block{};
+            push_drops(block,
+                       drop.did == marker ? llvm::ArrayRef<DefId>{live_defs}.drop_front(live_depth)
+                                          : llvm::ArrayRef<DefId>{drop.did},
+                       group.map, drop.span);
+            const ExecId block_eid = emplace_block_exec(
+                block, LexicalCtx{.scope = context.root_scope(), .map = group.map}, drop.span);
+            context.set_reserved_exec_value(drop.reserved, context.exec(block_eid).value);
+            return true;
+        });
+    }
+    llvm::erase_if(skipped, [](const SkippedOperands& group) {
+        return group.operands.empty() && group.early.empty();
+    });
+}
+
 [[nodiscard]] static ExecDeref member_read(Context& context, ExecId owner, DefId member,
                                            Span span) {
     const ExecId member_eid
@@ -788,6 +906,9 @@ bool RuntimeSolver::try_expand_runtime_pack(ExecId place_eid, IdSlice<DefId> mem
 
 OptId<ExecId> RuntimeSolver::resolve_pack_elem(LexicalCtx lctx, const ast_expr_t* expr) {
     const ExecId eid{expr->expr.pack_elem.presolved};
+    if (!reach_early_operand(eid, lctx.map)) {
+        return {};
+    }
     auto* const it = std::ranges::find_if(
         pending_pack_moves, [eid](const PendingPackMove& p) { return p.reserved == eid; });
     if (it == pending_pack_moves.end()) {
@@ -1825,20 +1946,29 @@ OptId<ExecId> RuntimeSolver::handle_any_id(FileId fid, LexicalCtx lctx, const as
     if (!maybe_var.has_value()) {
         return maybe_eid;
     }
-    const DefId did = maybe_var.value().def_id;
-    const MoveResult res = context.moved(lctx.map, did);
+    return check_not_moved(maybe_eid.as_id(), lctx.map) ? maybe_eid : OptId<ExecId>{};
+}
+
+bool RuntimeSolver::check_not_moved(ExecId var, MoveMapId map) {
+    const DefId did = context.exec(var).as<ExecVariable>().def_id;
+    const MoveResult res = context.moved(map, did);
     if (res.empty()) {
-        return maybe_eid;
+        for (SkippedOperands& group : skipped) {
+            if (group.solving_later_ones) {
+                group.uses.push_back(var);
+            }
+        }
+        return true;
     }
     DiagLinker dl{context};
     dl.link(context.emplace_diagnostic_with_message_value(
-        context.exec(maybe_eid.as_id()).span, diag_code::use_of_moved_value, diag_type::error,
+        context.exec(var).span, diag_code::use_of_moved_value, diag_type::error,
         DiagnosticSymbolAfterMessage{.sid = context.def(did).name}));
     for_each_move_eid(context, res, [&](ExecId move_eid) {
         dl.link(context.emplace_diagnostic(context.exec(move_eid).span, diag_code::value_moved_here,
                                            diag_type::note));
     });
-    return {};
+    return false;
 }
 
 bool RuntimeSolver::owns(DefId did) const {
@@ -4413,15 +4543,34 @@ OptId<ExecId> RuntimeSolver::drop_exec(DefId did, MoveMapId map, Span span) {
         return {};
     }
     const TypeId tid = maybe_var.value().type_id;
-    const auto maybe_call = drop_place(
-        context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span), tid, span);
+    // a skipped operand may yet move this, or be this
+    const auto group = std::find_if(skipped.rbegin(), skipped.rend(),
+                                    std::mem_fn(&SkippedOperands::solving_later_ones));
+    const bool deferred
+        = group != skipped.rend() && context.moved(map, did).empty()
+          && (!context.type_is_copyable(tid)
+              || llvm::any_of(skipped, [did](const SkippedOperands& g) {
+                     return llvm::is_contained(llvm::make_second_range(g.operands), did);
+                 }));
+    const auto maybe_call
+        = deferred
+              ? OptId<ExecId>{context.reserve_exec(span)}
+              : drop_place(context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span),
+                           tid, span);
     if (!maybe_call) {
         return {};
     }
     context.promote_mention_state_of(did, Def::mention_state::used);
     const ExecId call = maybe_call.as_id();
-    if (const Owned* o = find_owned(did);
-        context.moved(map, did).empty() && (!o || !o->conditional)) {
+    Owned* o = find_owned(did);
+    if (o) {
+        o->dropped = true;
+    }
+    if (deferred) {
+        group->drops.push_back(DeferredDrop{.reserved = call, .did = did, .span = span});
+        return call;
+    }
+    if (context.moved(map, did).empty() && (!o || !o->conditional)) {
         return call;
     }
     const auto flag = drop_flag_for(did);

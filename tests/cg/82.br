@@ -1,0 +1,126 @@
+// an early exit partway through an expression drops what was already evaluated, just once
+
+mut i32 live = 0; // sum of the ids that are alive
+
+struct D has Destruct {
+    i32 id;
+    mt mut destruct() {
+        live -= self.id;
+        self.id = 100;
+    }
+    mt add(D other, i32 n) -> i32 => self.id + other.id + n;
+}
+
+fn made(i32 id) -> i32 {
+    live += id;
+    return id;
+}
+fn mk(i32 id) -> D => {.id = made(id)}
+
+fn one(D a, i32 n) -> i32 => a.id + n
+fn two(D a, D b, i32 n) -> i32 => a.id + b.id + n
+fn gen<T, U>(T _, D b, Opt<T> _, U _) -> i32 => b.id + 7
+fn packed<T>(T ... args) -> i32 => args.0.id + args.1
+
+struct S<T> {
+    D a;
+    T n;
+    D b;
+    i32 c = 0;
+    fn new(D a, D b, T n) -> S<T> => {.a = a, .b = b, .n = n}
+    mt sum() -> i32 => self.a.id + self.b.id + self.c + self.n as i32;
+}
+
+variant V<T> {
+    Both(D, T),
+    Neither,
+    mt sum() -> i32 => match self { Both(&D d, T n) => d.id + n as i32, Neither => 0, };
+}
+
+contract Holder {
+    deftype Item;
+}
+struct W has Holder {
+    D d;
+    deftype Item = D;
+}
+fn item<T has Holder>(T..Item a, T _, i32 n) -> i32 => a.id + n
+fn same(D d) -> D => d
+fn id_of(&D d) -> i32 => d.id
+
+fn args(bool b) -> i32 {
+    D moved = mk(1);
+    return two(moved, mk(2), match b { true => 5, else => { return -1; }, });
+}
+fn nested(bool b) -> i32 => two(mk(1), mk(one(mk(2), match b { true => 5, else => { return -1; }, })), 0)
+fn receiver(bool b) -> i32 => mk(1).add(mk(2), match b { true => 5, else => { return -1; }, })
+fn receiver_by_value(bool b) -> i32 => mk(3).one(match b { true => 5, else => { return -1; }, })
+fn indirect(bool b) -> i32 {
+    *fn(D, i32) -> i32 f = one;
+    return f(mk(3), match b { true => 5, else => { return -1; }, });
+}
+fn pack(bool b) -> i32 => packed(mk(3), match b { true => 5, else => { return -1; }, })
+fn deduced(bool b) -> i32 {
+    D moved = mk(3);
+    return gen(moved, {.id = made(1)}, Some(mk(4)), match b { true => 5, else => { return -1; }, });
+}
+fn list(bool b) -> i32 {
+    [2]D ds = [mk(3), mk(match b { true => 5, else => { return -1; }, })];
+    return ds[0].id + ds[1].id;
+}
+fn tuple(bool b) -> i32 {
+    var t = (mk(3), match b { true => 5, else => { return -1; }, });
+    return t.0.id + t.1;
+}
+// evaluated as written, so `a` isn't made yet
+fn fields(bool b) -> i32 {
+    S<i32> s = {.b = mk(1), .n = match b { true => 5, else => { return -1; }, }, .a = mk(2)};
+    return s.sum();
+}
+fn deduced_fields(bool b) -> i32 {
+    var s = S{.b = mk(1), .n = match b { true => 5, else => { return -1; }, }, .a = mk(2)};
+    return s.sum();
+}
+fn deduced_static(bool b) -> i32 {
+    var s = S..new(mk(1), mk(2), match b { true => 5, else => { return -1; }, });
+    return s.sum();
+}
+fn payload(bool b) -> i32 {
+    V<i32> v = V..Both(mk(3), match b { true => 5, else => { return -1; }, });
+    return v.sum();
+}
+fn deduced_payload(bool b) -> i32 {
+    var v = V..Both(mk(3), match b { true => 5, else => { return -1; }, });
+    return v.sum();
+}
+// `a` can only be solved after the arg that exits
+fn solved_late(bool b) -> i32 {
+    D moved = mk(3);
+    return item(same(moved), match b { true => W{.d = mk(4)}, else => { return -1; }, }, 5);
+}
+fn solved_late_nested(bool b) -> i32 {
+    i32 n = item(mk(1), W{.d = mk(item(mk(2), match b { true => W{.d = mk(4)}, else => { return -1; }, }, 5))}, 5);
+    return n + 2;
+}
+// the exit runs before the later arg's temporary is made
+fn exit_solved_late(bool b) -> i32
+    => item(match b { true => mk(3), else => { return -1; }, }, W{.d = mk(id_of(&(mk(4))))}, 5)
+fn in_loop(bool b) -> i32 {
+    for i32 _ in 0...2 {
+        D d = mk(1);
+        return d.id + one(mk(2), match b { true => 5, else => { continue; }, });
+    }
+    return -1;
+}
+
+fn main() -> i32 {
+    var cases = [
+        args, nested, receiver, receiver_by_value, indirect, pack, deduced, list, tuple, fields,
+        deduced_fields, deduced_static, payload, deduced_payload, solved_late,
+        solved_late_nested, exit_solved_late, in_loop,
+    ];
+    for usize i in 0...18 {
+        if cases[i](true) != 8 || live != 0 || cases[i](false) != -1 || live != 0 { return i as i32 + 1; }
+    }
+    return 42;
+}

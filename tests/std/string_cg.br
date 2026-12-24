@@ -152,5 +152,10 @@ fn main() -> i32 {
         return 26;
     }
 
+    // a `str` from part of a buffer
+    if std..str(original.cstr(), 4) != "bear" || std..str(original.cstr(), 0) != "" {
+        return 27;
+    }
+
     return 42;
 }

@@ -19,6 +19,8 @@ import "std/type.br";
 
 mod std {
 
+fn str(*char start, usize len) -> str => start[0...len] as str
+
 fn convertible_to_string::<T>() -> bool => match (@type_id(T)) {
     @type_id(String) |
     @type_id([&]u8)  => true,

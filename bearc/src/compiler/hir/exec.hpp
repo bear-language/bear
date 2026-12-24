@@ -543,6 +543,8 @@ struct ExecStructInit {
     IdSlice<ExecId> member_inits;
     DefId struct_def_id;
     bool anonymous{false};
+    /// members in the order they're evaluated, if that isn't their declared order
+    IdSlice<DefId> written_order{};
 };
 
 struct ExecFnPtr {

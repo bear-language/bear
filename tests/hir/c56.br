@@ -1,0 +1,39 @@
+// tests/hir/c56.br
+
+// testing moves when an operand is solved after later ones, which are still evaluated after it
+
+struct D has Destruct {
+    i32 id;
+    mt mut destruct() { self.id = 0; }
+}
+contract Holder {
+    deftype Item;
+}
+struct N has Holder {
+    i32 x;
+    deftype Item = i32;
+}
+struct Alias<T> {
+    deftype Inner = D;
+    T t;
+    Inner d;
+    fn of(Inner d, T t) -> i32 => d.id + t as i32
+}
+
+fn eat(D d) -> i32 => d.id
+fn same(D d) -> D => d
+fn item<T has Holder>(T..Item a, T _, i32 b) -> i32 => a + b
+
+fn main() -> i32 {
+    D a = {.id = 1};
+    i32 r0 = item(a.id, N{.x = eat(a)}, 1); // fine, used before it's moved
+    D b = {.id = 1};
+    i32 r1 = item(eat(b), N{.x = b.id}, 1); // oops
+    D c = {.id = 1};
+    i32 r2 = item(1, N{.x = eat(c)}, c.id); // oops
+    D d = {.id = 1};
+    i32 r3 = Alias..of(same(d), d.id); // oops
+    D e = {.id = 1};
+    var r4 = Alias{.d = same(e), .t = e.id}; // oops
+    return r0 + r1 + r2 + r3 + r4.t;
+}

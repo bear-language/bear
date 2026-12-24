@@ -1911,11 +1911,15 @@ ExecId Context::emplace_compt_exec(const ExecValue& value, Span span) {
 ExecId Context::reserve_exec(Span span) { return emplace_exec(ExecYield{}, span); }
 
 void Context::set_reserved_exec_value(ExecId eid, const ExecValue& value) {
-    Exec& exec = execs.at(eid);
+    [[maybe_unused]] const Exec& exec = execs.at(eid);
     assert(!exec.compt && "reserved execs must never be compt");
     assert(exec.holds<ExecYield>() && !exec.as<ExecYield>().yield_value.has_value()
            && "set_reserved_exec_value called on an exec that was not reserved or already set");
-    exec.value = value;
+    replace_exec_value(eid, value);
+}
+
+void Context::replace_exec_value(ExecId eid, const ExecValue& value) {
+    execs.at(eid).value = value;
     if (eid.raw() < exec_to_type_id.size()) {
         exec_to_type_id[eid.raw()] = {};
     }
@@ -4926,6 +4930,14 @@ Context::find_generic_struct_static_fn_decl(DefId generic_struct_did, SymbolId f
     return id_slice.len == 1 && symbol_id(id_slice.start[0]) == sid;
 }
 
+[[nodiscard]] bool Context::type_mentions_any(const ast_type_t* type,
+                                              llvm::ArrayRef<SymbolId> names) {
+    return std::any_of(type->first, type->last + 1, [&](token_t& tkn) {
+        return tkn.type == TOK_VAR
+               || (tkn.type == TOK_IDENTIFIER && llvm::is_contained(names, symbol_id(&tkn)));
+    });
+}
+
 [[nodiscard]] OptId<DeductionGuideId>
 Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericParamId> gen_params) {
     if (!type) {
@@ -4944,27 +4956,31 @@ Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericPar
     return deduction_guides.emplace_and_get_id(freeze_id_vec(deduction_steps));
 }
 
+[[nodiscard]] llvm::SmallVector<StructDeftype, 4> Context::deftypes_in_struct(DefId struct_did) {
+    llvm::SmallVector<StructDeftype, 4> aliases;
+    const auto fields = def_ast_node(struct_did)->stmt.struct_decl.fields;
+    for (const ast_stmt_t* stmt : llvm::ArrayRef(fields.start, fields.len)) {
+        if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
+            stmt = stmt->stmt.vis_modifier.stmt;
+        }
+        const ast_expr_t* aliased
+            = stmt->type == AST_STMT_DEFTYPE ? stmt->stmt.deftype.aliased_type_expr : nullptr;
+        if (aliased && aliased->type == AST_EXPR_TYPE) {
+            aliases.emplace_back(symbol_id(stmt->stmt.deftype.alias_id),
+                                 aliased->expr.type_expr.type);
+        }
+    }
+    return aliases;
+}
+
 [[nodiscard]] OptId<DeductionGuideId> Context::try_deduction_guide_for_params(
     ast_slice_of_params_t params, IdSlice<GenericParamId> gen_params, bool self_is_generic,
     const GuideSurroundings* surroundings, const ast_type_t* return_type) {
     if (!params.len) {
         return {};
     }
-    llvm::SmallVector<std::pair<SymbolId, const ast_type_t*>, 4> aliases;
-    if (surroundings) {
-        const auto fields = def_ast_node(surroundings->generic_struct)->stmt.struct_decl.fields;
-        for (const ast_stmt_t* stmt : llvm::ArrayRef(fields.start, fields.len)) {
-            if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
-                stmt = stmt->stmt.vis_modifier.stmt;
-            }
-            const ast_expr_t* aliased
-                = stmt->type == AST_STMT_DEFTYPE ? stmt->stmt.deftype.aliased_type_expr : nullptr;
-            if (aliased && aliased->type == AST_EXPR_TYPE) {
-                aliases.emplace_back(symbol_id(stmt->stmt.deftype.alias_id),
-                                     aliased->expr.type_expr.type);
-            }
-        }
-    }
+    const auto aliases = surroundings ? deftypes_in_struct(surroundings->generic_struct)
+                                      : llvm::SmallVector<StructDeftype, 4>{};
     const GuideDeftypes deftypes{aliases, static_cast<HirSize>(aliases.size())};
 
     llvm::SmallVector<DeductionStepId> deduction_steps;
@@ -5826,6 +5842,36 @@ bool Context::def_has_unspecialed_generic_parent(DefId did) const {
     return def_or_recursive_parent_of_def_is_unspecialized_generic(d.parent.as_id());
 }
 
+void Context::insert_gen_arg_into_scope(const GenericParam& param, GenericArg arg, DefId parent,
+                                        ScopeId scope) {
+    Ovld vs{[&, this](GenericParamType) {
+                if (arg.holds<TypeId>()) {
+                    register_generated_deftype(scope, param.name, arg.as<TypeId>(), parent,
+                                               type(arg.as<TypeId>()).span);
+                }
+            },
+            [&, this](GenericParamVariable v) {
+                if (arg.holds<ExecId>()) {
+                    const auto maybe_from_tid = infer_type_from_exec(arg.as<ExecId>());
+                    OptId<ExecId> maybe_conv_eid{};
+                    if (maybe_from_tid.has_value()
+                        && !type_inferable_as(maybe_from_tid.as_id(), v.type)) {
+                        maybe_conv_eid = try_convert_to(arg.as<ExecId>(), v.type);
+                    }
+                    const auto p = register_compt_def(
+                        param.name, exec(arg.as<ExecId>()).span, parent,
+                        DefVariable{.type_id = TypeTransformer<TypeContainsVar>{*this}(v.type)
+                                                       && maybe_from_tid
+                                                   ? maybe_from_tid.as_id()
+                                                   : v.type,
+                                    .compt_value
+                                    = maybe_conv_eid ? maybe_conv_eid.as_id() : arg.as<ExecId>()});
+                    insert_variable(scope, param.name, p);
+                }
+            }};
+    param.visit(vs);
+}
+
 void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instance_did,
                                          ScopeId scope, GenericArgIdSliceId gen_args_id) {
     const auto maybe_gen_params = try_generic_params_for_def(orginal_generic_did);
@@ -5834,40 +5880,9 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
     }
     const auto param_slice = maybe_gen_params.value();
     const auto args_slice = gen_arg_id_slice(gen_args_id);
-
-    auto emplace = [this, scope, instance_did](const GenericParam& param, GenericArg arg) {
-        Ovld vs{[this, scope, &param, arg, instance_did](GenericParamType) {
-                    if (arg.holds<TypeId>()) {
-                        register_generated_deftype(scope, param.name, arg.as<TypeId>(),
-                                                   instance_did, type(arg.as<TypeId>()).span);
-                    }
-                },
-                [this, scope, instance_did, param, arg](GenericParamVariable v) {
-                    if (arg.holds<ExecId>()) {
-                        const auto maybe_from_tid = infer_type_from_exec(arg.as<ExecId>());
-                        OptId<ExecId> maybe_conv_eid{};
-                        if (maybe_from_tid.has_value()
-                            && !type_inferable_as(maybe_from_tid.as_id(), v.type)) {
-                            maybe_conv_eid = try_convert_to(arg.as<ExecId>(), v.type);
-                        }
-                        const auto p = register_compt_def(
-                            param.name, exec(arg.as<ExecId>()).span, instance_did,
-                            DefVariable{.type_id = TypeTransformer<TypeContainsVar>{*this}(v.type)
-                                                           && maybe_from_tid
-                                                       ? maybe_from_tid.as_id()
-                                                       : v.type,
-                                        .compt_value = maybe_conv_eid ? maybe_conv_eid.as_id()
-                                                                      : arg.as<ExecId>()});
-                        insert_variable(scope, param.name, p);
-                    }
-                }};
-        param.visit(vs);
-    };
-
     for (HirSize i = 0; i < param_slice.len(); ++i) {
-        const auto param = gen_param(param_slice.get(i));
-        const auto arg = gen_arg(args_slice.get(i));
-        emplace(param, arg);
+        insert_gen_arg_into_scope(gen_param(param_slice.get(i)), gen_arg(args_slice.get(i)),
+                                  instance_did, scope);
     }
 }
 
