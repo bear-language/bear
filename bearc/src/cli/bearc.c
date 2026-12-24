@@ -26,6 +26,8 @@ void warn_duplicate_flag(void);
 void warn_too_many_input_files(void);
 void warn_no_arg_for_import_path(void);
 void warn_no_arg_for_output(void);
+void warn_invalid_define(void);
+void warn_too_many_defines(void);
 // checks if the args are otherwise empty besides the specified flag
 bool cli_args_otherwise_empty(bearc_args_t* args, cli_flag_e flag);
 
@@ -60,6 +62,16 @@ int bearc_compile_from_args(int argc, char** argv) {
 
     if (args.flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_OUTPUT]) {
         warn_no_arg_for_output();
+        err = true;
+    }
+
+    if (args.flags[CLI_FLAG_ERR_INVALID_DEFINE]) {
+        warn_invalid_define();
+        err = true;
+    }
+
+    if (args.flags[CLI_FLAG_ERR_TOO_MANY_DEFINES]) {
+        warn_too_many_defines();
         err = true;
     }
 
@@ -159,6 +171,7 @@ void cli_help(void) {
           "        --emit-llvm          emit textual LLVM IR only\n"
           "        --debug, -g          build for debuggin\n"
           "        --single-thread      do all compiler work on the main thread\n"
+          "        --forward-env        provide all environment variables as `std..env..NAME`\n"
           "        -O0, -O1, -O2, -O3   set the optimization level: -O0 is the default\n"
           "        --dump-hir           print out high-level intermediate representation\n\n";
     const char* flags_w_args_title = "flags with arguments:\n";
@@ -166,6 +179,7 @@ void cli_help(void) {
         = "        --import-path, -I <import_dirs...>  supply import paths\n"
           "        --compile, -c     <root_file>       compile from a root file\n"
           "        --output, -o      <output_file>     specify an output file\n"
+          "        -D<name>[=<value>]                  provide `std..env..<name>` as a str\n"
 
         ;
     const char* options_color = ansi_bold_yellow();
@@ -243,4 +257,15 @@ void warn_no_arg_for_import_path(void) {
 
 void warn_no_arg_for_output(void) {
     printf("%s(bearc)%s no argument provided for output\n", ansi_bold(), ansi_reset());
+}
+
+void warn_invalid_define(void) {
+    printf("%s(bearc)%s invalid define: expected -D<name> or -D<name>=<value>, where <name> is an "
+           "identifier\n",
+           ansi_bold(), ansi_reset());
+}
+
+void warn_too_many_defines(void) {
+    printf("%s(bearc)%s too many defines provided, the most is %d\n", ansi_bold(), ansi_reset(),
+           CLI_ARGS_MAX_DEFINE_COUNT);
 }

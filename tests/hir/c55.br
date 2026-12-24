@@ -1,0 +1,16 @@
+// tests/hir/c55.br
+// -DFOO=bar -DEMPTY -DTWICE=first -DTWICE=a=b
+
+var _0 = @static_assert std..env..FOO == "bar";
+var _1 = @static_assert std..env..EMPTY == "";
+var _2 = @static_assert std..env..TWICE == "a=b"; // the last one wins
+var _3 = @static_assert !@defined(std..env..NOPE);
+var _4 = std..env..NOPE; // oops, wasn't provided
+
+mod std {
+    mod env {
+        compt i32 MINE = 1;
+        compt i32 FOO = 2; // oops, already provided
+    }
+}
+i32 _5 = std..env..MINE;

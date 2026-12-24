@@ -1638,6 +1638,8 @@ class Context {
         OptId<GenericArgIdSliceId>* maybe_partial_out = nullptr);
 
     void register_intrinsic_files();
+    /// fills `std..env` from `-D`s, and the environment if it's forwarded
+    void register_env_vars();
 
     [[nodiscard]] bool array_len_names(const ast_type_t* type, SymbolId sid);
     [[nodiscard]] OptId<DeductionStepId> recursive_deduction_step_helper_for_params(

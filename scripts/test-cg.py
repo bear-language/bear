@@ -14,6 +14,7 @@ TEST_ROOT = ROOT / "tests"
 BUILD_DIR = ROOT / "build-test"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 CC = os.environ.get("CC", "cc")
+os.environ["BEAR_TEST_FORWARDED"] = "1"  # for `--forward-env`
 
 TIMEOUT_S = 10
 WORKERS = os.cpu_count() or 1
@@ -193,6 +194,16 @@ TESTS = [
     (["cg/77.br", "-g"], 42),
     (["cg/78.br"], 42),
     (["cg/78.br", "-g"], 42),
+    (
+        ["cg/79.br", "-DGREETING=hi there", "--forward-env", "-DPATH=mine"],
+        42,
+        "hi there 8\n",
+    ),
+    (
+        ["cg/79.br", "-g", "-DGREETING=hi there", "--forward-env", "-DPATH=mine"],
+        42,
+        "hi there 8\n",
+    ),
     (["cg/28.br", "-g"], 42),
     (
         ["cg/29.br"],

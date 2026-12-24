@@ -1,0 +1,15 @@
+// tests/cg/79.br
+// -DGREETING="hi there" --forward-env -DPATH=mine
+
+import "std/print.br";
+
+fn main() -> i32 {
+    str greeting = std..env..GREETING;
+    *str at = ^std..env..GREETING;
+    std..fmt..println("{} {}", greeting, at.*.len);
+    if compt std..env..PATH == "mine" { // over the forwarded one
+        return 42 if compt @defined(std..env..BEAR_TEST_FORWARDED) else 2;
+    } else {
+        return 1;
+    }
+}

@@ -1011,6 +1011,10 @@ bool Context::is_intrinsic(DefId did) const {
     return file_is_intrinsic(span.file_id);
 }
 
+#ifndef _WIN32             // which has it in <stdlib.h>
+extern "C" char** environ; // NOLINT
+#endif
+
 /// the `TargetOS` field for the target
 static std::string_view target_os_name() {
     const llvm::Triple triple{llvm::sys::getDefaultTargetTriple()};
@@ -1194,6 +1198,8 @@ mod target {{
     /// the os being compiled for
     compt TargetOS OS = TargetOS..{};
 }}
+/// from `-D` and `--forward-env`
+mod env {{}}
 }}
         )",
                                                       target_os_name()));
@@ -1207,10 +1213,49 @@ mod target {{
             FileAstVisitor{*this, id}.register_top_level_declarations();
         }
     }
+    register_env_vars();
     implicit_default = look_up_scoped_variable_bypassing_visibility(
         root_scope(),
         freeze_id_vec(llvm::SmallVector<SymbolId, 3>{
             symbol_id<"std">(), symbol_id<"ImplicitDefault">(), symbol_id<"default">()}));
+}
+
+void Context::register_env_vars() {
+    const auto look_up_mod = [this](ScopeId in, SymbolId name) {
+        return Scope::look_up_local_namespace(*this, in, name).as_id();
+    };
+    const DefId std_did = look_up_mod(root_scope(), symbol_id<"std">());
+    const DefId env_did = look_up_mod(def(std_did).as<DefModule>().scope, symbol_id<"env">());
+    const ScopeId env_scope = def(env_did).as<DefModule>().scope;
+
+    // the first to define a name wins
+    const auto define = [&](std::string_view entry) {
+        const size_t name_len = std::min(entry.find('='), entry.size());
+        const SymbolId name = symbol_id(entry.substr(0, name_len));
+        if (look_up_local_variable(env_scope, name).has_value()) {
+            return;
+        }
+        const std::string_view value = entry.substr(std::min(name_len + 1, entry.size()));
+        const DefId did
+            = register_compt_def(name, Span::generated(), env_did,
+                                 DefVariable{.type_id = type_for_builtin(builtin_type::str),
+                                             .compt_value = emplace_compt_exec(
+                                                 ExecConst{symbol_id(value)}, Span::generated())});
+        insert_variable(env_scope, name, did);
+    };
+
+    for (size_t i = args.define_cnt; i-- > 0;) {
+        define(args.defines[i]);
+    }
+    if (!has_flag(CLI_FLAG_FORWARD_ENV)) {
+        return;
+    }
+    for (char** entry = environ; entry && *entry; ++entry) {
+        // the environment may have names that code can't
+        if (is_valid_define_name(*entry, std::strcspn(*entry, "="))) {
+            define(*entry);
+        }
+    }
 }
 
 void Context::register_implicit_default(DefId struct_did, ScopeId scope) {

@@ -374,6 +374,9 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
                     ? DiagnosticMessageValue{DiagnosticIdentifierAfterMessage{
                           .sid_slice = context.canonical_name(already_defined.as_id())}}
                     : DiagnosticSymbolAfterMessage{.sid = name});
+            if (!context.def_ast_node(already_defined.as_id())) {
+                return {}; // from `-D` or the environment, so there's nothing to point to
+            }
             FileId orig_file = context.def(already_defined.as_id()).span.file_id;
             const token_t* tok
                 = top_level_info_for(context.def_ast_node(already_defined.as_id())).name_tkn;

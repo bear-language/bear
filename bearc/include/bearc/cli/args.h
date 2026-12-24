@@ -10,11 +10,13 @@
 #define CLI_ARGS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define CLI_ARGS_MAX_FILE_NAME_LENGTH 1024
 #define CLI_ARGS_MAX_FLAG_LENGTH 32
 #define CLI_ARGS_MAX_IMPORT_PATH_COUNT 512
+#define CLI_ARGS_MAX_DEFINE_COUNT 512
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,20 +47,26 @@ typedef enum cli_flag {
     CLI_FLAG_EMIT_LLVM,
     CLI_FLAG_DEBUG,
     CLI_FLAG_SINGLE_THREAD,
+    CLI_FLAG_FORWARD_ENV,
     CLI_FLAG_ERR_DUPLICATE,
     CLI_FLAG_ERR_FILE_NAME_TOO_LONG,
     CLI_FLAG_ERR_TOO_MANY_INPUT_FILES,
     CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_IMPORT_PATH,
     CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_OUTPUT,
+    CLI_FLAG_ERR_INVALID_DEFINE,
+    CLI_FLAG_ERR_TOO_MANY_DEFINES,
     CLI_FLAG__NUM,
 } cli_flag_e;
 
 typedef struct bearc_args {
     char* import_paths[CLI_ARGS_MAX_IMPORT_PATH_COUNT];
+    /// `NAME` or `NAME=value` of each `-D`, in order
+    char* defines[CLI_ARGS_MAX_DEFINE_COUNT];
     bool flags[CLI_FLAG__NUM];
     char* input_file_name;
     char* output_file_name;
     uint16_t import_path_cnt;
+    uint16_t define_cnt;
     uint8_t opt_level; // 0-3, from -O0 (default) to -O3
 } bearc_args_t;
 
@@ -70,6 +78,9 @@ typedef struct {
 extern cli_flag_long_mapping_t cli_flag_long_map[];
 
 bearc_args_t parse_cli_args(int argc, char** argv);
+
+/// whether code could name it, as in `std..env..NAME`
+bool is_valid_define_name(const char* name, size_t len);
 
 #ifdef __cplusplus
 }

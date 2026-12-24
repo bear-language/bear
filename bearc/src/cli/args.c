@@ -7,6 +7,7 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "cli/args.h"
+#include "compiler/token.h"
 #include "stddef.h"
 #include <limits.h>
 #include <stdbool.h>
@@ -45,7 +46,8 @@ cli_flag_long_mapping_t cli_flag_long_map[] = {{"help", CLI_FLAG_HELP},
                                                {"emit-obj", CLI_FLAG_EMIT_OBJ},
                                                {"emit-llvm", CLI_FLAG_EMIT_LLVM},
                                                {"debug", CLI_FLAG_DEBUG},
-                                               {"single-thread", CLI_FLAG_SINGLE_THREAD}};
+                                               {"single-thread", CLI_FLAG_SINGLE_THREAD},
+                                               {"forward-env", CLI_FLAG_FORWARD_ENV}};
 static bool is_valid_cli_flag_short(const char* arg) {
     return strlen(arg) == 2 && arg[0] == '-' && short_flag_map[(unsigned char)arg[1]];
 }
@@ -66,8 +68,30 @@ static bool is_opt_level_flag(const char* arg) {
     return strlen(arg) == 3 && arg[0] == '-' && arg[1] == 'O' && arg[2] >= '0' && arg[2] <= '3';
 }
 
+static bool is_define(const char* arg) { return arg[0] == '-' && arg[1] == 'D'; }
+
 static bool is_flag(const char* arg) {
-    return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg) || is_opt_level_flag(arg);
+    return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg) || is_opt_level_flag(arg)
+           || is_define(arg);
+}
+
+bool is_valid_define_name(const char* name, size_t len) {
+    if (len == 0 || (len == 1 && name[0] == '_')) {
+        return false;
+    }
+    src_loc_t loc = {0};
+    return token_build(name, len, &loc).type == TOK_IDENTIFIER; // so not a keyword
+}
+
+static void do_define(char* define, bearc_args_t* args) {
+    if (!is_valid_define_name(define, strcspn(define, "="))) {
+        args->flags[CLI_FLAG_ERR_INVALID_DEFINE] = true;
+    } else if (args->define_cnt == CLI_ARGS_MAX_DEFINE_COUNT) {
+        args->flags[CLI_FLAG_ERR_TOO_MANY_DEFINES] = true;
+    } else {
+        args->defines[args->define_cnt] = define;
+        args->define_cnt++;
+    }
 }
 
 static void do_import_path(int argc, char** argv, bearc_args_t* args, int* count) {
@@ -105,12 +129,16 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
                          .output_file_name = NULL,
                          .import_paths = {0},
                          .import_path_cnt = 0,
+                         .defines = {0},
+                         .define_cnt = 0,
                          .opt_level = 0};
     int count = 1;
     while (count < argc) {
         // -O0 to -O3, the last one wins like in clang
         if (is_opt_level_flag(argv[count])) {
             args.opt_level = (uint8_t)(argv[count][2] - '0');
+        } else if (is_define(argv[count])) {
+            do_define(argv[count] + 2, &args);
         }
         // attempt to extract the char from a -<something> flag
         else if (is_valid_cli_flag_short(argv[count])) {
