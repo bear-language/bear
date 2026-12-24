@@ -2,8 +2,6 @@
 
 #### priority
 
-- [x] pass env vars into `std..env..*` via `-DFOO=bar`. also consider allowing `--forward-env` to send all of env to bearc's Context within `std..env..*`
-
 - [ ] consider adding `build.br` support which basically builds a baby context w/ some predefined variables to defines things like import files/import paths, root files, run commands (with dependencies, for say compiling and linking to a C program), etc. 
     - [ ] make sure the baby context uses smaller starting arena sizes, etc. (ideally)
     - [ ] add a `bearc --init` to fill in a build.br as well (this should make a `.bearls` files)
