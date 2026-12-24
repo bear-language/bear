@@ -1,17 +1,17 @@
 // tests/hir/b50.br
 
-contract Into<T> {
+contract ConvertInto<T> {
     mt into() -> T;
 }
 
-struct IntoSomething<T> has Into<T> {
+struct IntoSomething<T> has ConvertInto<T> {
     T a; 
     mt into() -> T => self.a
 }
 
 IntoSomething::i32 _0 = {.a = 1};
 
-struct IntoSomethingOops<T> has Into<T> {
+struct IntoSomethingOops<T> has ConvertInto<T> {
     T a; 
     mt into() -> i32 {
         var _ = self;

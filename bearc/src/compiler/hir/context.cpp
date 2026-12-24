@@ -1082,8 +1082,10 @@ contract Clone for str { mt clone() -> Self => self }
 contract From<T> {
     fn from(T val) -> Self;
 }
+contract Into<T> requires @has_contract(T, From<Self>);
 mod std {
 use From;
+use Into;
 }
 
 contract Destruct {
@@ -5865,9 +5867,10 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
     }
 
     DiagLinker dl{*this};
-    auto validate_arg = [this, &dl, &def_visitor](GenericArgId aid, GenericParamId pid) -> bool {
+    llvm::SmallVector<std::pair<TypeId, DefId>> unmet_contracts{};
+    auto validate_arg = [&, this](GenericArgId aid, GenericParamId pid) -> bool {
         Ovld vs{
-            [this, pid, &dl, &def_visitor](TypeId tid) -> bool {
+            [&, this, pid](TypeId tid) -> bool {
                 GenericParam param = gen_param(pid);
                 if (param.holds<GenericParamVariable>()) {
                     dl.link(emplace_diagnostic(
@@ -5887,11 +5890,12 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
                     for (auto didx = contracts.begin(); didx != contracts.end(); ++didx) {
                         DefId contract_did = def_id(didx);
                         if (!def_visitor.type_has_or_gains_contract(
-                                tid, def_visitor.visit_as_dependent(contract_did), true)) {
+                                tid, def_visitor.visit_as_dependent(contract_did), false)) {
                             dl.link(emplace_diagnostic_with_message_value(
                                 type(tid).span, diag_code::does_not_have_contract, diag_type::error,
                                 DiagnosticTypeBeforeMessageAndContractAfter{
                                     .tid = tid, .contract_did = contract_did}));
+                            unmet_contracts.emplace_back(tid, contract_did);
                             cooked = true;
                         }
                     }
@@ -5966,6 +5970,10 @@ void Context::insert_gen_args_into_scope(DefId orginal_generic_did, DefId instan
         dl.link(emplace_diagnostic_with_message_value(
             def(did).span, diag_code::declared_here, diag_type::note,
             DiagnosticSymbolBeforeMessage{.sid = def(did).name}));
+    }
+    // explain why only once the chain above is complete, so that the error at the use comes first
+    for (const auto& [tid, contract_did] : unmet_contracts) {
+        (void)def_visitor.type_has_or_gains_contract(tid, contract_did, true);
     }
     return !cooked;
 }

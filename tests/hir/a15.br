@@ -1,6 +1,6 @@
 // tests/hir/a15.br
 
-contract Into<T> {
+contract ConvertInto<T> {
     mt into() -> T;
 }
 
@@ -12,7 +12,7 @@ contract Get<T> {
     mt get() -> T;
 }
 
-struct Foo<T has Get<i32>> has Into<T> + FromRef<i32> + Get<i32> { 
+struct Foo<T has Get<i32>> has ConvertInto<T> + FromRef<i32> + Get<i32> { 
     i32 val;
     fn from(&i32 value) -> Self => Self{.val = value};
     mt into() -> T { 

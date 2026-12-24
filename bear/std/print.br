@@ -14,7 +14,7 @@ import "std/string.br";
 mod std {
 
 /// prints to `stdout`, ignoring failures
-fn print<T>(T val) {
+fn print::<T has Into::String>(T val) {
     if compt @same_type(T, str) {
         var _ = stdout().write(val as [&]u8);
     } else if compt @same_type(T, String) {
@@ -24,15 +24,20 @@ fn print<T>(T val) {
     }
 }
 
-fn println<T>(T val) => fmt..println("{}", val)
+fn println::<T has Into::String>(T val) => fmt..println("{}", val)
 
 mod fmt {
 
 /// prints `args` formatted per `FMT` in one write; see `std..fmt..format_into` for the syntax
-fn print<str FMT, T>(str FMT, T ... args) => std..print(String..from_fmt(FMT, args...))
+fn print::<str FMT, T>(str FMT, T ... args)
+        requires !@err(!@all_members_have_contract(T, Into<String>),
+                       "can't print all of `" + @type_to_str(decay T) + "`: each needs `Into<String>`")
+    => std..print(String..from_fmt(FMT, args...))
 
 /// like `std..fmt..print`, with a trailing newline in the same write
-fn println<str FMT, T>(str FMT, T ... args) {
+fn println::<str FMT, T>(str FMT, T ... args)
+        requires !@err(!@all_members_have_contract(T, Into<String>),
+                       "can't print all of `" + @type_to_str(decay T) + "`: each needs `Into<String>`") {
     mut String out = String..from_fmt(FMT, args...);
     out.push('\n');
     std..print(out);

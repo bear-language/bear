@@ -54,7 +54,7 @@ struct String has Default + Destruct + Clone
         return s;
     }
 
-    fn from<P has ConvertibleToString>(P val) -> Self {
+    fn from::<P has ConvertibleToString>(P val) -> Self {
         if compt @same_type(P, String) {
             return val;
         } else {
@@ -65,7 +65,7 @@ struct String has Default + Destruct + Clone
     }
 
     /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
-    fn from_fmt<str FMT, T>(str FMT, T ... args) -> Self {
+    fn from_fmt::<str FMT, T>(str FMT, T ... args) -> Self {
         mut String s = new();
         fmt..format_into(&mut s, FMT, args...);
         return s;
@@ -165,7 +165,7 @@ struct String has Default + Destruct + Clone
 
     mt mut push_string(&String other) => self.push_slice(other.to_slice())
 
-    mt mut push_from<P has ConvertibleToString>(P val) {
+    mt mut push_from::<P has ConvertibleToString>(P val) {
         deftype D = decay P;
         if compt @same_type(D, String) {
             self.push_string(&val);

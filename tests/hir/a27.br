@@ -1,14 +1,14 @@
 // tests/hir/a27.br
 
-contract Into<T> {
+contract ConvertInto<T> {
     mt into() -> T;
 }
 
-struct Bar has Into<i32> {} // oops 
+struct Bar has ConvertInto<i32> {} // oops 
 
 struct Foo {}
 
-struct Ben<T has Into<i32>> {}
+struct Ben<T has ConvertInto<i32>> {}
 
 compt Ben<Foo> _0 = {}; // oops
 
@@ -16,7 +16,7 @@ contract Thing {
     fn thing();
 }
 
-struct Guy has Into<Foo> + Thing { // oops
+struct Guy has ConvertInto<Foo> + Thing { // oops
 
 }
 
@@ -49,6 +49,6 @@ struct Long {
 
 struct Holder<T> {}
 
-struct Fooey has Into<Holder::Long..Tracker::<Foo, (Long..State..ABitLong), (Long{})>> {
+struct Fooey has ConvertInto<Holder::Long..Tracker::<Foo, (Long..State..ABitLong), (Long{})>> {
 
 }
