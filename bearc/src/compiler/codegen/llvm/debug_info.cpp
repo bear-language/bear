@@ -48,6 +48,12 @@ llvm::DIFile* di_file_for_span(CodeGen& cg, Span span) {
     return span.is_generated() ? nullptr : di_file_for(cg, span.file_id);
 }
 
+/// debuggers show a top-level name without its leading `..`
+llvm::StringRef without_root(llvm::StringRef symbol) {
+    symbol.consume_front("..");
+    return symbol;
+}
+
 uint64_t size_in_bits(CodeGen& cg, llvm::Type* ty) {
     return cg.get_llvm_mod().getDataLayout().getTypeAllocSizeInBits(ty);
 }
@@ -374,8 +380,8 @@ void begin_fn_debug_info(CodeGen& cg, DefId did, llvm::Function* fn) {
         = di_file_for(cg, def.span.is_generated() ? Context::root_file() : def.span.file_id);
     const uint32_t line = dwarf_line(def.span);
     llvm::DISubprogram* sp = di.builder->createFunction(
-        file, name, fn->getName() == name ? llvm::StringRef{} : fn->getName(), file, line,
-        di_subroutine_type(cg, fn_def.param_types, fn_def.return_type), line,
+        file, name, without_root(fn->getName()) == name ? llvm::StringRef{} : fn->getName(), file,
+        line, di_subroutine_type(cg, fn_def.param_types, fn_def.return_type), line,
         llvm::DINode::FlagPrototyped,
         llvm::DISubprogram::SPFlagDefinition
             | (fn->hasLocalLinkage() ? llvm::DISubprogram::SPFlagLocalToUnit
@@ -415,7 +421,7 @@ void declare_global_debug_info(CodeGen& cg, DefId did, llvm::GlobalVariable* glo
     llvm::DIScope* scope
         = !def.top_level && !state.di_scopes.empty() ? state.di_scopes.front() : di.cu;
     global->addDebugInfo(di.builder->createGlobalVariableExpression(
-        scope, def.top_level ? global->getName() : cg.symbol_ref(def.name), {},
+        scope, def.top_level ? without_root(global->getName()) : cg.symbol_ref(def.name), {},
         di_file_for_span(cg, def.span), dwarf_line(def.span), type, global->hasLocalLinkage()));
 }
 

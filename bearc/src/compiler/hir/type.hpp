@@ -325,6 +325,8 @@ struct TypeToStringState {
     OptId<ScopeId> from{};
     /// something can't be written to resolve from `from`, however it's qualified
     bool unnameable{false};
+    /// names are written with their full path, for symbols
+    bool fully_qualified{false};
 };
 
 template <ConsiderMut C> class TypeToString {

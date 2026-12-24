@@ -27,6 +27,8 @@ struct DefModule {
     ScopeId scope;
 };
 
+struct TypeToStringState;
+
 struct DefFunction {
 
     struct ParamResolResult {
@@ -103,6 +105,10 @@ struct DefStruct {
     // generic args, if any
     OptId<GenericArgIdSliceId> maybe_generic_args;
     bool anonymous{false};
+    /// if this struct is a closure, the function it was written in
+    OptId<DefId> closure_in{};
+    /// index among that function's closures
+    HirSize closure_idx{};
 };
 
 struct DefGenericStruct {
@@ -284,6 +290,8 @@ struct Def : NodeWithVariantValue<Def> {
     abi_lang abi = abi_lang::bear;
     /// indicates if this def is top level
     bool top_level{false};
+    /// indicates a function in an `export` block
+    bool exported{false};
 
     Def(DefValue value, SymbolId name, bool pub, bool compt, bool statik, bool generic, Span span,
         OptId<DefId> parent, enum abi_lang abi = abi_lang::bear)
@@ -320,6 +328,10 @@ struct Def : NodeWithVariantValue<Def> {
 };
 
 [[nodiscard]] std::string def_to_string(Context& ctx, DefId did);
+
+/// full path with generic args, unambiguous across modules, for symbols rather than diagnostics
+[[nodiscard]] std::string fully_qualified_name(Context& ctx, DefId did);
+[[nodiscard]] std::string fully_qualified_name(Context& ctx, DefId did, TypeToStringState& state);
 
 enum class string_preview_mode : uint8_t {
     /// just the string, not wrapped in ticks

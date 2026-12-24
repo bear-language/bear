@@ -1179,7 +1179,7 @@ void DefVisitor::resolve_fn_body_expr(FileId fid, DefId func_did) {
         insert_param(func_did, func_scope, context.def_id(param_didx));
     }
 
-    RuntimeSolver solver{context, *this};
+    RuntimeSolver solver{context, *this, func_did};
 
     const auto return_tid = context.def(func_did).as<DefFunction>().return_type;
 
@@ -1212,7 +1212,7 @@ void DefVisitor::resolve_fn_body_block(FileId fid, DefId func_did) {
         insert_param(func_did, func_scope, context.def_id(param_didx));
     }
 
-    RuntimeSolver solver{context, *this};
+    RuntimeSolver solver{context, *this, func_did};
 
     solver.set_return_type(func.return_type);
     solver.set_params(func.params);

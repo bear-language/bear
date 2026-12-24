@@ -261,8 +261,15 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
 
         } else {
             enum abi_lang abi = maybe_abi.value();
-            register_top_level_stmts(scope, stmt->stmt.extern_export_block.decls,
-                                     abi == abi_lang::bear ? parent : std::nullopt, abi, gen_state);
+            const OptId<DefId> block_parent = abi == abi_lang::bear ? parent : std::nullopt;
+            const ast_slice_of_stmts_t decls = stmt->stmt.extern_export_block.decls;
+            for (size_t i = 0; i < decls.len; ++i) {
+                const auto res = register_top_level_stmt(scope, decls.start[i], block_parent, abi,
+                                                         gen_state, false);
+                if (stmt->type == AST_STMT_EXPORT_BLOCK && res.maybe_did.has_value()) {
+                    context.def(res.maybe_did.as_id()).exported = true;
+                }
+            }
         }
         return {};
     }

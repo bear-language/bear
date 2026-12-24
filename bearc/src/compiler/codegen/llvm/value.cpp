@@ -155,9 +155,8 @@ llvm::StructType* lower_variant(CodeGen& cg, hir::TypeId tid) {
         elems.push_back(llvm::ArrayType::get(byte, layout.width - discrim_offset
                                                        - dl.getTypeAllocSize(discrim_ty)));
     }
-    const std::string_view name = ctx.symbol(ctx.def(did).name);
-    llvm::StructType* variant_ty = llvm::StructType::create(
-        cg.get_llvm_context(), elems, llvm::StringRef{name.data(), name.size()});
+    llvm::StructType* variant_ty = llvm::StructType::create(cg.get_llvm_context(), elems,
+                                                            hir::fully_qualified_name(ctx, did));
     structs[did.raw()] = LoweredStruct{.type = variant_ty, .fields = {}};
     cg.get_struct_layouts()[variant_ty] = layout;
     return variant_ty;
@@ -197,9 +196,8 @@ llvm::StructType* lower_union(CodeGen& cg, hir::TypeId tid) {
         elems.push_back(llvm::ArrayType::get(llvm::Type::getInt8Ty(cg.get_llvm_context()),
                                              layout.width - size));
     }
-    const std::string_view name = ctx.symbol(ctx.def(did).name);
-    llvm::StructType* union_ty = llvm::StructType::create(
-        cg.get_llvm_context(), elems, llvm::StringRef{name.data(), name.size()});
+    llvm::StructType* union_ty = llvm::StructType::create(cg.get_llvm_context(), elems,
+                                                          hir::fully_qualified_name(ctx, did));
     structs[did.raw()] = LoweredStruct{.type = union_ty, .fields = {}};
     cg.get_struct_layouts()[union_ty] = layout;
     return union_ty;
@@ -244,15 +242,14 @@ const LoweredStruct* lower_struct(CodeGen& cg, hir::TypeId tid) {
         elems.push_back(member_ty);
         end = offset + dl.getTypeAllocSize(member_ty);
     }
-    const std::string_view name
-        = struct_ty.anonymous ? "anon" : ctx.symbol(ctx.def(struct_ty.def_id).name);
+    const std::string name
+        = struct_ty.anonymous ? "anon" : hir::fully_qualified_name(ctx, struct_ty.def_id);
     // measure a literal struct: the DataLayout caches layouts, so a named type must not be
     // measured before its body is final
     if (dl.getTypeAllocSize(llvm::StructType::get(cg.get_llvm_context(), elems)) != layout.width) {
         pad_to(layout.width);
     }
-    lowered.type = llvm::StructType::create(cg.get_llvm_context(), elems,
-                                            llvm::StringRef{name.data(), name.size()});
+    lowered.type = llvm::StructType::create(cg.get_llvm_context(), elems, name);
     cg.get_struct_layouts()[lowered.type] = layout;
     return &(structs[struct_ty.def_id.raw()] = std::move(lowered));
 }

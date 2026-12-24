@@ -2198,21 +2198,22 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
 
     // an anonymous struct whose `invoke` method is the closure's body
     const ScopeId methods_scope = context.make_small_scope(lctx.scope, span);
-    const DefId struct_did = context.register_compt_def(context.symbol_id<"closure">(), span, {},
-                                                        DefStruct{.scope = methods_scope});
+    const DefId struct_did = context.register_compt_def(
+        context.symbol_id<"closure">(), span, {},
+        DefStruct{.scope = methods_scope, .closure_in = fn_did, .closure_idx = closure_cnt++});
     llvm::SmallVector<DefId> no_members{};
     context.register_ordered_defs(struct_did, no_members);
     context.defs_to_scopes().insert(struct_did, methods_scope);
     const TypeId struct_tid = context.emplace_type(TypeStruct{.def_id = struct_did}, span, false);
 
     const SymbolId invoke_sid = context.symbol_id<"invoke">();
-    const DefId fn_did = context.register_def(invoke_sid, span, struct_did);
-    context.promote_mention_state_of(fn_did, Def::mention_state::used);
+    const DefId invoke_did = context.register_def(invoke_sid, span, struct_did);
+    context.promote_mention_state_of(invoke_did, Def::mention_state::used);
     const ScopeId fn_scope = context.make_small_scope(methods_scope, span);
-    context.defs_to_scopes().insert(fn_did, fn_scope);
-    context.insert_variable(methods_scope, invoke_sid, fn_did);
+    context.defs_to_scopes().insert(invoke_did, fn_scope);
+    context.insert_variable(methods_scope, invoke_sid, invoke_did);
 
-    const auto params_res = def_visitor.resolve_params(fid, lctx.scope, fn_did, closure.params);
+    const auto params_res = def_visitor.resolve_params(fid, lctx.scope, invoke_did, closure.params);
     if (params_res.poisoned) {
         return {};
     }
@@ -2240,16 +2241,17 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
         }
     }
     const IdSlice<DefId> params = context.freeze_id_vec(param_dids);
-    context.def(fn_did).set_value(DefFunction{.params = params,
-                                              .param_types = context.freeze_id_vec(param_tids),
-                                              .return_type = return_tid,
-                                              .body = {},
-                                              .maybe_generic_args = {},
-                                              .discardable = false,
-                                              .takes_self = true});
-    context.record_function_def(fn_did);
+    context.def(invoke_did)
+        .set_value(DefFunction{.params = params,
+                               .param_types = context.freeze_id_vec(param_tids),
+                               .return_type = return_tid,
+                               .body = {},
+                               .maybe_generic_args = {},
+                               .discardable = false,
+                               .takes_self = true});
+    context.record_function_def(invoke_did);
 
-    RuntimeSolver body_solver{context, def_visitor};
+    RuntimeSolver body_solver{context, def_visitor, invoke_did};
     body_solver.enclosing = this;
     body_solver.deducing_return = return_tid.empty();
     body_solver.set_return_type(return_tid);
@@ -2271,7 +2273,7 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
         body = body_solver.finish_fn_expr_body(value.as_id(), body_lctx, span);
     }
 
-    DefFunction& fn = context.def(fn_did).as<DefFunction>();
+    DefFunction& fn = context.def(invoke_did).as<DefFunction>();
     fn.return_type = body_solver.return_tid;
     fn.body = body;
     fn.locals = context.freeze_id_vec(body_solver.get_locals());

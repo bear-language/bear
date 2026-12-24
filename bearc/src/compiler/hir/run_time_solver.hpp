@@ -27,6 +27,9 @@ namespace hir {
 class RuntimeSolver {
     DefVisitor& def_visitor;
     Context& context;
+    /// the function whose body this solves, if it's in one
+    OptId<DefId> fn_did;
+    HirSize closure_cnt{};
     llvm::SmallVector<DefId> locals;
     OptId<TypeId> return_tid{};
     IdSlice<DefId> params{};
@@ -89,8 +92,8 @@ class RuntimeSolver {
     };
 
   public:
-    [[nodiscard]] RuntimeSolver(Context& ctx, DefVisitor& def_visitor)
-        : def_visitor{def_visitor}, context{ctx} {}
+    [[nodiscard]] RuntimeSolver(Context& ctx, DefVisitor& def_visitor, OptId<DefId> fn_did = {})
+        : def_visitor{def_visitor}, context{ctx}, fn_did{fn_did} {}
 
     RuntimeSolver(const RuntimeSolver&) = delete;
     RuntimeSolver& operator=(const RuntimeSolver&) = delete;

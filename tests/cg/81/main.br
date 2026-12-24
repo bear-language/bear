@@ -1,0 +1,33 @@
+import "shared.br";
+
+extern {
+    fn lib_state() -> i32;
+    fn lib_bump() -> i32;
+    fn lib_local() -> i32;
+    fn lib_made() -> i32;
+}
+
+hid mut i32 state = 9;
+hid fn helper() -> i32 {
+    state += 1;
+    return state;
+}
+
+fn main() -> i32 {
+    // private statics stay separate
+    if helper() != 10 { return 1; }
+    if lib_state() != 34 { return 2; }
+    // everything in shared.br is one copy
+    if shared..bump() != 1 { return 3; }
+    if lib_bump() != 2 { return 4; }
+    if shared..bump() != 3 { return 5; }
+    if shared..two_locals(true) != 11 { return 6; }
+    if lib_local() != 21 { return 7; }
+    if shared..two_locals(false) != 22 { return 8; }
+    shared..Box<i32> b = {.v = 1};
+    if b.made_one() != 1 { return 9; }
+    if lib_made() != 2 { return 10; }
+    if shared..apply(|i32 a| => a + 1) != 2 { return 11; }
+    if bear_cg81_seven() != 7 { return 12; }
+    return 42;
+}

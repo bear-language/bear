@@ -1,0 +1,16 @@
+import "shared.br";
+
+// private to this file, and named the same in main.br
+hid mut i32 state = 30;
+hid fn helper() -> i32 {
+    state += 1;
+    return state;
+}
+
+fn lib_state() -> i32 { return helper() + shared..apply(|i32 a| => a + 2); }
+fn lib_bump() -> i32 { return shared..bump(); }
+fn lib_local() -> i32 { return shared..two_locals(false); }
+fn lib_made() -> i32 {
+    shared..Box<i32> b = {.v = 1};
+    return b.made_one();
+}

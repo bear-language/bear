@@ -214,7 +214,11 @@ std::string gen_arg_to_str(Context& ctx, GenericArgId arg_id, TypeToStringState&
     if (garg.holds<TypeId>()) {
         return TypeToString<DoConsiderMut>{ctx, state}.nested(garg.as<TypeId>());
     }
-    return exec_to_string(ctx, garg.as<ExecId>());
+    const ExecId eid = garg.as<ExecId>();
+    if (state.fully_qualified && ctx.exec(eid).holds<ExecFnPtr>()) {
+        return fully_qualified_name(ctx, ctx.exec(eid).as<ExecFnPtr>().func_def_id, state);
+    }
+    return exec_to_string(ctx, eid);
 }
 
 std::string gen_param_to_string(Context& ctx, GenericParamId gid) {

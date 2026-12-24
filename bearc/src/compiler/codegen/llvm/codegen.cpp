@@ -393,7 +393,7 @@ bool CodeGen::emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& ob
     llvm::SmallVector<llvm::SmallVector<char, 0>> bitcodes(part_cnt);
     llvm::SmallVector<llvm::thread> threads{};
     std::atomic<bool> failed{false};
-    llvm::SplitModule(*mod, part_cnt, [&](std::unique_ptr<llvm::Module> part) {
+    const auto emit_part = [&](std::unique_ptr<llvm::Module> part) {
         const size_t idx = threads.size();
         llvm::raw_svector_ostream bitcode{bitcodes[idx]};
         llvm::WriteBitcodeToFile(*part, bitcode);
@@ -413,7 +413,9 @@ bool CodeGen::emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& ob
                 failed = true;
             }
         });
-    });
+    };
+    // splitting up locals makes them global, where they could clash with another object's
+    llvm::SplitModule(*mod, part_cnt, emit_part, building_for_linking());
     for (auto& t : threads) {
         t.join();
     }

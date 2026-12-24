@@ -1,0 +1,41 @@
+// imported by both objects, so its copies get merged
+
+import "std/print.br";
+import "std/sync.br";
+
+mod shared {
+
+hid mut i32 counter = 0;
+
+fn bump() -> i32 {
+    counter += 1;
+    return counter;
+}
+
+fn two_locals(bool first) -> i32 {
+    if first {
+        static mut i32 n = 10;
+        n += 1;
+        return n;
+    }
+    static mut i32 n = 20;
+    n += 1;
+    return n;
+}
+
+struct Box<T> {
+    T v;
+    static mut i32 made = 0;
+    mt made_one() -> i32 {
+        made += 1;
+        return made;
+    }
+}
+
+fn apply::<F>(F f) -> i32 => f(1);
+
+export C {
+    fn bear_cg81_seven() -> i32 { return 7; }
+}
+
+} // mod shared

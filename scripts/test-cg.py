@@ -194,6 +194,8 @@ TESTS = [
     (["cg/77.br", "-g"], 42),
     (["cg/78.br"], 42),
     (["cg/78.br", "-g"], 42),
+    (["cg/80.br"], 33),
+    (["cg/80.br", "-g"], 33),
     (
         ["cg/79.br", "-DGREETING=hi there", "--forward-env", "-DPATH=mine"],
         42,
@@ -215,6 +217,11 @@ TESTS = [
         0,
         "drop 3\ndrop 2\ndrop 4\ntake 5\ndrop 5\ndrop 10\ndrop 11\ndrop 7\nend 1\ndrop 6\ndrop 1\n",
     ),
+]
+
+# each file becomes its own object, then they're linked together
+LINK_TESTS = [
+    (["cg/81/main.br", "cg/81/lib.br"], 42),
 ]
 
 
@@ -316,6 +323,31 @@ def run(index, args, expected, tmp, expected_stdout=None):
     return None
 
 
+def run_linked(index, opt, files, as_archive, expected, tmp):
+    name = " ".join([*opt, *files, "(archive)" if as_archive else "(objects)"])
+    outs = []
+    for i, file in enumerate(files):
+        lib_args = [] if i == 0 else ["--lib"] if as_archive else ["--lib", "--emit-obj"]
+        ext = "a" if lib_args == ["--lib"] else "o"
+        out = Path(tmp) / f"linked-{index}-{i}.{ext}"
+        res = step(
+            [BEARC, file, *opt, *(lib_args or ["--emit-obj"]), "-o", out], cwd=TEST_ROOT
+        )
+        if res is None or res.returncode != 0:
+            return f"{name}: bearc failed on {file}\n{res.stderr if res else 'timed out'}"
+        outs.append(out)
+    exe = Path(tmp) / f"linked-{index}"
+    res = step([CC, *outs, "-o", exe])
+    if res is None or res.returncode != 0:
+        return f"{name}: link failed\n{res.stderr if res else 'timed out'}"
+    res = step([exe])
+    if res is None:
+        return f"{name}: executable timed out"
+    if res.returncode != expected:
+        return f"{name}: expected exit code {expected}, got {res.returncode}"
+    return None
+
+
 def main():
     build()
 
@@ -329,9 +361,19 @@ def main():
             pool.submit(run, i, args, expected, tmp, *stdout)
             for i, (args, expected, *stdout) in enumerate(cases)
         ]
+        linked = [
+            (opt, files, as_archive, expected)
+            for opt in OPT_LEVELS
+            for as_archive in (False, True)
+            for files, expected in LINK_TESTS
+        ]
+        jobs += [
+            pool.submit(run_linked, i, opt, files, as_archive, expected, tmp)
+            for i, (opt, files, as_archive, expected) in enumerate(linked)
+        ]
         failures = collect("cg tests", jobs)
 
-    total = len(cases)
+    total = len(jobs)
     print(f"(cg tests) {total - len(failures)}/{total} passed")
     sys.exit(len(failures))
 

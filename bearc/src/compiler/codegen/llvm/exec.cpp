@@ -562,7 +562,8 @@ llvm::GlobalVariable* const_global_for(CodeGen& cg, ExecId value_eid, llvm::Stri
         return nullptr;
     }
     auto* global = new llvm::GlobalVariable(cg.get_llvm_mod(), constant->getType(), true,
-                                            llvm::GlobalValue::PrivateLinkage, constant, name);
+                                            llvm::GlobalValue::PrivateLinkage, constant,
+                                            name.empty() ? name : "." + name);
     if (llvm::Type* ty = mem_type_of(cg, value_eid)) {
         global->setAlignment(storage_align(cg, ty));
     }
@@ -1035,35 +1036,48 @@ llvm::Value* lower_address_of(CodeGen& cg, ExecId inner, bool mut) {
     return materialize(cg, value, mem_ty ? mem_ty : value->getType());
 }
 
-std::string mangled_name(CodeGen& cg, DefId did) {
+/// a bare top-level name gets a leading `..`, since C could have a symbol by the same name
+std::string symbol_name(CodeGen& cg, DefId did) {
     Context& ctx = cg.get_hir_context();
-    llvm::SmallVector<DefId, 8> chain{};
-    for (OptId<DefId> curr = did; curr.has_value(); curr = ctx.def(curr.as_id()).parent) {
-        chain.push_back(curr.as_id());
+    std::string name = fully_qualified_name(ctx, did);
+    return name == ctx.symbol(ctx.def(did).name) ? ".." + name : name;
+}
+
+bool in_root_file(const Def& def) {
+    return !def.span.is_generated() && def.span.file_id == Context::root_file();
+}
+
+bool is_closure_body(Context& ctx, const Def& def) {
+    if (def.parent.empty()) {
+        return false;
     }
-    std::string name{};
-    OptId<GenericArgIdSliceId> parent_gen_args{};
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        const Def& def = ctx.def(*it);
-        if (!name.empty()) {
-            name += "..";
-        }
-        name += ctx.symbol(def.name);
-        OptId<GenericArgIdSliceId> gen_args{};
-        if (def.holds<DefFunction>()) {
-            gen_args = def.as<DefFunction>().maybe_generic_args;
-        } else if (def.holds<DefStruct>()) {
-            gen_args = def.as<DefStruct>().maybe_generic_args;
-        } else if (def.holds<DefVariant>()) {
-            gen_args = def.as<DefVariant>().maybe_generic_args;
-        }
-        if (gen_args.has_value() && gen_args != parent_gen_args) {
-            TypeToStringState state{.nodes_left = std::numeric_limits<HirSize>::max()};
-            name += gen_args_to_str(ctx, gen_args.as_id(), state);
-        }
-        parent_gen_args = gen_args;
+    const Def& parent = ctx.def(def.parent.as_id());
+    return parent.holds<DefStruct>() && parent.as<DefStruct>().closure_in.has_value();
+}
+
+/// other objects may define whatever was imported too, so those copies get merged
+llvm::GlobalValue::LinkageTypes linkage_for(CodeGen& cg, DefId did) {
+    Context& ctx = cg.get_hir_context();
+    const Def& def = ctx.def(did);
+    if (!cg.building_for_linking()) {
+        return def.exported ? llvm::GlobalValue::ExternalLinkage
+                            : llvm::GlobalValue::InternalLinkage;
     }
-    return name;
+    if (!def.exported
+        && (!def.pub || ctx.search_for_gen_args_for_def(did).has_value()
+            || is_closure_body(ctx, def))) {
+        return llvm::GlobalValue::InternalLinkage;
+    }
+    return in_root_file(def) ? llvm::GlobalValue::ExternalLinkage
+                             : llvm::GlobalValue::WeakODRLinkage;
+}
+
+void set_linkage(CodeGen& cg, llvm::GlobalObject* object, llvm::GlobalValue::LinkageTypes linkage) {
+    object->setLinkage(linkage);
+    llvm::Module& mod = cg.get_llvm_mod();
+    if (object->isWeakForLinker() && mod.getTargetTriple().supportsCOMDAT()) {
+        object->setComdat(mod.getOrInsertComdat(object->getName()));
+    }
 }
 
 llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
@@ -1097,17 +1111,20 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
     }
     const bool args_main = is_entry_main && fn_def.params.len();
-    const bool external = (is_entry_main && !args_main) || fn_def.body.empty()
-                          || (def.pub && ctx.search_for_gen_args_for_def(did).empty());
     const std::string name = args_main ? std::string{"bear.main"}
                              : (is_entry_main || def.abi == abi_lang::c)
                                  ? std::string{cg.symbol_ref(def.name)}
-                                 : mangled_name(cg, did);
+                                 : symbol_name(cg, did);
     llvm::Function* fn = cg.get_llvm_mod().getFunction(name);
     if (!fn || !fn_def.body.empty() || !fn->isDeclaration() || fn->getFunctionType() != fn_ty) {
-        fn = llvm::Function::Create(
-            fn_ty, external ? llvm::Function::ExternalLinkage : llvm::Function::InternalLinkage,
-            name, cg.get_llvm_mod());
+        assert((!fn || fn->isDeclaration()) && "two definitions share a symbol name");
+        fn = llvm::Function::Create(fn_ty, llvm::GlobalValue::ExternalLinkage, name,
+                                    cg.get_llvm_mod());
+        if (args_main) {
+            fn->setLinkage(llvm::GlobalValue::InternalLinkage);
+        } else if (!is_entry_main && fn_def.body.has_value()) {
+            set_linkage(cg, fn, linkage_for(cg, did));
+        }
     }
     // like clang at -O0, keep every definition out of the optimizer
     if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
@@ -1311,18 +1328,18 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
     return nullptr;
 }
 
-std::string static_global_name(CodeGen& cg, DefId did) {
+std::string static_global_name(CodeGen& cg, DefId did, llvm::StringRef suffix) {
     Context& ctx = cg.get_hir_context();
     const Def& def = ctx.def(did);
-    std::string name{ctx.symbol(def.name)};
-    if (!def.top_level && cg.get_fn_state().fn) {
-        return (cg.get_fn_state().fn->getName() + "." + name).str();
+    if (def.top_level || !cg.get_fn_state().fn) {
+        return symbol_name(cg, did) + suffix.str();
     }
-    for (OptId<DefId> parent = def.parent; parent.has_value();
-         parent = ctx.def(parent.as_id()).parent) {
-        const Def& parent_def = ctx.def(parent.as_id());
-        name.insert(0, "..");
-        name.insert(0, ctx.symbol(parent_def.name));
+    const std::string base
+        = (cg.get_fn_state().fn->getName() + "." + cg.symbol_ref(def.name) + suffix).str();
+    // same-named statics in one function are numbered in order, so every object agrees
+    std::string name = base;
+    for (unsigned i = 1; cg.get_llvm_mod().getNamedValue(name); ++i) {
+        name = base + "#" + std::to_string(i);
     }
     return name;
 }
@@ -1382,11 +1399,26 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
         return nullptr;
     }
 
-    auto* global = new llvm::GlobalVariable(
-        cg.get_llvm_mod(), init->getType(), !has_mut_storage(cg, var.type_id),
-        def.pub && def.top_level ? llvm::GlobalValue::ExternalLinkage
-                                 : llvm::GlobalValue::InternalLinkage,
-        init, static_global_name(cg, did));
+    const bool mut = has_mut_storage(cg, var.type_id);
+    llvm::GlobalValue::LinkageTypes linkage
+        = def.top_level ? linkage_for(cg, did) : llvm::GlobalValue::InternalLinkage;
+    std::string file_suffix{};
+    // merged functions must share their mutable state, even if it's private to its file
+    const bool shared_private = mut && linkage == llvm::GlobalValue::InternalLinkage
+                                && cg.building_for_linking() && !in_root_file(def);
+    if (shared_private) {
+        linkage = llvm::GlobalValue::WeakODRLinkage;
+        if (!def.span.is_generated()) {
+            file_suffix = " in " + std::string{ctx.file_name(def.span.file_id)};
+        }
+    }
+    auto* global = new llvm::GlobalVariable(cg.get_llvm_mod(), init->getType(), !mut,
+                                            llvm::GlobalValue::ExternalLinkage, init,
+                                            static_global_name(cg, did, file_suffix));
+    set_linkage(cg, global, linkage);
+    if (shared_private) {
+        global->setVisibility(llvm::GlobalValue::HiddenVisibility);
+    }
     global->setAlignment(std::max(storage_align(cg, ty),
                                   llvm::Align{std::max<uint64_t>(def.alignment_preference, 1)}));
     globals[did.raw()] = global;

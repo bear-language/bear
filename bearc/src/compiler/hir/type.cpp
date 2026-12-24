@@ -238,7 +238,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                 str += ')';
             } else {
                 str += name_of(t.def_id);
-                if (t.gen_args_slice.has_value()) {
+                if (t.gen_args_slice.has_value() && !state.fully_qualified) {
                     str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, state);
                 }
             }
@@ -250,7 +250,7 @@ template <ConsiderMut C> TypeToStringValue TypeToString<C>::operator()(const Typ
                 }
             }
             str += name_of(t.def_id);
-            if (t.generic && t.gen_args_slice.has_value()) {
+            if (t.generic && t.gen_args_slice.has_value() && !state.fully_qualified) {
                 str += gen_args_to_str(context, t.gen_args_slice.as_id(), t.def_id, state);
             }
         },
@@ -351,6 +351,9 @@ template <ConsiderMut C> std::string TypeToString<C>::nested(TypeId tid) const {
 }
 
 template <ConsiderMut C> std::string TypeToString<C>::name_of(DefId did) const {
+    if (state.fully_qualified) {
+        return fully_qualified_name(context, did, state);
+    }
     if (state.from.empty()) {
         return context.symbol_id_to_cstr(context.def(did).name);
     }

@@ -19,7 +19,6 @@
 - [ ] LLVM 
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
-        - [ ] generics: readable, distinct names for instantiated types and functions; right now conflicts are possible, probably try to do something with canonical names to fix this
 
 #### function body resolution / runtime eval:
 
@@ -34,13 +33,14 @@
 
 - [ ] better main 
     - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
-    - [ ] juicy? or maybe just a bit juicy
 
 - [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
     - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
     - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; once runtime/sliced `str`s exist, restrict the implicit `.@ptr` to literals or add an explicit C string type
 
 - [ ] linker driver invocation improvements
+    - [ ] symbol exports: imported definitions are merged across bear objects (`weak_odr`)
+        - [ ] objects built w/ different `-D`s/flags can disagree on a merged function; `--build` should keep them consistent
     - [ ] inputs: extra bear objects, user `.o`/`.a` files
     - [ ] ffi: `-L`<dir>, `-l`<name>, `--link-arg` pass-through (libs go after the objects that use them)
     - [ ] runtime: `libbear_rt.a` or whatever, find via `getMainExecutable()` (not `$PATH`)
@@ -63,8 +63,6 @@
 
 - [ ] std on windows
     - [ ] `print`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
-    - [ ] `write_all`: retry on `EINTR` (needs portable `errno`)
-    - [ ] C `stdout`/`stderr` aren't portable symbols; needs target query or `extern C` link names
 
 - [ ] function purity recording, see TODO in `may_have_side_effects`
     - [ ] automatic detection 

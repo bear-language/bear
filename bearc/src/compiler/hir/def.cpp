@@ -1324,4 +1324,53 @@ std::string scope_to_string(Context& ctx, ScopeId scope) {
     return printer.take();
 }
 
+static std::string own_qualified_name(Context& ctx, DefId did, TypeToStringState& state) {
+    const auto type_name
+        = [&](TypeId tid) { return TypeToString<DoConsiderMut>{ctx, state}.nested(tid); };
+    const Def& def = ctx.def(did);
+    if (def.holds<DefContractImpl>()) {
+        const auto& impl = def.as<DefContractImpl>();
+        return "(" + fully_qualified_name(ctx, impl.contract, state) + " for "
+               + type_name(impl.for_type) + ")";
+    }
+    if (def.holds<DefFunction>() && def.as<DefFunction>().drop_glue) {
+        const TypeId self_tid = ctx.type_id(def.as<DefFunction>().param_types.get(0));
+        return "drop " + type_name(ctx.type(self_tid).as<TypeRef>().inner);
+    }
+    std::string name{ctx.symbol(def.name)};
+    if (def.holds<DefStruct>() && def.as<DefStruct>().closure_in.has_value()) {
+        const auto& closure = def.as<DefStruct>();
+        return fully_qualified_name(ctx, closure.closure_in.as_id(), state) + ".." + name + "#"
+               + std::to_string(closure.closure_idx);
+    }
+    return name;
+}
+
+std::string fully_qualified_name(Context& ctx, DefId did, TypeToStringState& state) {
+    llvm::SmallVector<DefId, 8> chain{};
+    for (OptId<DefId> curr = did; curr.has_value(); curr = ctx.def(curr.as_id()).parent) {
+        chain.push_back(curr.as_id());
+    }
+    std::string name{};
+    OptId<GenericArgIdSliceId> parent_gen_args{};
+    for (const DefId link : llvm::reverse(chain)) {
+        if (!name.empty()) {
+            name += "..";
+        }
+        name += own_qualified_name(ctx, link, state);
+        const auto gen_args = ctx.generic_args_for_def(link);
+        if (gen_args.has_value() && gen_args != parent_gen_args) {
+            name += gen_args_to_str(ctx, gen_args.as_id(), state);
+        }
+        parent_gen_args = gen_args;
+    }
+    return name;
+}
+
+std::string fully_qualified_name(Context& ctx, DefId did) {
+    TypeToStringState state{.nodes_left = std::numeric_limits<HirSize>::max(),
+                            .fully_qualified = true};
+    return fully_qualified_name(ctx, did, state);
+}
+
 } // namespace hir

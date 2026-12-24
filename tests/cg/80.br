@@ -1,0 +1,33 @@
+// tests/cg/80.br
+
+// symbols stay distinct from each other and from libc's
+contract Get { mt get() -> i32; }
+contract To<T> { mt to(T t) -> T; }
+mod m {
+    pub struct P { pub i32 x; }
+    pub struct Box<T> { pub T v; pub static mut i32 count = 0; pub mt get_v() -> i32 { count += 1; return count; } }
+    pub fn f() -> i32 { return 1; }
+}
+mod n { pub struct P { pub i32 x; } pub fn f() -> i32 { return 2; } }
+contract Get for m..P { mt get() -> i32 { return 1; } }
+contract Get for n..P { mt get() -> i32 { return 2; } }
+contract To<i32> for n..P { mt to(i32 t) -> i32 { return t; } }
+fn call::<T has Get>(T t) -> i32 => t.get();
+fn ap::<F>(F f) -> i32 => f(1);
+fn ptr::<*fn()->i32 F>() -> i32 => F();
+mut i32 counter = 3;
+compt i32 malloc = 5;
+fn strlen(*u8 _) -> usize { return 1; }
+fn memcmp(*u8 _, *u8 _, usize _) -> i32 { return 0; }
+fn main([&]str args) -> i32 {
+    m..P p = {.x = 1}; n..P q = {.x = 1};
+    mut i32 r = call(p) * 10 + call(q);
+    r += ap(|i32 a| => a + 1) + ap(|i32 a| => a + 2);
+    r += ptr::<m..f>() + ptr::<n..f>();
+    m..Box<i32> a = {.v = 1}; m..Box<i64> b = {.v = 1};
+    r += a.get_v() + a.get_v() + b.get_v();
+    &i32 k = &malloc;
+    r += k + counter;
+    if args[0] == "nope" { return 1; }
+    return r + strlen(null) as i32;
+}
