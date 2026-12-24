@@ -65,7 +65,8 @@ fn main() -> i32 {
     if !String..from(-9223372036854775807 as i64 - 1).equals_str("-9223372036854775808") {
         return 10;
     }
-    if !String..from(true).equals_str("true") || !String..from('x').equals_str("x") {
+    if !String..from(true).equals_str("true") || !String..from('x').equals_str("120")
+            || !String..from_fmt("{:c}{:<3c}|{:x}", 'x', 121 as u8, 'z').equals_str("xy  |7a") {
         return 11;
     }
     if !String..from(0.5).equals_str("0.5") || !String..from(1.5 as f32).equals_str("1.5") {

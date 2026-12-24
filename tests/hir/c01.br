@@ -55,6 +55,6 @@ fn strs(str s, [&]mut char m, [&]u8 bytes) -> usize {
     [&]char a = s as [&]char;
     str b = m as str;
     [&]mut char c = s as [&]mut char; // error: strs are immutable
-    str d = bytes as str; // error: only char slices
+    str d = bytes as str; // fine, `char` is `u8`
     return a.len + b.len + c.len + d.len;
 }

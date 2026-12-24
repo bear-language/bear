@@ -27,7 +27,6 @@ llvm::Type* lower_builtin_type(CodeGen& cg, builtin_type type) {
     switch (type) {
     case builtin_type::u8:
     case builtin_type::i8:
-    case builtin_type::charr:
         return llvm::Type::getInt8Ty(llvm_ctx);
     case builtin_type::u16:
     case builtin_type::i16:
@@ -305,8 +304,6 @@ llvm::Constant* lower_compt_constant(CodeGen& cg, const hir::ExecComptConstant c
         return int_constant(lctx, 64, constant.as<uint64_t>());
     case builtin_type::i64:
         return int_constant(lctx, 64, constant.as<int64_t>());
-    case builtin_type::charr:
-        return int_constant(lctx, 8, static_cast<uint8_t>(constant.as<char>()));
     case builtin_type::f32:
         return llvm::ConstantFP::get(lctx, llvm::APFloat{constant.as<float>()});
     case builtin_type::f64:

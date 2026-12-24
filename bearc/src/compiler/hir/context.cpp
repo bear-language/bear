@@ -1024,6 +1024,8 @@ static std::string_view target_os_name() {
 
 void Context::register_intrinsic_files() {
     const char* intrinsic_src = R"(
+deftype char = u8;
+
 struct Range<T> {
     T start;
     T end;
@@ -1054,7 +1056,6 @@ contract Default for u64 { fn default() -> Self => 0 }
 contract Default for i64 { fn default() -> Self => 0 }
 contract Default for f32 { fn default() -> Self => 0.0 }
 contract Default for f64 { fn default() -> Self => 0.0 }
-contract Default for char { fn default() -> Self => '\0' }
 contract Default for bool { fn default() -> Self => false }
 contract Default for str { fn default() -> Self => "" }
 
@@ -1075,7 +1076,6 @@ contract Clone for u64 { mt clone() -> Self => self }
 contract Clone for i64 { mt clone() -> Self => self }
 contract Clone for f32 { mt clone() -> Self => self }
 contract Clone for f64 { mt clone() -> Self => self }
-contract Clone for char { mt clone() -> Self => self }
 contract Clone for bool { mt clone() -> Self => self }
 contract Clone for str { mt clone() -> Self => self }
 
@@ -3419,8 +3419,8 @@ bool Context::type_castable_to(TypeId from, TypeId to) const {
     if (equivalent_type(from, to)) {
         return true;
     }
-    if ((is_str_type(from) && is_char_slice_type(to, false))
-        || (is_char_slice_type(from, true) && is_str_type(to))) {
+    if ((is_str_type(from) && is_byte_slice_type(to, false))
+        || (is_byte_slice_type(from, true) && is_str_type(to))) {
         return true;
     }
     // pointers cast to the ints as wide as them
@@ -3457,13 +3457,13 @@ bool Context::is_str_type(TypeId tid) const {
     return ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == builtin_type::str;
 }
 
-bool Context::is_char_slice_type(TypeId tid, bool allow_mut) const {
+bool Context::is_byte_slice_type(TypeId tid, bool allow_mut) const {
     const Type& ty = type(tid);
     if (!ty.holds<TypeSlice>()) {
         return false;
     }
     const Type& inner = type(ty.as<TypeSlice>().inner);
-    return inner.holds<TypeBuiltin>() && inner.as<TypeBuiltin>().type == builtin_type::charr
+    return inner.holds<TypeBuiltin>() && inner.as<TypeBuiltin>().type == builtin_type::u8
            && (allow_mut || !inner.mut);
 }
 
@@ -4545,8 +4545,6 @@ bool Context::inferable_as_self(TypeId tid1, TypeId tid2, TypeId self_tid) {
         return emplace_compt_exec(ExecConst{static_cast<u64>(0)}, s);
     case builtin_type::i64:
         return emplace_compt_exec(ExecConst{static_cast<i64>(0)}, s);
-    case builtin_type::charr:
-        return emplace_compt_exec(ExecConst{'\0'}, s);
     case builtin_type::f32:
         return emplace_compt_exec(ExecConst{0.0f}, s);
     case builtin_type::f64:
@@ -6294,7 +6292,7 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             // str data is never mutable thru subscripting
             if (base_ty.holds<TypeBuiltin>()
                 && base_ty.as<TypeBuiltin>().type == builtin_type::str) {
-                return type_for_builtin(builtin_type::charr);
+                return type_for_builtin(builtin_type::u8);
             }
             // element mutability lives on the inner type (top level mut is only rebindability)
             return base_ty.try_inner().as_id();
@@ -6372,7 +6370,7 @@ OptId<TypeId> Context::do_type_inference_from_exec(ExecId eid) {
             case builtin_access::slice_len:
                 return usize_type();
             case builtin_access::str_ptr: {
-                return emplace_type(TypePtr{.inner = type_for_builtin(builtin_type::charr)},
+                return emplace_type(TypePtr{.inner = type_for_builtin(builtin_type::u8)},
                                     Span::generated(), false);
             }
             case builtin_access::slice_ptr: {

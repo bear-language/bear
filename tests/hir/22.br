@@ -16,7 +16,7 @@ compt f32 z = 1.000 * 1.123123123123123 * 12123123.123 + 1231.12 - 12123.12 as f
 
 compt char za = 'z'; // fine
 
-compt char zb = 'a' * za; // oops  
+compt char zb = 'a' * za; // fine, `char` is `u8`
 
 compt str zc = "asdasd" - "asdasd"; // oops
 

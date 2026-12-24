@@ -263,7 +263,6 @@ inline std::optional<IntegralDomain> try_integral_domain(builtin_type type) {
         return unsigned_domain(std::numeric_limits<uint32_t>::max());
     case builtin_type::u64:
         return unsigned_domain(std::numeric_limits<uint64_t>::max());
-    case builtin_type::charr:
     case builtin_type::f32:
     case builtin_type::f64:
     case builtin_type::voidd:

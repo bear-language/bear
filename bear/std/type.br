@@ -20,7 +20,6 @@ fn is_builtin::<T>() -> bool => match(@type_id(T)) {
     @type_id(u64)  |
     @type_id(i64)  |
     @type_id(str)  |
-    @type_id(char) |
     @type_id(bool) |
     @type_id(f32)  |
     @type_id(f64)  => true,

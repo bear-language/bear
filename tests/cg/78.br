@@ -1,0 +1,40 @@
+// tests/cg/78.br
+
+// `char` is `u8`
+
+extern C {
+    fn toupper(i32 c) -> i32;
+}
+
+fn sum([&]u8 bytes) -> usize {
+    mut usize n = 0;
+    for u8 b in bytes {
+        n += b as usize;
+    }
+    return n;
+}
+
+fn main() -> i32 {
+    [&]u8 bytes = "hello" as [&]u8;
+    if bytes.len != 5 || bytes[0] != 'h' || (bytes as str).len != 5 {
+        return 1;
+    }
+    mut char c = 'a';
+    c += 2;
+    if c != 'c' || 'a' + 1 != 'b' || toupper(c as i32) as char != 'C' {
+        return 2;
+    }
+    if sum("abc" as [&]char) != 294 {
+        return 3;
+    }
+    // unsigned, so high bytes aren't negative
+    str high = "\xff";
+    if high[0] != 255 || high[0] as i32 != 255 || high[0] < 'a' {
+        return 4;
+    }
+    return match c {
+        'a'...='b' => 1,
+        'c' => 42,
+        else => 0,
+    };
+}

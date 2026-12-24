@@ -2596,8 +2596,6 @@ namespace {
         return ConstantValue{float{1}};
     case builtin_type::f64:
         return ConstantValue{double{1}};
-    case builtin_type::charr:
-        return ConstantValue{char{1}};
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -5133,7 +5131,7 @@ OptId<ExecId> RuntimeSolver::handle_for_compt(FileId fid, LexicalCtx lctx, InPro
         iterable_ok = true;
         const std::string chars{context.symbol(iterable.as<ExecConst>().as<SymbolId>())};
         for (size_t i = 0; i < chars.size() && !exceeds_cap(); ++i) {
-            const char c = chars[i];
+            const auto c = static_cast<uint8_t>(chars[i]);
             elems.push_back(context.emplace_compt_exec(ExecConst{ConstantValue{c}}, iterable_span));
         }
     } else if (iterable.holds<ExecRange>()) {

@@ -39,13 +39,12 @@ enum class builtin_type : uint8_t {
     i32 = 5,
     u64 = 6,
     i64 = 7,
-    charr = 8,
-    f32 = 9,
-    f64 = 10,
-    voidd = 11,
-    str = 12,
-    nullpointer = 13,
-    boolean = 14,
+    f32 = 8,
+    f64 = 9,
+    voidd = 10,
+    str = 11,
+    nullpointer = 12,
+    boolean = 13,
 };
 
 [[nodiscard]] const char* builtin_type_to_cstr(builtin_type t);

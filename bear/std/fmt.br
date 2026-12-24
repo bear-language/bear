@@ -130,9 +130,14 @@ hid compt fn is_unsigned_int<T>() -> bool
 
 hid compt fn is_float<T>() -> bool => @same_type(T, f32) || @same_type(T, f64)
 
+/// a byte shown as the character it is
+hid compt fn spec_is_char<T>(str s) -> bool => @same_type(T, u8) && spec_type(s) == 'c'
+
 hid compt fn spec_fits<T>(str s) -> bool
     => spec_is_well_formed(s)
-       && ((is_signed_int::<T>() || is_unsigned_int::<T>())
+       && (spec_is_char::<T>(s)
+               && spec_sign(s) == '\0' && !spec_alt(s) && !spec_zero(s) && !spec_has_prec(s)
+           || (is_signed_int::<T>() || is_unsigned_int::<T>())
                && !spec_has_prec(s)
                && (spec_type(s) == '\0' || spec_type(s) == 'd' || spec_type(s) == 'x'
                    || spec_type(s) == 'X' || spec_type(s) == 'b' || spec_type(s) == 'o')
@@ -153,7 +158,7 @@ hid compt fn spec_prefix_len(str s) -> usize => spec_prefix(spec_type(s)).len if
 hid compt fn spec_c_fmt(str s) -> str
     => "%" + ("+" if spec_sign(s) == '+' else " " if spec_sign(s) == ' ' else "") + ("#" if spec_alt(s) else "")
        + ("." + spec_prec(s) as str if spec_has_prec(s) else "")
-       + (spec_type(s) as str if spec_type(s) != '\0' else "g")
+       + (s[spec_after_prec(s)...s.len] if spec_type(s) != '\0' else "g")
 
 hid fn int_is_neg<T>(T v) -> bool {
     if compt is_signed_int::<T>() {
@@ -178,7 +183,7 @@ hid compt fn is_numeric<T>() -> bool => is_signed_int::<T>() || is_unsigned_int:
 hid compt fn spec_effective_align<T>(str s) -> char
     => '=' if spec_zero(s) && !spec_has_align(s) && is_numeric::<T>()
        else spec_align(s) if spec_has_align(s)
-       else '>' if is_numeric::<T>()
+       else '>' if is_numeric::<T>() && !spec_is_char::<T>(s)
        else '<'
 
 hid fn sign_len<W>(&W out, usize start) -> usize {
@@ -190,7 +195,9 @@ hid fn push_formatted<str SPEC, W, T>(&mut W out, &T val)
         requires !@err(!spec_fits::<T>(SPEC),
                        "invalid format spec \"{:" + SPEC + "}\" for `" + @type_to_str(decay T) + "`") {
     usize start = out.size();
-    if compt is_signed_int::<T>() || is_unsigned_int::<T>() {
+    if compt spec_is_char::<T>(SPEC) {
+        out.push(val);
+    } else if compt is_signed_int::<T>() || is_unsigned_int::<T>() {
         if int_is_neg::<T>(val) {
             out.push('-');
         } else if compt spec_sign(SPEC) == '+' || spec_sign(SPEC) == ' ' {
@@ -237,8 +244,8 @@ hid compt fn is_fmt_out<W>() -> bool
 ///   - `#`: prefixes integers, e.g. with `0x`
 ///   - `0`: pads numbers with zeros
 ///   - precision: digits after the point, for floats
-///   - type: `d` `x` `X` `b` `o` for integers, `f` `e` `g` for floats
-/// - only numbers take more than fill, align, and width
+///   - type: `d` `x` `X` `b` `o` for integers, `c` for a `u8` as a character, `f` `e` `g` for floats
+/// - only numbers take more than fill, align, and width, and not with `c`
 fn format_into<str FMT, W, T>(&mut W out, str FMT, T ... args)
         requires !@err(!is_fmt_out::<W>(),
                        "`" + @type_to_str(decay W) + "` can't be formatted into: it needs `push`, `push_str`, "

@@ -91,9 +91,6 @@ llvm::DIType* di_builtin_type(CodeGen& cg, builtin_type bt) {
     case builtin_type::i64:
         encoding = llvm::dwarf::DW_ATE_signed;
         break;
-    case builtin_type::charr:
-        encoding = llvm::dwarf::DW_ATE_unsigned_char;
-        break;
     case builtin_type::f32:
     case builtin_type::f64:
         encoding = llvm::dwarf::DW_ATE_float;

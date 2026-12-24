@@ -557,8 +557,6 @@ const char* builtin_type_to_cstr(builtin_type t) {
         return "u64";
     case builtin_type::i64:
         return "i64";
-    case builtin_type::charr:
-        return "char";
     case builtin_type::f32:
         return "f32";
     case builtin_type::f64:
@@ -605,8 +603,6 @@ std::optional<builtin_type> id_tkn_slice_to_maybe_builtin(token_ptr_slice_t tkn_
         return builtin_type::i64;
     case TOK_U64:
         return builtin_type::u64;
-    case TOK_CHAR:
-        return builtin_type::charr;
     case TOK_F32:
         return builtin_type::f32;
     case TOK_F64:
@@ -775,35 +771,6 @@ bool builtin_type_has_binary_op(builtin_type type, binary_op op) {
         }
         break;
     }
-    // char
-    case builtin_type::charr: {
-        switch (op) {
-        case binary_op::plus:
-        case binary_op::minus:
-        case binary_op::multiply:
-        case binary_op::divide:
-        case binary_op::modulo:
-        case binary_op::bit_or:
-        case binary_op::bit_and:
-        case binary_op::bit_xor:
-        case binary_op::left_bitshift:
-        case binary_op::right_shift:
-            return false;
-        case binary_op::range_exclusive:
-        case binary_op::range_inclusive:
-        case binary_op::greater_than:
-        case binary_op::less_than:
-        case binary_op::greater_than_or_equal:
-        case binary_op::less_than_or_equal:
-        case binary_op::bool_or:
-        case binary_op::bool_and:
-        case binary_op::bool_equal:
-        case binary_op::bool_not_equal:
-            return true;
-        }
-
-        break;
-    }
     case builtin_type::f32:
     case builtin_type::f64: {
         switch (op) {
@@ -911,9 +878,6 @@ bool builtin_type_has_unary_op(builtin_type type, unary_op op) {
     case builtin_type::u64:
         return op != unary_op::minus && op != unary_op::bool_not;
 
-    // char
-    case builtin_type::charr:
-        return op == unary_op::inc || op == unary_op::dec;
     // f32
     case builtin_type::f32:
     // f64
@@ -1017,7 +981,6 @@ bool builtin_castable_to(builtin_type from, builtin_type to) {
     case builtin_type::i32:
     case builtin_type::u64:
     case builtin_type::i64:
-    case builtin_type::charr:
     case builtin_type::f32:
     case builtin_type::f64:
     case builtin_type::boolean:
@@ -1030,7 +993,6 @@ bool builtin_castable_to(builtin_type from, builtin_type to) {
         case builtin_type::i32:
         case builtin_type::u64:
         case builtin_type::i64:
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::boolean:

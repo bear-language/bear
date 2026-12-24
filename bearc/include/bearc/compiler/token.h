@@ -86,7 +86,6 @@ typedef enum token_type {
     TOK_I64,
     TOK_U64,
     // char
-    TOK_CHAR,
     // floating
     TOK_F32,
     TOK_F64,
@@ -252,7 +251,7 @@ typedef enum token_type {
 
 /// stores the value of literals in source code
 typedef union token_value {
-    char character;
+    uint8_t character;
     int64_t signed_integral;
     uint64_t unsigned_integral;
     double floating;

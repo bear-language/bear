@@ -769,11 +769,6 @@ class HirPrettyPrinter {
             }
             text += '"';
             break;
-        case builtin_type::charr:
-            text += '\'';
-            append_escaped_char(text, c.as<char>(), '\'');
-            text += '\'';
-            break;
         default:
             text = c.to_string(ctx);
             break;

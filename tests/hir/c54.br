@@ -1,0 +1,19 @@
+// tests/hir/c54.br
+
+// `char` is just an alias for `u8`
+
+compt u8 A = 'a';
+compt char B = A + 1;
+compt [&]u8 BYTES = "hi" as [&]char;
+
+fn f(u8 x) -> char => x
+
+fn g(i32 _x) -> i32 => 0
+
+fn main() {
+    @static_assert(@same_type(char, u8) && @same_type([&]char, [&]u8));
+    @static_assert(B == 'b' && BYTES.len == 2 && "\xff"[0] == 255);
+    var _ = f('c');
+    var _ = "a" + 'b'; // oops, a `u8` isn't a `str`
+    var _ = g(f('c')); // oops, `u8` to `i32`
+}

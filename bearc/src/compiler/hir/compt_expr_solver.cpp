@@ -1211,11 +1211,12 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     const Exec exec = context.exec(eid);
     const Span span = Span::combine(exec.span, context.type(into_tid).span);
     if (exec.holds<ExecConst>() && exec.as<ExecConst>().holds<SymbolId>()
-        && context.is_char_slice_type(into_tid, false)) {
+        && context.is_byte_slice_type(into_tid, false)) {
         const std::string_view sv = context.symbol(exec.as<ExecConst>().as<SymbolId>());
         llvm::SmallVector<ExecId> chars{};
         for (const char c : sv) {
-            chars.push_back(context.emplace_exec(ExecConst{c}, exec.span, true));
+            chars.push_back(
+                context.emplace_exec(ExecConst{static_cast<uint8_t>(c)}, exec.span, true));
         }
         return context.emplace_exec(
             ExecListLiteral{.elems = context.freeze_id_vec(chars),
@@ -1231,16 +1232,16 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
         const auto maybe_inner = from_ty.try_inner();
         if (!from_ty.holds_any_of<TypeArr, TypeSlice>() || maybe_inner.empty()
             || !context.type(maybe_inner.as_id()).holds<TypeBuiltin>()
-            || context.type(maybe_inner.as_id()).as<TypeBuiltin>().type != builtin_type::charr) {
+            || context.type(maybe_inner.as_id()).as<TypeBuiltin>().type != builtin_type::u8) {
             return {};
         }
         std::string str{};
         for (size_t i = 0; i < exec.list_len(); ++i) {
             const Exec& elem = context.exec(exec.list_elem(context, i));
-            if (!elem.holds<ExecConst>() || !elem.as<ExecConst>().holds<char>()) {
+            if (!elem.holds<ExecConst>() || !elem.as<ExecConst>().holds<uint8_t>()) {
                 return {};
             }
-            str.push_back(elem.as<ExecConst>().as<char>());
+            str.push_back(static_cast<char>(elem.as<ExecConst>().as<uint8_t>()));
         }
         return context.emplace_exec(ExecConst{context.symbol_id(str)}, span, true);
     }

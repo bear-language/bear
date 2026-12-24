@@ -42,8 +42,6 @@ template <typename T> static bool integral_fits_in(T val, builtin_type type) {
         return std::in_range<int64_t>(val);
     case builtin_type::u64:
         return std::in_range<uint64_t>(val);
-    case builtin_type::charr:
-        return std::in_range<int8_t>(val);
     case builtin_type::f32:
     case builtin_type::f64:
     case builtin_type::voidd:
@@ -60,10 +58,7 @@ std::optional<ExecConst> ExecConst::try_safe_convert_to(Context& ctx, builtin_ty
         const bool fits = std::visit(
             [type](auto val) {
                 using T = decltype(val);
-                if constexpr (std::is_same_v<T, char>) {
-                    // bear chars are signed 8 bit integers (std::in_range rejects char itself)
-                    return integral_fits_in(static_cast<int8_t>(val), type);
-                } else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+                if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
                     return integral_fits_in(val, type);
                 }
                 return true;
@@ -82,7 +77,7 @@ std::optional<ExecConst> ExecConst::try_cast_to(Context& ctx, builtin_type type)
     if (type == builtin_type::str) {
         return ExecConst{to_symbol_id(ctx)};
     }
-    // bool -> numeric/char is explicit only, so it is not part of the up/down conversions (which
+    // bool -> numeric is explicit only, so it is not part of the up/down conversions (which
     // back implicit conversions). go thru u8 since 0/1 fits in every numeric type
     if (holds<bool>() && type != builtin_type::boolean) {
         return ExecConst{ConstantValue{static_cast<uint8_t>(as<bool>())}}.try_up_convert_to(ctx,
@@ -111,7 +106,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i32:
         case builtin_type::u64:
         case builtin_type::i64:
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::voidd:
@@ -140,8 +134,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
             return to_optconst(ConstantValue{static_cast<uint64_t>(val)});
         case builtin_type::i64:
             return to_optconst(ConstantValue{static_cast<int64_t>(val)});
-        case builtin_type::charr:
-            return to_optconst(ConstantValue{static_cast<char>(val)});
         case builtin_type::f32:
             return to_optconst(ConstantValue{static_cast<float>(val)});
         case builtin_type::f64:
@@ -175,8 +167,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
             return to_optconst(ConstantValue{static_cast<uint64_t>(val)});
         case builtin_type::i64:
             return to_optconst(ConstantValue{static_cast<int64_t>(val)});
-        case builtin_type::charr:
-            return to_optconst(ConstantValue{static_cast<char>(val)});
         case builtin_type::f32:
             return to_optconst(ConstantValue{static_cast<float>(val)});
         case builtin_type::f64:
@@ -196,7 +186,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         switch (type) {
         case builtin_type::u8:
         case builtin_type::i8:
-        case builtin_type::charr:
             return none();
         case builtin_type::u16:
             return to_optconst(ConstantValue{static_cast<uint16_t>(val)});
@@ -230,7 +219,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         switch (type) {
         case builtin_type::u8:
         case builtin_type::i8:
-        case builtin_type::charr:
             return none();
         case builtin_type::u16:
             return *this;
@@ -266,7 +254,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i8:
         case builtin_type::u16:
         case builtin_type::i16:
-        case builtin_type::charr:
             return none();
         case builtin_type::u32:
             return to_optconst(ConstantValue{static_cast<uint32_t>(val)});
@@ -298,7 +285,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i8:
         case builtin_type::u16:
         case builtin_type::i16:
-        case builtin_type::charr:
             return none();
         case builtin_type::u32:
             return *this;
@@ -332,7 +318,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i16:
         case builtin_type::u32:
         case builtin_type::i32:
-        case builtin_type::charr:
             return none();
         case builtin_type::u64:
             return to_optconst(ConstantValue{static_cast<uint64_t>(val)});
@@ -362,7 +347,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i16:
         case builtin_type::u32:
         case builtin_type::i32:
-        case builtin_type::charr:
             return none();
         case builtin_type::u64:
             return *this;
@@ -383,43 +367,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         break;
     }
     case 9: {
-        // builtin_type::charr;
-        const char val = as<char>();
-        switch (type) {
-        case builtin_type::u8:
-            return to_optconst(ConstantValue{static_cast<uint8_t>(val)});
-        case builtin_type::i8:
-            return to_optconst(ConstantValue{static_cast<int8_t>(val)});
-        case builtin_type::u16:
-            return to_optconst(ConstantValue{static_cast<uint16_t>(val)});
-        case builtin_type::i16:
-            return to_optconst(ConstantValue{static_cast<int16_t>(val)});
-        case builtin_type::u32:
-            return to_optconst(ConstantValue{static_cast<uint32_t>(val)});
-        case builtin_type::i32:
-            return to_optconst(ConstantValue{static_cast<int32_t>(val)});
-        case builtin_type::u64:
-            return to_optconst(ConstantValue{static_cast<uint64_t>(val)});
-        case builtin_type::i64:
-            return to_optconst(ConstantValue{static_cast<int64_t>(val)});
-        case builtin_type::charr:
-            return to_optconst(ConstantValue{static_cast<char>(val)});
-        case builtin_type::f32:
-            return to_optconst(ConstantValue{static_cast<float>(val)});
-        case builtin_type::f64:
-            return to_optconst(ConstantValue{static_cast<double>(val)});
-        case builtin_type::str:
-            return ExecConst{ctx.symbol_id(std::string{val})}; // fine cuz sso
-        case builtin_type::voidd:
-        case builtin_type::nullpointer:
-            return none();
-        case builtin_type::boolean:
-            return to_optconst(ConstantValue{static_cast<bool>(val)});
-        }
-
-        break;
-    }
-    case 10: {
         // builtin_type::f32;
         const float val = as<float>();
         switch (type) {
@@ -431,12 +378,40 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i32:
         case builtin_type::u64:
         case builtin_type::i64:
-        case builtin_type::charr:
             return none();
         case builtin_type::f32:
             return *this;
         case builtin_type::f64:
             return to_optconst(ConstantValue{static_cast<double>(val)});
+            break;
+        case builtin_type::voidd:
+        case builtin_type::str:
+        case builtin_type::nullpointer:
+            return none();
+            break;
+        case builtin_type::boolean:
+            return to_optconst(ConstantValue{static_cast<bool>(val)});
+            break;
+        }
+
+        break;
+    }
+    case 10: {
+        // builtin_type::f64;
+        const double val = as<double>();
+        switch (type) {
+        case builtin_type::u8:
+        case builtin_type::i8:
+        case builtin_type::u16:
+        case builtin_type::i16:
+        case builtin_type::u32:
+        case builtin_type::i32:
+        case builtin_type::u64:
+        case builtin_type::i64:
+        case builtin_type::f32:
+            return none();
+        case builtin_type::f64:
+            return *this;
             break;
         case builtin_type::voidd:
         case builtin_type::str:
@@ -451,36 +426,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         break;
     }
     case 11: {
-        // builtin_type::f64;
-        const double val = as<double>();
-        switch (type) {
-        case builtin_type::u8:
-        case builtin_type::i8:
-        case builtin_type::u16:
-        case builtin_type::i16:
-        case builtin_type::u32:
-        case builtin_type::i32:
-        case builtin_type::u64:
-        case builtin_type::i64:
-        case builtin_type::charr:
-        case builtin_type::f32:
-            return none();
-        case builtin_type::f64:
-            return *this;
-            break;
-        case builtin_type::voidd:
-        case builtin_type::str:
-        case builtin_type::nullpointer:
-            return none();
-            break;
-        case builtin_type::boolean:
-            return to_optconst(ConstantValue{static_cast<bool>(val)});
-            break;
-        }
-
-        break;
-    }
-    case 12: {
         // builtin_type::nullpointer;
         switch (type) {
         case builtin_type::u8:
@@ -491,7 +436,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i32:
         case builtin_type::u64:
         case builtin_type::i64:
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::voidd:
@@ -507,7 +451,7 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
 
         break;
     }
-    case 13: {
+    case 12: {
         // builtin_type::boolean;
         switch (type) {
         case builtin_type::u8:
@@ -518,7 +462,6 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
         case builtin_type::i32:
         case builtin_type::u64:
         case builtin_type::i64:
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::voidd:
@@ -532,7 +475,7 @@ std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type
 
         break;
     }
-    case 14:
+    case 13:
         // builtin_type::voidd
         return type == builtin_type::voidd ? OptConst{*this} : none();
     default:
@@ -553,11 +496,8 @@ static std::optional<ExecConst> down_convert_float(double v, builtin_type type) 
 
     switch (type) {
     case builtin_type::i8:
-    case builtin_type::charr:
         if (whole_in(INT8_MIN, INT8_MAX + 1.0)) {
-            const auto i = static_cast<int8_t>(v);
-            return type == builtin_type::i8 ? to_optconst(ConstantValue{i})
-                                            : to_optconst(ConstantValue{static_cast<char>(i)});
+            return to_optconst(ConstantValue{static_cast<int8_t>(v)});
         }
         return std::nullopt;
     case builtin_type::u8:
@@ -664,8 +604,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            return to_optconst(ConstantValue{static_cast<char>(v)});
         default:
             return none();
         }
@@ -701,11 +639,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            if (v <= INT8_MAX) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
         default:
             return none();
         }
@@ -753,11 +686,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            if (fits_signed(v, INT8_MIN, INT8_MAX)) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
         default:
             return none();
         }
@@ -799,11 +727,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            if (v <= INT8_MAX) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
         default:
             return none();
         }
@@ -854,11 +777,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            if (fits_signed(v, INT8_MIN, INT8_MAX)) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
         case builtin_type::voidd:
         case builtin_type::str:
         case builtin_type::nullpointer:
@@ -909,11 +827,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
             return to_optconst(ConstantValue{static_cast<double>(v)});
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::charr:
-            if (v <= INT8_MAX) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
         default:
             return none();
         }
@@ -976,12 +889,6 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
 
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
-
-        case builtin_type::charr:
-            if (fits_signed(v, INT8_MIN, INT8_MAX)) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
 
         default:
             return none();
@@ -1048,68 +955,13 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
         case builtin_type::boolean:
             return to_optconst(ConstantValue{static_cast<bool>(v)});
 
-        case builtin_type::charr:
-            if (v <= INT8_MAX) {
-                return to_optconst(ConstantValue{static_cast<char>(v)});
-            }
-            return none();
-
         default:
             return none();
         }
     }
 
-    // char (treated as a signed 8 bit integer, see integral_fits_in)
-    case 9: {
-        const auto v = static_cast<int8_t>(as<char>());
-
-        switch (type) {
-        case builtin_type::charr:
-            return *this;
-        case builtin_type::i8:
-            return to_optconst(ConstantValue{v});
-        case builtin_type::u8:
-            if (v >= 0) {
-                return to_optconst(ConstantValue{static_cast<uint8_t>(v)});
-            }
-            return none();
-        case builtin_type::i16:
-            return to_optconst(ConstantValue{static_cast<int16_t>(v)});
-        case builtin_type::u16:
-            if (v >= 0) {
-                return to_optconst(ConstantValue{static_cast<uint16_t>(v)});
-            }
-            return none();
-        case builtin_type::i32:
-            return to_optconst(ConstantValue{static_cast<int32_t>(v)});
-        case builtin_type::u32:
-            if (v >= 0) {
-                return to_optconst(ConstantValue{static_cast<uint32_t>(v)});
-            }
-            return none();
-        case builtin_type::i64:
-            return to_optconst(ConstantValue{static_cast<int64_t>(v)});
-        case builtin_type::u64:
-            if (v >= 0) {
-                return to_optconst(ConstantValue{static_cast<uint64_t>(v)});
-            }
-            return none();
-        case builtin_type::f32:
-            return to_optconst(ConstantValue{static_cast<float>(v)});
-        case builtin_type::f64:
-            return to_optconst(ConstantValue{static_cast<double>(v)});
-        case builtin_type::boolean:
-            return to_optconst(ConstantValue{static_cast<bool>(v)});
-        case builtin_type::voidd:
-        case builtin_type::str:
-        case builtin_type::nullpointer:
-            return none();
-        }
-        break;
-    }
-
     // f32
-    case 10: {
+    case 9: {
         if (type == builtin_type::f32) {
             return *this;
         }
@@ -1117,21 +969,21 @@ std::optional<ExecConst> ExecConst::try_down_convert_to(builtin_type type) const
     }
 
     // f64
-    case 11: {
+    case 10: {
         if (type == builtin_type::f64) {
             return *this;
         }
         return down_convert_float(as<double>(), type);
     }
     // nullptr
-    case 12: {
+    case 11: {
         if (type == builtin_type::nullpointer) {
             return *this;
         }
         break;
     }
     // bool
-    case 13: {
+    case 12: {
         if (type == builtin_type::boolean) {
             return *this;
         }
@@ -1274,33 +1126,28 @@ SymbolId ExecConst::to_symbol_id(Context& ctx) const {
         str += std::to_string(as<uint64_t>());
         break;
     }
-    // char
-    case 9: {
-        str += as<char>();
-        break;
-    }
     // f32
-    case 10: {
+    case 9: {
         str += std::to_string(as<float>());
         break;
     }
     // f64
-    case 11: {
+    case 10: {
         str += std::to_string(as<double>());
         break;
     }
     // nullptr
-    case 12: {
+    case 11: {
         str += "null";
         break;
     }
     // bool
-    case 13: {
+    case 12: {
         str += as<bool>() ? "true" : "false";
         break;
     }
     // void
-    case 14: {
+    case 13: {
         str += "void";
         break;
     }
@@ -1329,8 +1176,6 @@ std::string ExecConst::to_string() const {
         return std::to_string(as<uint64_t>());
     case builtin_type::i64:
         return std::to_string(as<int64_t>());
-    case builtin_type::charr:
-        return std::to_string(as<char>());
     case builtin_type::f32:
         return std::to_string(as<float>());
     case builtin_type::f64:
@@ -1366,8 +1211,6 @@ std::string ExecConst::to_string(const Context& ctx) const {
         return std::to_string(as<uint64_t>());
     case builtin_type::i64:
         return std::to_string(as<int64_t>());
-    case builtin_type::charr:
-        return std::to_string(as<char>());
     case builtin_type::f32:
         return std::to_string(as<float>());
     case builtin_type::f64:
@@ -1580,7 +1423,6 @@ std::optional<ExecConst> ExecConst::plus(Context& ctx, Span span, ExecConst lhs,
         return e_plus<f64>(ctx, span, lhs, rhs);
     case builtin_type::str:
         return ExecConst{ctx.concat_symbols(lhs.as<SymbolId>(), rhs.as<SymbolId>())};
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::nullpointer:
     case builtin_type::boolean:
@@ -1612,7 +1454,6 @@ std::optional<ExecConst> ExecConst::minus(Context& ctx, Span span, ExecConst lhs
         return e_minus<f32>(ctx, span, lhs, rhs);
     case builtin_type::f64:
         return e_minus<f64>(ctx, span, lhs, rhs);
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1645,7 +1486,6 @@ std::optional<ExecConst> ExecConst::multiply(Context& ctx, Span span, ExecConst 
         return e_multiply<f32>(ctx, span, lhs, rhs);
     case builtin_type::f64:
         return e_multiply<f64>(ctx, span, lhs, rhs);
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1678,7 +1518,6 @@ std::optional<ExecConst> ExecConst::divide(Context& ctx, Span span, ExecConst lh
         return e_divide<f32>(ctx, span, lhs, rhs);
     case builtin_type::f64:
         return e_divide<f64>(ctx, span, lhs, rhs);
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1712,7 +1551,6 @@ std::optional<ExecConst> ExecConst::mod(ExecConst lhs, ExecConst rhs) {
         return e_mod<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_mod<f64>(lhs, rhs);
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1740,8 +1578,6 @@ bool ExecConst::equals_zero() const {
         return as<u64>() == 0;
     case builtin_type::i64:
         return as<i64>() == 0;
-    case builtin_type::charr:
-        return as<char>() == '\0';
     case builtin_type::f32:
         return as<f32>() == 0.0f;
     case builtin_type::f64:
@@ -1778,7 +1614,6 @@ std::optional<ExecConst> ExecConst::bit_and(ExecConst lhs, ExecConst rhs) {
         return e_bit_and<i64>(lhs, rhs);
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1809,7 +1644,6 @@ std::optional<ExecConst> ExecConst::bit_or(ExecConst lhs, ExecConst rhs) {
         return e_bit_or<i64>(lhs, rhs);
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1840,7 +1674,6 @@ std::optional<ExecConst> ExecConst::bit_xor(ExecConst lhs, ExecConst rhs) {
         return e_bit_xor<i64>(lhs, rhs);
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1871,7 +1704,6 @@ std::optional<ExecConst> ExecConst::bit_lsh(Context& ctx, Span span, ExecConst l
         return e_lsh<i64>(ctx, span, lhs, rhs);
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1901,7 +1733,6 @@ std::optional<ExecConst> ExecConst::bit_rsh(Context& ctx, Span span, ExecConst l
         return e_rsh<i64>(ctx, span, lhs, rhs);
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1934,8 +1765,6 @@ std::optional<ExecConst> ExecConst::greater_than(ExecConst lhs, ExecConst rhs) {
         return e_greater_than<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_greater_than<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_greater_than<char>(lhs, rhs);
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -1967,8 +1796,6 @@ std::optional<ExecConst> ExecConst::less_than(ExecConst lhs, ExecConst rhs) {
         return e_less_than<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_less_than<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_less_than<char>(lhs, rhs);
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -2000,8 +1827,6 @@ std::optional<ExecConst> ExecConst::greater_than_or_equal(ExecConst lhs, ExecCon
         return e_greater_than_or_equal<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_greater_than_or_equal<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_greater_than_or_equal<char>(lhs, rhs);
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -2033,8 +1858,6 @@ std::optional<ExecConst> ExecConst::less_than_or_equal(ExecConst lhs, ExecConst 
         return e_less_than_or_equal<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_less_than_or_equal<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_less_than_or_equal<char>(lhs, rhs);
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -2066,8 +1889,6 @@ std::optional<ExecConst> ExecConst::equal(ExecConst lhs, ExecConst rhs) {
         return e_equal<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_equal<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_equal<char>(lhs, rhs);
     case builtin_type::str:
         return e_equal<SymbolId>(lhs, rhs);
     case builtin_type::nullpointer:
@@ -2103,8 +1924,6 @@ std::optional<ExecConst> ExecConst::not_equal(ExecConst lhs, ExecConst rhs) {
         return e_not_equal<f32>(lhs, rhs);
     case builtin_type::f64:
         return e_not_equal<f64>(lhs, rhs);
-    case builtin_type::charr:
-        return e_not_equal<char>(lhs, rhs);
     case builtin_type::str:
         return e_not_equal<SymbolId>(lhs, rhs);
     case builtin_type::nullpointer:
@@ -2132,7 +1951,6 @@ std::optional<ExecConst> ExecConst::bool_and(ExecConst lhs, ExecConst rhs) {
     case builtin_type::i64:
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -2156,7 +1974,6 @@ std::optional<ExecConst> ExecConst::bool_or(ExecConst lhs, ExecConst rhs) {
     case builtin_type::i64:
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::voidd:
     case builtin_type::str:
     case builtin_type::nullpointer:
@@ -2187,7 +2004,6 @@ std::optional<ExecConst> ExecConst::preunary_plus(ExecConst ec) {
         return e_preun_plus<f32>(ec);
     case builtin_type::f64:
         return e_preun_plus<f64>(ec);
-    case builtin_type::charr:
     case builtin_type::str:
     case builtin_type::nullpointer:
     case builtin_type::boolean:
@@ -2219,7 +2035,6 @@ std::optional<ExecConst> ExecConst::preunary_minus(Context& ctx, Span span, Exec
         return e_preun_minus<f32>(ctx, span, ec);
     case builtin_type::f64:
         return e_preun_minus<f64>(ctx, span, ec);
-    case builtin_type::charr:
     case builtin_type::str:
     case builtin_type::nullpointer:
     case builtin_type::boolean:
@@ -2243,7 +2058,6 @@ std::optional<ExecConst> ExecConst::preunary_bool_not(ExecConst ec) {
     case builtin_type::i64:
     case builtin_type::f32:
     case builtin_type::f64:
-    case builtin_type::charr:
     case builtin_type::str:
     case builtin_type::nullpointer:
     case builtin_type::voidd:
@@ -2270,7 +2084,6 @@ std::optional<ExecConst> ExecConst::preunary_bit_not(ExecConst ec) {
         return e_bit_not<u64>(ec);
     case builtin_type::i64:
         return e_bit_not<i64>(ec);
-    case builtin_type::charr:
     case builtin_type::f32:
     case builtin_type::f64:
     case builtin_type::str:
@@ -2317,11 +2130,6 @@ static std::string compt_constant_to_source_string(const Context& ctx, const Exe
             append_escaped_char(str, ch, '"');
         }
         str += '"';
-        return str;
-    case builtin_type::charr:
-        str += '\'';
-        append_escaped_char(str, c.as<char>(), '\'');
-        str += '\'';
         return str;
     default:
         break;

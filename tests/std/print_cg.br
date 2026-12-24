@@ -12,7 +12,7 @@ fn main() -> i32 {
 
     std..print("plain ");
     std..print(7);
-    std..print(' ');
+    std..print(" ");
     std..print(String..from("owned"));
     std..println("");
     std..println(-42);
@@ -23,13 +23,13 @@ fn main() -> i32 {
     std..fmt..println("{} + {} = {}", 2, 3, 2 + 3);
     std..fmt..println("{{escaped}} and {{{}}}", "inner");
     std..fmt..println("no holes at all");
-    std..fmt..print("{}{}{}\n", 'a', "b", String..from('c'));
+    std..fmt..print("{:c}{}{}\n", 'a', "b", String..from("c"));
 
     std..fmt..println("[{:x}] [{:#X}] [{:b}] [{:#o}] [{:d}]", 255, 255, 5, 8, -7);
     std..fmt..println("[{:5}] [{:<5}] [{:^5}] [{:>5}] [{:*^7}]", 42, 42, 42, "ab", "mid");
     std..fmt..println("[{:05}] [{:+05}] [{:#06x}] [{:+}] [{: }]", -42, 42, 255, 3, 3);
     std..fmt..println("[{:.2f}] [{:8.3f}] [{:<8.1e}] [{:+g}] [{:08.2f}]", 3.14159, 2.5, 12345.0, 0.5, -1.5);
-    std..fmt..println("[{:6}] [{:>6}] [{:-^9}] [{:}]", true, 'c', String..from("own"), 9 as u8);
+    std..fmt..println("[{:6}] [{:>6c}] [{:-^9}] [{:}]", true, 'c', String..from("own"), 9 as u8);
     std..fmt..println("[{:#x}] [{:>4}] [{:x}]", 18446744073709551615 as u64, "toolong", -9223372036854775807 as i64 - 1);
 
     Point p = {.x = 3, .y = -4};

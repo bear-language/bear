@@ -15,6 +15,7 @@
 #include "compiler/hir/type.hpp"
 #include "compiler/hir/variant_helpers.hpp"
 #include <compiler/hir/scope.hpp>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -86,8 +87,8 @@ struct ExecVariable {
 using ConstantValue
     = std::variant</* 0 */ SymbolId, /* 1 */ int8_t, /*2*/ uint8_t, /*3*/ int16_t, /*4*/ uint16_t,
                    /*5*/ int32_t, /*6*/ uint32_t,
-                   /*7*/ int64_t, /*8*/ uint64_t, /*9*/ char, /*10*/ float, /*11*/ double,
-                   /* 12 */ std::nullptr_t, /* 13 */ bool, /* 14: void */ std::monostate>;
+                   /*7*/ int64_t, /*8*/ uint64_t, /*9*/ float, /*10*/ double,
+                   /* 11 */ std::nullptr_t, /* 12 */ bool, /* 13: void */ std::monostate>;
 
 /// corresponding to a constant builtin type
 using i8 = int8_t;
@@ -126,16 +127,14 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
         case 8:
             return type == builtin_type::u64;
         case 9:
-            return type == builtin_type::charr;
-        case 10:
             return type == builtin_type::f32;
-        case 11:
+        case 10:
             return type == builtin_type::f64;
-        case 12:
+        case 11:
             return type == builtin_type::nullpointer;
-        case 13:
+        case 12:
             return type == builtin_type::boolean;
-        case 14:
+        case 13:
             return type == builtin_type::voidd;
         default:
             assert(false && "unconsidered builtin type");
@@ -163,16 +162,14 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
         case 8:
             return builtin_type::u64;
         case 9:
-            return builtin_type::charr;
-        case 10:
             return builtin_type::f32;
-        case 11:
+        case 10:
             return builtin_type::f64;
-        case 12:
+        case 11:
             return builtin_type::nullpointer;
-        case 13:
+        case 12:
             return builtin_type::boolean;
-        case 14:
+        case 13:
             return builtin_type::voidd;
         default:
             assert(false && "unconsidered builtin type");
@@ -197,8 +194,6 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
             return as<u64>();
         case builtin_type::i64:
             return as<i64>();
-        case builtin_type::charr:
-            return as<char>();
         case builtin_type::f32:
             return static_cast<size_t>(std::bit_cast<u32>(as<f32>()));
         case builtin_type::f64:
@@ -233,8 +228,6 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
             return static_cast<int64_t>(as<u64>());
         case builtin_type::i64:
             return as<i64>();
-        case builtin_type::charr:
-            return as<char>();
         case builtin_type::f32:
             return static_cast<int64_t>(std::bit_cast<int32_t>(as<f32>()));
         case builtin_type::f64:
@@ -272,19 +265,17 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
             return 0;
         case builtin_type::i64:
             return (as<i64>() < 0) ? 1 : 0;
-        case builtin_type::charr:
-            return 2;
         case builtin_type::f32:
         case builtin_type::f64:
-            return 3;
+            return 2;
         case builtin_type::voidd:
-            return 4;
+            return 3;
         case builtin_type::str:
-            return 5;
+            return 4;
         case builtin_type::nullpointer:
-            return 6;
+            return 5;
         case builtin_type::boolean:
-            return 7;
+            return 6;
         }
         std::unreachable();
         return 0;
@@ -300,7 +291,6 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
         case builtin_type::u16:
         case builtin_type::u32:
         case builtin_type::u64:
-        case builtin_type::charr:
             return true;
         case builtin_type::f32:
         case builtin_type::f64:
@@ -320,7 +310,6 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
         case builtin_type::i32:
         case builtin_type::i64:
             return true;
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::voidd:
@@ -346,7 +335,6 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
         case builtin_type::i16:
         case builtin_type::i32:
         case builtin_type::i64:
-        case builtin_type::charr:
         case builtin_type::f32:
         case builtin_type::f64:
         case builtin_type::voidd:
@@ -404,6 +392,8 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
                                                                builtin_type type) const;
 
     ExecComptConstant(ConstantValue constval) : value{constval} {}
+    /// a raw `char` would quietly become an `int32_t`; cast it to `uint8_t`
+    template <std::same_as<char> T> ExecComptConstant(T) = delete;
 
     [[nodiscard]] std::optional<ExecComptConstant> try_up_convert_to(Context& ctx,
                                                                      builtin_type type) const;

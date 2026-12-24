@@ -2259,8 +2259,7 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
     }
     const Type& pointee = context.type(ty.as<TypePtr>().inner);
     return !pointee.mut && pointee.holds<TypeBuiltin>()
-           && (pointee.as<TypeBuiltin>().type == builtin_type::charr
-               || pointee.as<TypeBuiltin>().type == builtin_type::u8
+           && (pointee.as<TypeBuiltin>().type == builtin_type::u8
                || pointee.as<TypeBuiltin>().type == builtin_type::voidd);
 }
 
@@ -2296,7 +2295,6 @@ template <IsExprSolver Solver>
     case builtin_type::i16:
     case builtin_type::u8:
     case builtin_type::u16:
-    case builtin_type::charr:
     case builtin_type::boolean:
         return context.type_for_builtin(builtin_type::i32);
     case builtin_type::f32:
@@ -3097,7 +3095,7 @@ solve_fn_call_impl(Solver& solver, FileId fid, ScopeId scope, OptId<MoveMapId> m
     if (diag_if_compt_subscript_out_of_bounds(context, idx, sv.size(), idx_span)) {
         return {};
     }
-    return context.emplace_exec(ExecConst{sv.at(idx)}, expr_span, true);
+    return context.emplace_exec(ExecConst{static_cast<uint8_t>(sv.at(idx))}, expr_span, true);
 }
 
 /// the range of a `foo[start...end]` or `foo[start...=end]` subscript, or null for a plain index

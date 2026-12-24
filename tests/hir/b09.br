@@ -38,7 +38,7 @@ fn main() {
     f <<= 1; // oops
 
     mut char c = 'a';
-    c += 1; // oops
+    c += 1;
 
     mut bool b = true;
     b += true; // oops

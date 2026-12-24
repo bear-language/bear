@@ -29,7 +29,7 @@ fn convertible_to_string::<T>() -> bool => match (@type_id(T)) {
 contract ConvertibleToString requires convertible_to_string::<Self>();
 
 struct String has Default + Destruct + Clone
-        + From<str> + From<char> + From<bool>
+        + From<str> + From<bool>
         + From<i8> + From<i16> + From<i32> + From<i64>
         + From<u8> + From<u16> + From<u32> + From<u64>
         + From<f32> + From<f64>
@@ -132,9 +132,7 @@ struct String has Default + Destruct + Clone
     }
 
     mt mut push_bytes([&]u8 bytes) {
-        if bytes.len != 0 {
-            self.push_slice((^bytes[0] as *char)[0...bytes.len]);
-        }
+        self.push_slice(bytes);
     }
 
     /// appends all of `from_buf`, and never fails
@@ -175,8 +173,6 @@ struct String has Default + Destruct + Clone
             self.push_bytes(val);
         } else if compt @same_type(D, str) {
             self.push_str(val);
-        } else if compt @same_type(D, char) {
-            self.push(val);
         } else if compt @same_type(D, bool) {
             self.push_str("true" if val else "false");
         } else if compt @same_type(D, f32) || @same_type(D, f64) {

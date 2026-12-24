@@ -22,7 +22,7 @@ fn main() -> i32 {
     std..fmt..println("{}", Other{.y = 1}); // error: not printable
     std..fmt..println("{:x}", "str"); // error: `x` is for integers
     std..fmt..println("{:.2}", 5); // error: integers take no precision
-    std..fmt..println("{:#}", 'c'); // error: `#` is for numbers
+    std..fmt..println("{:#c}", 'c'); // error: `#` is for numbers
     std..fmt..println("{:5q}", 1.0); // error: unknown float type
     std..fmt..println("{:.}", 1.0); // error: precision needs digits
     std..fmt..println("{x}", 1); // error: holes take `:spec`

@@ -10,7 +10,7 @@ compt var FINE = (-1, +2.5, ~3, !true, !4);
 
 fn main() {
     var _ = -"a"; // oops
-    var _ = ~'a'; // oops
+    var _ = ~'a';
     var _ = -@void; // oops
     var _ = -FINE.0;
 }

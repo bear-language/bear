@@ -66,8 +66,6 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
             case builtin_type::u64:
             case builtin_type::i64:
                 return Layout::same_align_width(8);
-            case builtin_type::charr:
-                return Layout::same_align_width(1);
             case builtin_type::f32:
                 return Layout::same_align_width(4);
             case builtin_type::f64:

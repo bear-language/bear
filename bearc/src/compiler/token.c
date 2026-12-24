@@ -98,7 +98,6 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "i64", TOK_I64);
     strimap_emplace(&string_to_token_map, "u64", TOK_U64);
 
-    strimap_emplace(&string_to_token_map, "char", TOK_CHAR);
     strimap_emplace(&string_to_token_map, "f32", TOK_F32);
     strimap_emplace(&string_to_token_map, "f64", TOK_F64);
     strimap_emplace(&string_to_token_map, "str", TOK_STR);
@@ -299,8 +298,6 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
 
     [TOK_I64] = "i64",
     [TOK_U64] = "u64",
-
-    [TOK_CHAR] = "char",
 
     [TOK_F32] = "f32",
     [TOK_F64] = "f64",
@@ -616,7 +613,7 @@ void token_check_if_valid_literal_and_set_value(token_t* tkn) {
             return;
         }
         tkn->type = TOK_CHAR_LIT;
-        tkn->val.character = c;
+        tkn->val.character = (uint8_t)c;
         return;
     }
 

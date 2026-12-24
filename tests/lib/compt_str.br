@@ -71,8 +71,8 @@ compt fn escaped_percent_sign_at(str fmt, usize i) -> bool => (
 )
 
 compt fn collect_chars_until_fmt(str fmt, usize i, str in_prog) -> struct(str, usize) => (
-    (in_prog + fmt[i], i + 1) if fmt[i] != '%' else 
-    (in_prog + '%', i + 2) if fmt.escaped_percent_sign_at(i) else 
+    (in_prog + fmt[i...i + 1], i + 1) if fmt[i] != '%' else 
+    (in_prog + "%", i + 2) if fmt.escaped_percent_sign_at(i) else 
     (in_prog, i) // base
 ) 
 
