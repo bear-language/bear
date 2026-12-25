@@ -63,6 +63,33 @@ fn str_starts_with(str s, str prefix) -> bool
 fn str_ends_with(str s, str suffix) -> bool
     => s.len >= suffix.len && s[s.len - suffix.len...s.len] == suffix
 
+/// the index of the first `sub` in `s`; an empty `sub` is found at 0
+fn str_find(str s, str sub) -> Opt<usize> {
+    if sub.len == 0 {
+        return Some(0);
+    }
+    if sub.len > s.len {
+        return None;
+    }
+    usize last_start = s.len - sub.len;
+    mut usize i = 0;
+    while i <= last_start {
+        // skip to the next place it could start
+        *var hit = memchr(^s[i] as *void, sub[0] as i32, last_start - i + 1) as *char;
+        if hit == null {
+            return None;
+        }
+        i = ((hit) - ^s[0]) as usize;
+        if s[i...i + sub.len] == sub {
+            return Some(i);
+        }
+        ++i;
+    }
+    return None;
+}
+
+fn str_contains(str s, str sub) -> bool => str_find(s, sub) is Some
+
 variant StrParseErr {
     Empty,
     Underflow,
@@ -440,6 +467,11 @@ struct String has Default + Destruct + Clone
     mt starts_with(str prefix) -> bool => std..str_starts_with(self.as_str(), prefix)
 
     mt ends_with(str suffix) -> bool => std..str_ends_with(self.as_str(), suffix)
+
+    /// the index of the first `sub`; an empty `sub` is found at 0
+    mt find(str sub) -> Opt<usize> => std..str_find(self.as_str(), sub)
+
+    mt contains(str sub) -> bool => std..str_contains(self.as_str(), sub)
 
     mt to_uint() -> Res<u64, StrParseErr> => std..str_to_uint(self.as_str())
 

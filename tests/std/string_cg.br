@@ -83,6 +83,17 @@ fn long_flt_ok(usize n) -> bool {
     return s.to_flt().force() == 1.5;
 }
 
+fn found_at(str s, str sub, usize expected) -> bool {
+    std..String owned = std..String..from(s);
+    return owned.contains(sub) && owned.find(sub).force() == expected
+           && std..str_find(s, sub).force() == expected;
+}
+
+fn not_found(str s, str sub) -> bool {
+    std..String owned = std..String..from(s);
+    return !owned.contains(sub) && !std..str_contains(s, sub) && owned.find(sub) is None;
+}
+
 fn main() -> i32 {
     use std..String;
 
@@ -297,6 +308,17 @@ fn main() -> i32 {
     if !String..new().starts_with("") || !String..new().ends_with("")
             || String..new().starts_with("a") || String..new().ends_with("a") {
         return 44;
+    }
+
+    if !found_at("hello world", "o w", 4) || !found_at("abc", "abc", 0) || !found_at("abc", "c", 2)
+            || !found_at("aab", "ab", 1) || !found_at("abab", "ab", 0) || !found_at("abc", "", 0)
+            || !found_at("", "", 0) {
+        return 45;
+    }
+    usize four = 4;
+    if !not_found("abc", "abcd") || !not_found("", "a") || !not_found("abc", "d")
+            || !not_found("abab", "aa") || !not_found("hello"[0...four], "lo") {
+        return 46;
     }
 
     return 42;
