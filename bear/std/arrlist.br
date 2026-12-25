@@ -72,11 +72,12 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
         }
     }
 
-    mt mut realloc(usize cap) {
+    mt mut realloc(mut usize cap) {
         if cap <= self.cap && self.elems != null {
             return;
         }
-
+        
+        cap = max(self.cap, cap);
         if self.elems == null {
             self.elems = self.allocator.alloc_n(cap);
         } else {
