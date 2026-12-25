@@ -31,6 +31,11 @@
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
 
+- [ ] write gc'd lang in bear
+    - [ ] `std/lex` w/ compt based config
+    - [ ] `std/parse` w/ compt based config
+    - [ ] runtime n stuff
+
 #### function body resolution / runtime eval:
 
 - [ ] closures / `Callable`
