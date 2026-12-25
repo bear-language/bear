@@ -9,6 +9,7 @@
 // std/string.br
 
 import "std/c/stdio.br";
+import "std/c/stdlib.br";
 import "std/c/string.br";
 import "std/fmt.br";
 import "std/rw.br";
@@ -16,6 +17,7 @@ import "std/math.br";
 import "std/memory.br";
 import "std/type.br";
 import "std/limits.br";
+import "std/c/errno.br";
 
 mod std {
 
@@ -120,6 +122,49 @@ fn str_to_int(str bytes) -> Res<i64, StrParseErr> {
     }
 
     return Ok(acc);
+}
+
+/// decimal only, e.g. `-1.5e3`, so no hex, `inf`, or `nan`
+fn str_to_flt(str s) -> Res<f64, StrParseErr> {
+    if s.len == 0 {
+        return Err(Empty);
+    }
+    for var c in s {
+        if (c < '0' || c > '9') && c != '+' && c != '-' && c != '.' && c != 'e' && c != 'E' {
+            return Err(Malformed);
+        }
+    }
+
+    // `strtod` needs null-term 
+    compt usize STACK_LEN = 256;
+    [STACK_LEN]mut char stack;
+    mut String heap;
+    mut *char start = ^stack[0];
+    if s.len < STACK_LEN {
+        memcpy(^mut stack[0] as *mut void, ^s[0] as *void, s.len);
+        stack[s.len] = '\0';
+    } else {
+        heap.push_str(s);
+        start = heap.cstr();
+    }
+
+    mut *char end = null;
+    set_errno(0);
+    f64 val = strtod(start, ^mut end);
+
+    if end != start + s.len {
+        return Err(Malformed);
+    }
+    if errno() == ERANGE {
+        if val > F64_MAX || val < F64_MIN {
+            return Err(Overflow);
+        }
+        if val == 0.0 {
+            return Err(Underflow);
+        }
+        // otherwise it's just subnormal
+    }
+    return Ok(val);
 }
 
 /// if a `String` can be made from, or have pushed to it, a value of type `T`
@@ -389,6 +434,8 @@ struct String has Default + Destruct + Clone
     mt to_uint() -> Res<u64, StrParseErr> => std..str_to_uint(self.as_str())
 
     mt to_int() -> Res<i64, StrParseErr> => std..str_to_int(self.as_str())
+
+    mt to_flt() -> Res<f64, StrParseErr> => std..str_to_flt(self.as_str())
 
     mt mut destruct() {
         dealloc(self.chars);

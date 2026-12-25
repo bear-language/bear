@@ -65,6 +65,24 @@ fn int_err(str s) -> std..StrParseErr => match std..str_to_int(s) {
     Ok => @panic("expected an error"),
 }
 
+fn flt_parses_to(str s, f64 expected) -> bool => match std..String..from(s).to_flt() {
+    Ok(var n) => n == expected,
+    Err => false,
+}
+
+fn flt_err(str s) -> std..StrParseErr => match std..str_to_flt(s) {
+    Err(var e) => e,
+    Ok => @panic("expected an error"),
+}
+
+/// `n` zeros then "1.5", around where it stops fitting on the stack
+fn long_flt_ok(usize n) -> bool {
+    mut std..String s;
+    s.insert_fill(0, n, '0');
+    s.push_str("1.5");
+    return s.to_flt().force() == 1.5;
+}
+
 fn main() -> i32 {
     use std..String;
 
@@ -241,6 +259,30 @@ fn main() -> i32 {
             || !(int_err("-9223372036854775809") is Underflow)
             || !(int_err("-30000000000000000000") is Underflow) {
         return 35;
+    }
+
+    if !flt_parses_to("1.5", 1.5) || !flt_parses_to("-2e3", -2000.0) || !flt_parses_to("+.5", 0.5)
+            || !flt_parses_to("5.", 5.0) || std..str_to_flt("5e-324").force() <= 0.0 {
+        return 36;
+    }
+    // doesn't read past the end of a slice
+    usize two = 2;
+    if std..str_to_flt("12345"[0...two]).force() != 12.0 {
+        return 37;
+    }
+    if !(flt_err("") is Empty) || !(flt_err(String..new().as_str()) is Empty)
+            || !(flt_err("abc") is Malformed) || !(flt_err("-") is Malformed)
+            || !(flt_err("1e") is Malformed) || !(flt_err("1.5x") is Malformed)
+            || !(flt_err(" 5") is Malformed) || !(flt_err("0x10") is Malformed)
+            || !(flt_err("inf") is Malformed) || !(flt_err("nan") is Malformed) {
+        return 38;
+    }
+    if !(flt_err("1e400") is Overflow) || !(flt_err("-1e400") is Overflow)
+            || !(flt_err("1e-400") is Underflow) {
+        return 39;
+    }
+    if !long_flt_ok(252) || !long_flt_ok(253) || !long_flt_ok(1000) {
+        return 40;
     }
 
     return 42;
