@@ -2,7 +2,7 @@
 
 #### priority
 
-- [ ] `str` to `i64`/`u64`/`f64` parsing in `std`, returning a `Res` 
+- [ ] `str` to `f64` parsing in `std`, returning a `Res` 
 
 - [ ] `std..HashMap`
     - [ ] `Hash` contract + key equality probably thru `Equals` contract (maybe should be intrinsic)

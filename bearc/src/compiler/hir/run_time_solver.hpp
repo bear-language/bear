@@ -431,9 +431,6 @@ class RuntimeSolver {
                                                        const ast_expr_t* expr, ExecId base_eid,
                                                        TypeId base_tid,
                                                        const ast_expr_t* range_expr);
-    [[nodiscard]] OptId<ExecId> handle_str_slice_subscript(FileId fid, LexicalCtx lctx,
-                                                           const ast_expr_t* expr, ExecId base_eid,
-                                                           const ast_expr_t* range_expr);
 
     [[nodiscard]] OptId<ExecId> handle_access(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                               access_op op, OptId<TypeId> maybe_into_tid);

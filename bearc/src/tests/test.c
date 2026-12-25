@@ -462,7 +462,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/b79", 5);
     ASSERT_EQ_ERR("hir/b80", 3);
     ASSERT_EQ_ERR("hir/b81", 11);
-    ASSERT_EQ_ERR("hir/b82", 21);
+    ASSERT_EQ_ERR("hir/b82", 23);
     ASSERT_EQ_ERR("hir/b83", 8);
     ASSERT_EQ_ERR("hir/b84", 0);
     char* args_b85[] = {"bearc", "tests/hir/b85.br", "--check"};

@@ -15,7 +15,7 @@ import "std/rw.br";
 import "std/math.br";
 import "std/memory.br";
 import "std/type.br";
-
+import "std/limits.br";
 
 mod std {
 
@@ -25,6 +25,101 @@ fn convertible_to_string::<T>() -> bool => match (@type_id(T)) {
     @type_id(String) |
     @type_id([&]u8)  => true,
     else => is_builtin::<T>(),
+}
+
+fn is_whitespace(char c) -> bool => (
+    match c {
+        ' ' | '\r' | '\n' | '\t' => true,
+        else => false,
+    }
+)
+
+/// the part of `s` after any leading whitespace
+fn trim_start(str s) -> str {
+    mut usize start = 0;
+    while start < s.len && is_whitespace(s[start]) {
+        ++start;
+    }
+    return s[start...s.len];
+}
+
+/// the part of `s` before any trailing whitespace
+fn trim_end(str s) -> str {
+    mut usize len = s.len;
+    while len != 0 && is_whitespace(s[len - 1]) {
+        --len;
+    }
+    return s[0...len];
+}
+
+/// the part of `s` between any leading and trailing whitespace
+fn trim(str s) -> str => trim_start(trim_end(s))
+
+variant StrParseErr {
+    Empty,
+    Underflow,
+    Overflow,
+    Malformed,
+}
+    
+fn str_to_uint(str s) -> Res<u64, StrParseErr> {
+    if s.len == 0 {
+        return Err(Empty);
+    }
+    mut u64 accum = 0;
+    for var c in s {
+        if c < '0' || c > '9' {
+            return Err(Malformed);
+        }
+        u64 digit = (c - '0') as u64;
+        if accum > (U64_MAX - digit) / 10 {
+            return Err(Overflow);
+        }
+        accum = accum * 10 + digit;
+    }
+    return Ok(accum);
+}
+
+fn str_to_int(str bytes) -> Res<i64, StrParseErr> {
+    if bytes.len == 0 {
+        return Err(Empty);
+    }
+
+    struct(bool,str) f = match bytes[0] {
+        '-' => (true, bytes[1...bytes.len]),
+        '+' => (false, bytes[1...bytes.len]),
+        else => (false, bytes),
+    };
+
+    bool is_neg = f.0;
+    str digits = f.1;
+
+    if digits.len == 0 {
+        return Err(Malformed);
+    }
+
+    mut i64 acc = 0;
+
+    for var b in digits {
+        if b < '0' || b > '9' {
+            return Err(Malformed);
+        }
+        var digit = (b - '0') as i64;
+
+        if is_neg {
+            if acc < (I64_MIN + digit) / 10 {
+                return Err(Underflow);
+            }
+            acc = acc * 10 - digit;
+        } else {
+            if acc > (I64_MAX - digit) / 10 {
+                return Err(Overflow);
+            }
+            acc = acc * 10 + digit;
+        }
+    }
+
+    return Ok(acc);
 }
 
 /// if a `String` can be made from, or have pushed to it, a value of type `T`
@@ -264,6 +359,36 @@ struct String has Default + Destruct + Clone
         }
         return self.sz == 0 || memcmp(self.chars as *void, other.chars as *void, self.sz) == 0;
     }
+
+    /// removes leading whitespace
+    /// - returns num chars removed
+    mt mut trim_start() ~> usize => self.shrink_to(std..trim_start(self.as_str()))
+
+    /// removes trailing whitespace
+    /// - returns num chars removed
+    mt mut trim_end() ~> usize => self.shrink_to(std..trim_end(self.as_str()))
+
+    /// removes leading and trailing whitespace
+    /// - returns num chars removed
+    mt mut trim() ~> usize => self.shrink_to(std..trim(self.as_str()))
+
+    /// `kept` must be a part of this `String`
+    hid mt mut shrink_to(str kept) -> usize {
+        usize removed = self.sz - kept.len;
+        if removed != 0 {
+            // only needs to shift if the front was trimmed
+            if kept.len != 0 && ^kept[0] != self.chars as *char {
+                memmove(self.chars as *mut void, ^kept[0] as *void, kept.len);
+            }
+            self.sz = kept.len;
+            self.chars[self.sz] = NUL;
+        }
+        return removed;
+    }
+
+    mt to_uint() -> Res<u64, StrParseErr> => std..str_to_uint(self.as_str())
+
+    mt to_int() -> Res<i64, StrParseErr> => std..str_to_int(self.as_str())
 
     mt mut destruct() {
         dealloc(self.chars);

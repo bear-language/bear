@@ -1,0 +1,32 @@
+// tests/cg/83.br
+
+// slicing `str`s at runtime
+
+compt str S = "hello, world";
+
+fn cut(str s, usize start, usize end) -> str => s[start...end]
+fn cut_thru(str s, usize start, usize end) -> str => s[start...=end]
+
+fn main() -> i32 {
+    if cut("bear-lang", 0, 4) != "bear" || cut_thru("bear-lang", 5, 8) != "lang" {
+        return 1;
+    }
+    if cut("bear", 4, 4) != "" || cut("", 0, 0).len != 0 || cut("bear", 0, 4) != "bear" {
+        return 2;
+    }
+    mut usize n = 5;
+    if S[0...n] != "hello" || S[n + 2...S.len] != "world" || S[0...5] != S[0...n] {
+        return 3;
+    }
+    // slices of slices view the same storage
+    str s = S;
+    str inner = s[2...10][1...4];
+    if inner != "lo," || inner[0] != 'l' || inner.len != 3 {
+        return 4;
+    }
+    n = 0;
+    for var c in s[7...9] {
+        n += c as usize;
+    }
+    return 42 if n == 'w' as usize + 'o' as usize else 5;
+}

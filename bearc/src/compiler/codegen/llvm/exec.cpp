@@ -1888,8 +1888,11 @@ llvm::Value* lower_range(CodeGen& cg, const ExecRange& range) {
 llvm::Value* lower_slice(CodeGen& cg, ExecId eid, const ExecSlice& slice) {
     Context& ctx = cg.get_hir_context();
     auto& b = cg.get_builder();
-    const TypeId elem_tid = ctx.type(slice.slice_tid).as<TypeSlice>().inner;
-    llvm::Type* elem_ty = lower_type(cg, elem_tid);
+    const Type& slice_ty = ctx.type(slice.slice_tid);
+    // otherwise a `str`, so made of bytes
+    llvm::Type* elem_ty = slice_ty.holds<TypeSlice>()
+                              ? lower_type(cg, slice_ty.as<TypeSlice>().inner)
+                              : b.getInt8Ty();
     if (!elem_ty || elem_ty->isVoidTy()) {
         cg.report_unsupported(eid, "slices of this type");
         return nullptr;

@@ -1,0 +1,7 @@
+// tests/cg/84.br
+
+// oops, slices a `str` past its end
+
+fn cut(str s, usize end) -> str => s[1...end]
+
+fn main() -> i32 => cut("bear", 5).len as i32

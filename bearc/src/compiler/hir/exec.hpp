@@ -492,10 +492,11 @@ struct ExecSubscript {
     ExecId index;
 };
 
-/// a view into an array or a slice, `range` is an ExecRange (none means the whole base)
+/// a view into an array, slice, or `str`, `range` is an ExecRange (none means the whole base)
 struct ExecSlice {
     ExecId base;
     OptId<ExecId> range;
+    /// `str` when slicing one
     TypeId slice_tid;
 };
 

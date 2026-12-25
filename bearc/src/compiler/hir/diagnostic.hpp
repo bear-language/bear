@@ -300,7 +300,6 @@ enum class diag_code : uint16_t {
     value_is_not_indexable,
     value_is_not_sliceable,
     slice_range_starts_after_it_ends,
-    only_compile_time_strs_can_be_sliced,
     cannot_dereference_pointer_at_compile_time,
     cannot_access_non_static_member_without_accessing_thru_an_instance,
     is_not_a_variable,

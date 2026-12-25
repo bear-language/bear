@@ -20,6 +20,51 @@ fn write_twice<W has std..io..Write>(&mut W out, [&]u8 bytes) -> usize {
     return n;
 }
 
+/// checks the free fns, and that the methods agree with them
+fn trims_to(str s, str start, str end, str both) -> bool {
+    use std..String;
+    if std..trim_start(s) != start || std..trim_end(s) != end || std..trim(s) != both {
+        return false;
+    }
+    mut String a = String..from(s);
+    mut String b = String..from(s);
+    mut String c = String..from(s);
+    return a.trim_start() == s.len - start.len && a.equals_str(start)
+           && strlen(a.cstr()) == start.len && b.trim_end() == s.len - end.len && b.equals_str(end)
+           && strlen(b.cstr()) == end.len && c.trim() == s.len - both.len && c.equals_str(both)
+           && strlen(c.cstr()) == both.len;
+}
+
+fn parses_to(str s, u64 expected) -> bool => match std..String..from(s).to_uint() {
+    Ok(var n) => n == expected,
+    Err => false,
+}
+
+fn is_empty_err(str s) -> bool => match std..str_to_uint(s) {
+    Err(var e) => e is Empty,
+    Ok => false,
+}
+
+fn is_malformed(str s) -> bool => match std..str_to_uint(s) {
+    Err(var e) => e is Malformed,
+    Ok => false,
+}
+
+fn overflows(str s) -> bool => match std..str_to_uint(s) {
+    Err(var e) => e is Overflow,
+    Ok => false,
+}
+
+fn int_parses_to(str s, i64 expected) -> bool => match std..String..from(s).to_int() {
+    Ok(var n) => n == expected,
+    Err => false,
+}
+
+fn int_err(str s) -> std..StrParseErr => match std..str_to_int(s) {
+    Err(var e) => e,
+    Ok => @panic("expected an error"),
+}
+
 fn main() -> i32 {
     use std..String;
 
@@ -155,6 +200,47 @@ fn main() -> i32 {
     // a `str` from part of a buffer
     if std..str(original.cstr(), 4) != "bear" || std..str(original.cstr(), 0) != "" {
         return 27;
+    }
+
+    if !trims_to("", "", "", "") || !trims_to(" \t\r\n", "", "", "") || !trims_to("a", "a", "a", "a")
+            || !trims_to("42\n", "42\n", "42", "42")
+            || !trims_to("\t a b \r\n", "a b \r\n", "\t a b", "a b") {
+        return 28;
+    }
+    // still usable after trimming
+    mut String trimmed = String..from("  ab  ");
+    trimmed.trim();
+    trimmed.push('c');
+    if !trimmed.equals_str("abc") || strlen(trimmed.cstr()) != 3 {
+        return 29;
+    }
+
+    if !parses_to("0", 0) || !parses_to("007", 7)
+            || !parses_to("18446744073709551615", 18446744073709551615) {
+        return 30;
+    }
+    if !is_empty_err("") || !is_malformed("-5") || !is_malformed(" 5") || !is_malformed("5x") {
+        return 31;
+    }
+
+    if !overflows("18446744073709551616") || !overflows("99999999999999999999")
+            || !overflows("30000000000000000000") {
+        return 32;
+    }
+
+    if !int_parses_to("0", 0) || !int_parses_to("-0", 0) || !int_parses_to("+42", 42)
+            || !int_parses_to("-007", -7) || !int_parses_to("9223372036854775807", std..I64_MAX)
+            || !int_parses_to("-9223372036854775808", std..I64_MIN) {
+        return 33;
+    }
+    if !(int_err("") is Empty) || !(int_err("-") is Malformed) || !(int_err("+") is Malformed)
+            || !(int_err("--5") is Malformed) || !(int_err("5-") is Malformed) {
+        return 34;
+    }
+    if !(int_err("9223372036854775808") is Overflow) || !(int_err("30000000000000000000") is Overflow)
+            || !(int_err("-9223372036854775809") is Underflow)
+            || !(int_err("-30000000000000000000") is Underflow) {
+        return 35;
     }
 
     return 42;
