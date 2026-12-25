@@ -562,6 +562,8 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "cannot move out of a member or element of non-copyable type";
     case diag_code::cannot_move_out_of_a_dereferenced_value_of_non_copyable_type:
         return "cannot move out of a dereferenced value of non-copyable type";
+    case diag_code::cannot_move_out_of_a_static_variable_of_non_copyable_type:
+        return "cannot move out of a static variable of non-copyable type";
     case diag_code::value_declared_outside_of_loop_is_moved_inside_of_loop:
         return "value declared outside of loop is moved inside of loop";
     case diag_code::cannot_explicitly_call_destruct:

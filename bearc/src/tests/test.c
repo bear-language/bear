@@ -542,6 +542,7 @@ br_test_result_t test_hir(void) {
                         "-DEMPTY", "-DTWICE=first",    "-DTWICE=a=b", "--check",   "--lib"};
     ASSERT_EQ_ERR_FROM_ARGS(args_c55, 2);
     ASSERT_EQ_ERR("hir/c56", 11);
+    ASSERT_EQ_ERR("hir/c57", 4);
 
     return TEST_RESULT;
 }

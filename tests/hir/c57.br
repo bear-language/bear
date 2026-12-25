@@ -1,0 +1,23 @@
+// tests/hir/c57.br
+
+// statics are never dropped, so they can't be moved from either
+
+struct D has Destruct {
+    i32 id;
+    static D member = D{.id = 1};
+    mt mut destruct() { self.id = 0; }
+}
+
+static mut D top = D{.id = 1};
+
+fn eat(D d) -> i32 => d.id
+fn peek(&D d) -> i32 => d.id
+
+fn main() -> i32 {
+    static D local = D{.id = 1};
+    top = D{.id = 2}; // fine, drops the old value
+    i32 r = peek(&top) + peek(&D..member) + peek(&local); // fine
+    D b = top; // oops
+    D c = D..member; // oops
+    return r + eat(local) + b.id + c.id; // oops
+}

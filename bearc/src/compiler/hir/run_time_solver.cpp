@@ -162,6 +162,13 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
         return {};
     }
     const DefId did = maybe_did.as_id();
+    // a static outlives every scope, so nothing could track that it was moved
+    if (const Def& def = context.def(did); (def.statik || def.top_level) && !def.compt) {
+        context.emplace_diagnostic_with_message_value(
+            span, diag_code::cannot_move_out_of_a_static_variable_of_non_copyable_type,
+            diag_type::error, DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()});
+        return {};
+    }
     if (auto* const it = std::ranges::find(stmt_temps, did);
         it != stmt_temps.end() && exec.holds<ExecAssignment>() && !find_owned(did)->dropped) {
         const ExecId rvalue_eid = exec.as<ExecAssignment>().rhs;
