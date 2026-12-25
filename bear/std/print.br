@@ -8,19 +8,37 @@
 
 // std/print.br
 
-import "std/fd.br";
+import "std/c/stdio.br";
+import "std/rw.br";
 import "std/string.br";
 
 mod std {
 
-/// prints to `stdout`, ignoring failures
+hid fn print_bytes([&]u8 bytes) {
+    compt i32 STDOUT = 1;
+    if bytes.len != 0 {
+        var _ = fwrite(^bytes[0] as *void, STDOUT, bytes.len, c_stdout());
+    }
+}
+
+/// writes out anything printed that's still buffered, which otherwise happens on exit or panic
+fn flush() ~> Res<void, io..WriteError> {
+    if fflush(c_stdout()) != 0 {
+        return Err(io..WriteError{.what = "std..flush: write failed"});
+    }
+    return Ok(@void);
+}
+
+/// prints to (C's) buffered `stdout`; 
+// - use `std..flush` before using `std..io..stdout()`, which is unbuffered, 
+//   to keep the output in order
 fn print::<T has Into::String>(T val) {
     if compt @same_type(T, str) {
-        var _ = io..stdout().write(val as [&]u8);
+        print_bytes(val as [&]u8);
     } else if compt @same_type(T, String) {
-        var _ = io..stdout().write(val.to_slice());
+        print_bytes(val.to_slice());
     } else {
-        var _ = io..stdout().write(String..from(val).to_slice());
+        print_bytes(String..from(val).to_slice());
     }
 }
 

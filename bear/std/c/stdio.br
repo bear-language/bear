@@ -9,6 +9,11 @@
 // std/c/stdio.br
 
 import "std/ctypes.br";
+import "std/c/platform_dependent/stdio_linux.br" if std..target..OS is Linux 
+    else "std/c/platform_dependent/stdio_bsd.br" if std..target..OS is MacOS
+                                                    || std..target..OS is FreeBSD
+    else "std/c/platform_dependent/stdio_windows.br" if std..target..OS is Windows
+    else "" if @static_assert(false, "std/c/stdio.br: unsupported os") else "";
 
 extern C {
     fn remove(*char path) -> i32;

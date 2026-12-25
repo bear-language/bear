@@ -1,0 +1,19 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/stdio_windows.br
+
+import "std/ctypes.br";
+
+extern C {
+    fn __acrt_iob_func(u32 idx) -> *mut FILE;
+}
+
+fn c_stdin() -> *mut FILE => __acrt_iob_func(0)
+fn c_stdout() -> *mut FILE => __acrt_iob_func(1)
+fn c_stderr() -> *mut FILE => __acrt_iob_func(2)

@@ -8,6 +8,7 @@
 
 // std/io.br
 
+import "std/c/stdio.br";
 import "std/fd.br";
 import "std/memory.br";
 import "std/rw.br";
@@ -27,7 +28,9 @@ hid fn stdin_reader() -> &mut BufReader<Fd> {
 }
 
 /// reads a line from `stdin`, `\n` included; empty at EOF
+/// - flushes `stdout` first, so that prompts show up
 fn read_line() -> Res<String, ReadError> {
+    fflush(c_stdout());
     &mut var input = &mut stdin_reader();
     mut String line;
     [256]mut u8 chunk = [0; 256];
