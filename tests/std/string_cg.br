@@ -285,5 +285,19 @@ fn main() -> i32 {
         return 40;
     }
 
+    String file = String..from("bear.br");
+    if !file.starts_with("bear") || !file.starts_with("") || !file.starts_with("bear.br")
+            || file.starts_with("ear") || file.starts_with("bear.br2") {
+        return 41;
+    }
+    if !file.ends_with(".br") || !file.ends_with("") || !file.ends_with("bear.br")
+            || file.ends_with(".b") || file.ends_with("a bear.br") {
+        return 43;
+    }
+    if !String..new().starts_with("") || !String..new().ends_with("")
+            || String..new().starts_with("a") || String..new().ends_with("a") {
+        return 44;
+    }
+
     return 42;
 }

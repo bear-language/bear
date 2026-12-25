@@ -57,6 +57,12 @@ fn trim_end(str s) -> str {
 /// the part of `s` between any leading and trailing whitespace
 fn trim(str s) -> str => trim_start(trim_end(s))
 
+fn str_starts_with(str s, str prefix) -> bool
+    => s.len >= prefix.len && s[0...prefix.len] == prefix
+
+fn str_ends_with(str s, str suffix) -> bool
+    => s.len >= suffix.len && s[s.len - suffix.len...s.len] == suffix
+
 variant StrParseErr {
     Empty,
     Underflow,
@@ -430,6 +436,10 @@ struct String has Default + Destruct + Clone
         }
         return removed;
     }
+
+    mt starts_with(str prefix) -> bool => std..str_starts_with(self.as_str(), prefix)
+
+    mt ends_with(str suffix) -> bool => std..str_ends_with(self.as_str(), suffix)
 
     mt to_uint() -> Res<u64, StrParseErr> => std..str_to_uint(self.as_str())
 
