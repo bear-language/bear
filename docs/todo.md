@@ -2,8 +2,6 @@
 
 #### priority
 
-- [ ] `str` to `f64` parsing in `std`, returning a `Res` 
-
 - [ ] `std..HashMap`
     - [ ] `Hash` contract + key equality probably thru `Equals` contract (maybe should be intrinsic)
     - [ ] `std..Map` contract (rename the iter adapter `std..Map` to `std..MapIter` in `functional.br` first)
