@@ -102,6 +102,10 @@
     - [ ] use a replacement cpp data structure that isn't strimap for the intern pool cuz:
         - [ ] strimap copies keys into its own arena -> every embed stored twice; point at the interned bytes instead
 
+- [ ] `do {yield foo;}` block exprs 
+
+- [ ] `foo while(cond);` stmts 
+
 #### language server / ContextDatabase stuff
 
 - [x] go-to-def for imported files
