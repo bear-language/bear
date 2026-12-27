@@ -3,10 +3,12 @@
 #### priority
 
 - [ ] `std..HashMap`
-    - [ ] `Hash` contract + key equality probably thru `Equals` contract (maybe should be intrinsic)
+    - [ ] `Hash` contract + key equality probably thru `Equals` contract (should be intrinsic)
     - [ ] `std..Map` contract (rename the iter adapter `std..Map` to `std..MapIter` in `functional.br` first)
     - [ ] look up `String` keys with a `str`, so lookups don't allocate
-    - [ ] later: `std..FlatMap`, `std..InlineMap<K, V, N>`
+    - [ ] later: `std..FlatMap`, `std..SmallMap<K, V, N>`
+
+- [ ] std..SmallArrList
 
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
@@ -54,7 +56,6 @@
         - [ ] objects built w/ different `-D`s/flags can disagree on a merged function; `--build` should keep them consistent
     - [ ] inputs: extra bear objects, user `.o`/`.a` files
     - [ ] ffi: `-L`<dir>, `-l`<name>, `--link-arg` pass-through (libs go after the objects that use them)
-    - [ ] runtime: `libbear_rt.a` or whatever, find via `getMainExecutable()` (not `$PATH`)
     - [ ] mingw
         - [x] `-static -static-libgcc`
         - [x] `.exe` naming from the triple
