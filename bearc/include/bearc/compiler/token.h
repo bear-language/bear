@@ -64,8 +64,8 @@ typedef enum token_type {
     TOK_BOOL_NOT = '!', // !
 
     // comparison
-    TOK_GT = '>', // will also be used as closing bracket in future generics
-    TOK_LT = '<', // will also be used as opening bracket in future generics
+    TOK_GT = '>', // generic closing as well
+    TOK_LT = '<', // generic opening as well
 
     // file
     TOK_IMPORT = 256,
@@ -96,8 +96,7 @@ typedef enum token_type {
     TOK_VOID,  // no type
     TOK_VAR,   // like java var
     TOK_COMPT, // compile-time (like constexpr)
-    TOK_HID,   // like private, but with slightly different semantics because BearLang has no
-               // inheritance, so this is really just a hidden data member or function/method
+    TOK_HID,   // private
     TOK_PUB,
     TOK_MUT, // example: mut i32
     TOK_HAS,
@@ -166,12 +165,14 @@ typedef enum token_type {
     TOK_ELSE,
     TOK_WHILE,
     TOK_FOR,
-    TOK_IN, // example: for (int a in myArr) {...}
+    TOK_IN, // example: for var a in my_arr  {...}
     TOK_RETURN,
     TOK_YIELD,
     TOK_BREAK,
     TOK_CONTINUE,
     TOK_MATCH,
+    TOK_TRY,
+    TOK_OR_RETURN,
 
     // structures (incorp after prodcedural is working)
     TOK_SELF_ID,
@@ -185,8 +186,7 @@ typedef enum token_type {
     TOK_CHAR_LIT,
     TOK_INT_LIT,
     TOK_UINT_LIT,
-    TOK_FLOAT_LIT, // currently float literals not suported, so we would need to downcast at
-                   // comptime
+    TOK_FLOAT_LIT,
     TOK_STR_LIT,
     TOK_BOOL_LIT_FALSE,
     TOK_BOOL_LIT_TRUE,

@@ -120,6 +120,8 @@ ast_expr_t* parse_expr_contract_or_opt_out(parser_t* p);
 
 ast_expr_t* parse_expr_ternary_if(parser_t* p, ast_expr_t* lhs);
 
+ast_expr_t* parse_expr_try(parser_t* p);
+
 ast_expr_t* parse_expr_compt(parser_t* p);
 
 /// sets generic args value

@@ -1,0 +1,17 @@
+// tests/parser/72.br
+
+fn main() -> i32 => (
+    match attempt() {
+        Some(var x) => x,
+        None => 0,
+    }
+)
+
+fn get() -> Opt<i32> {
+    return None;
+}
+
+fn attempt() -> Opt<i32> {
+    try get();
+    return 0;
+}

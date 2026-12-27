@@ -167,6 +167,8 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "break", TOK_BREAK);
     strimap_emplace(&string_to_token_map, "continue", TOK_CONTINUE);
     strimap_emplace(&string_to_token_map, "match", TOK_MATCH);
+    strimap_emplace(&string_to_token_map, "try", TOK_TRY);
+    strimap_emplace(&string_to_token_map, "or_return", TOK_OR_RETURN);
 
     // more operators
     strimap_emplace(&string_to_token_map, "@sizeof", TOK_SIZEOF);
@@ -323,6 +325,8 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_BREAK] = "break",
     [TOK_CONTINUE] = "continue",
     [TOK_MATCH] = "match",
+    [TOK_TRY] = "try",
+    [TOK_OR_RETURN] = "or_return",
 
     // more operators
     [TOK_SIZEOF] = "@sizeof",

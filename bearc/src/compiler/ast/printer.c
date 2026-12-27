@@ -882,6 +882,16 @@ void pretty_print_expr(const ast_expr_t* expression) {
         print_title("@void");
         print_closing_green_brace();
         break;
+    case AST_EXPR_TRY:
+        print_title("try expression");
+        print_delineator_from_type(TOK_TRY);
+        pretty_print_expr(expr.expr.try_expr.tried);
+        if (expr.expr.try_expr.or_return_tok) {
+            print_delineator_from_type(TOK_OR_RETURN);
+            pretty_print_expr(expr.expr.try_expr.or_expr);
+        }
+        print_closing_green_brace();
+        break;
     }
     puts(",");
     printer_deindent();

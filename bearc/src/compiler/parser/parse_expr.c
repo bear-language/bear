@@ -528,6 +528,8 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
         return parse_expr_nullary_builtin(p, TOK_DEBUG, AST_EXPR_DEBUG);
     case TOK_VOID_VALUE:
         return parse_expr_nullary_builtin(p, TOK_VOID_VALUE, AST_EXPR_VOID);
+    case TOK_TRY:
+        return parse_expr_try(p);
     default:
         break;
     }
@@ -1478,6 +1480,25 @@ ast_expr_t* parse_expr_ternary_if(parser_t* p, ast_expr_t* lhs) {
     tif->first = first;
     tif->last = parser_prev(p);
     return tif;
+}
+
+ast_expr_t* parse_expr_try(parser_t* p) {
+    // we're looking for <expr> if compt? <condition> else <expr>
+    ast_expr_t* te = parser_alloc_expr(p);
+    te->type = AST_EXPR_TRY;
+    te->first = parser_eat(p); // should be chill cuz we knew to parse this guy
+    te->expr.try_expr.tried = parse_expr(p);
+
+    token_t* or_return_tok = parser_match_token(p, TOK_OR_RETURN);
+    if (or_return_tok) {
+        te->expr.try_expr.or_expr = parse_expr(p);
+    } else {
+        te->expr.try_expr.or_expr = NULL;
+    }
+    te->expr.try_expr.or_return_tok = or_return_tok;
+
+    te->last = parser_prev(p);
+    return te;
 }
 
 ast_expr_t* parse_expr_compt(parser_t* p) {

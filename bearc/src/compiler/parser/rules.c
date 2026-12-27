@@ -72,6 +72,7 @@ static uint8_t preunary_prec_map[TOK__NUM] = {
     [TOK_DEBUG] = 3,
     [TOK_VOID_VALUE] = 3,
     [TOK_ASSERT] = 3,
+    [TOK_TRY] = 3,
 };
 
 uint8_t prec_preunary(token_type_e type) { return preunary_prec_map[type]; }

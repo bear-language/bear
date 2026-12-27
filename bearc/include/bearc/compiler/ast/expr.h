@@ -103,6 +103,8 @@ typedef enum ast_expr_type {
     AST_EXPR_BLOCK,
     AST_EXPR_MATCH_BRANCH,
     AST_EXPR_MATCH,
+
+    AST_EXPR_TRY,
     /// has no associated type in the ast_expr_u union
     AST_EXPR_ELSE_MATCH_PATTERN,
 
@@ -333,6 +335,13 @@ typedef struct ast_expr_tuple_init {
     ast_slice_of_exprs_t exprs;
 } ast_expr_tuple_init_t;
 
+typedef struct ast_expr_try {
+    ast_expr_t* tried;
+    // NULLable
+    token_t* or_return_tok;
+    ast_expr_t* or_expr;
+} ast_expr_try_t;
+
 // ^^^^^^^^^^^^^^^^^^^^^^^^
 
 typedef union ast_expr_u {
@@ -379,6 +388,7 @@ typedef union ast_expr_u {
     ast_expr_ptr_intrinsic_t ptr_intrinsic;
     ast_expr_wrapped_t pack_expand;
     ast_expr_pack_elem_t pack_elem;
+    ast_expr_try_t try_expr;
 } ast_expr_u;
 
 /// underlying expr is 0-offset aligned so this struct can be safely downcasted
