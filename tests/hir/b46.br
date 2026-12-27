@@ -3,7 +3,7 @@
 // testing errors in generics
 
 struct NeverInst<T> {
-    aSKLFsdfjh askjdfhasd; // TODO: never instantiated means no errors for now
+    aSKLFsdfjh askjdfhasd; // never instantiated means no errors
 }
 
 // just returns a bool
