@@ -31,10 +31,9 @@
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
         - [ ] structs crossing the C ABI (SysV/Win64 classification)
 
-- [ ] write gc'd lang in bear
+- [ ] language/compiler writing support in bear std
     - [ ] `std/lex` w/ compt based config
     - [ ] `std/parse` w/ compt based config
-    - [ ] runtime n stuff
 
 #### function body resolution / runtime eval:
 
@@ -91,8 +90,6 @@
 - [ ] `variant` stuff
     - [ ] niches, at least for `Opt`
 
-- [ ] add disambiguating `do foo::<BAR>()` for expr statements
-
 - [ ] `@volatile_load(src)` / `@volatile_store(dst, src)` or maybe just volatile blocks
 
 - [ ] intrinsic atomics (not builtin types but special-cased structs)
@@ -104,9 +101,10 @@
     - [ ] use a replacement cpp data structure that isn't strimap for the intern pool cuz:
         - [ ] strimap copies keys into its own arena -> every embed stored twice; point at the interned bytes instead
 
-- [ ] `do {yield foo;}` block exprs 
+- [ ] `do {yield expr;}` block exprs 
+    - note: this disambiguates `foo::<BAR>();` expr statements
 
-- [ ] `foo while(cond);` stmts 
+- [ ] `expr while(cond);` stmts 
 
 #### language server / ContextDatabase stuff
 
@@ -176,12 +174,10 @@ lexer & parser
 - [ ] issue better diagnostics (in parse_expr) for unterminated string literals
     - [ ] set a special ERR_UNTERM_STR as the token_type when lexing and then report during parsing
 
-hir
----
-- [ ] once stdlib is farther along, perhaps use the knowledge of stdlib names and Levenshtein distance to recommend imports on undeclared ids
-
 projects
 --------
+- [ ] simple minimal interpreter
 - [ ] ncurses tetris (minimal LoC), then port to other langs to compare
+- [ ] full gc'd scripting lang
 - [ ] raylib bindings + asteroids-like game (structs crossing w/ C ABI)
 - [ ] self-hosted parser
