@@ -2474,12 +2474,12 @@ OptId<ExecId> RuntimeSolver::handle_try(FileId fid, LexicalCtx lctx, const ast_e
         return {};
     }
     const auto drop_depth = static_cast<HirSize>(live_defs.size());
-    const auto make_branch_lctx = [&] {
+    const auto make_branch_lctx = [this, lctx, span] {
         return LexicalCtx{.scope = context.make_small_scope(lctx.scope, span),
                           .map = context.make_persistent_move_map(lctx.map)};
     };
     const auto emplace_branch
-        = [&](DefId field_did, InProgressBlock& block, LexicalCtx branch_lctx) {
+        = [this, tried, span](DefId field_did, InProgressBlock& block, LexicalCtx branch_lctx) {
               const ExecId pattern_eid = emplace_discriminant(tried->variant, field_did, span);
               return context.emplace_exec(
                   ExecMatchBranch{.patterns = context.freeze_id_vec({pattern_eid}),
