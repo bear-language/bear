@@ -2,11 +2,6 @@
 
 #### priority
 
-- [ ] impl `try foo` syntax sugar for `Opt` and `Res` (maybe with `or_return` keyword, but just one of the two)
-    - [ ] `Opt` only in fns returning `Opt`, `Res` only in fns returning `Res`; errors convert via `implicit`
-    - [ ] error in closures without an explicit return type, at first
-    - [ ] test early returns w/ pending dtors, in `match` arms, and in loops
-
 - [ ] `std..HashMap`
     - [ ] `Hash` contract + key equality probably thru `Equals` contract (maybe should be intrinsic)
     - [ ] `std..Map` contract (rename the iter adapter `std..Map` to `std..MapIter` in `functional.br` first)

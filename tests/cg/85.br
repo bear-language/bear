@@ -1,0 +1,91 @@
+// tests/cg/85.br
+
+// `try` interactiosn w/ drops
+
+mut i32 live = 0;
+
+struct Des has Destruct {
+    i32 id;
+    mt mut destruct() {
+        live -= self.id;
+        self.id = 1000;
+    }
+}
+fn mk(i32 id) -> Des {
+    live += id;
+    return Des{.id = id};
+}
+variant Error {
+    implicit Wrapped(Des d),
+    Other,
+}
+
+fn opt(bool b) -> Opt<Des> => Some(mk(5)) if b else None
+fn num(bool b) -> Opt<i32> => Some(5) if b else None
+fn res(bool b) -> Res<Des, Des> => Ok(mk(5)) if b else Err(mk(7))
+fn unit(bool b) -> Res<void, Des> => Ok(@void) if b else Err(mk(7))
+fn add(Des a, i32 n, Des b) -> i32 => a.id + n + b.id
+
+fn temporary(bool b) -> Opt<i32> {
+    Des held = mk(3);
+    return held.id + (try opt(b)).id;
+}
+fn variable(bool b) -> Opt<i32> {
+    Opt<Des> o = opt(b);
+    Des held = mk(3);
+    Des d = try o;
+    return held.id + d.id;
+}
+fn in_args(bool b) -> Opt<i32> => add(mk(1), try num(b), mk(2))
+fn in_loop(bool b) -> Opt<i32> {
+    mut i32 sum = 2;
+    for i32 i in 0...4 {
+        Des d = mk(i);
+        sum += try num(b || i < 2) - 5 + d.id;
+    }
+    return sum;
+}
+fn in_match(bool b) -> Opt<i32> {
+    Des held = mk(3);
+    return match (b) {
+        true => held.id + try num(b),
+        else => { Des _d = mk(2); yield try num(b); },
+    };
+}
+fn thru_ref(bool b) -> Opt<i32> {
+    Opt<i32> o = num(b);
+    &Opt<i32> r = &o;
+    return try r + 3;
+}
+
+fn converts(bool b) -> Res<i32, Error> {
+    Des held = mk(3);
+    Des d = try res(b);
+    return Ok(held.id + d.id);
+}
+fn converted(bool b) -> i32 => match converts(b) {
+    Ok(var n) => n,
+    Err => -7,
+}
+fn or_returns(bool b) -> i32 {
+    Des held = mk(3);
+    return held.id + (try res(b) or_return -7).id;
+}
+fn or_returns_nothing(&mut i32 passed, bool b) {
+    try unit(b) or_return @void;
+    ++passed;
+}
+
+fn main() -> i32 {
+    var cases = [temporary, variable, in_args, in_loop, in_match, thru_ref];
+    for usize i in 0...6 {
+        if cases[i](true).force() != 8 || live != 0 { return i as i32 + 1; }
+        if !(cases[i](false) is None) || live != 0 { return i as i32 + 11; }
+    }
+    if converted(true) != 8 || live != 0 || converted(false) != -7 || live != 0 { return 21; }
+    if or_returns(true) != 8 || live != 0 || or_returns(false) != -7 || live != 0 { return 22; }
+    mut i32 passed = 0;
+    or_returns_nothing(&mut passed, true);
+    or_returns_nothing(&mut passed, false);
+    return 42 if passed == 1 && live == 0 else 23;
+}

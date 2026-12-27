@@ -331,6 +331,8 @@ class ComptExprSolver {
 
     [[nodiscard]] OptId<ExecId> solve_todo_or_panic(FileId fid, ScopeId scope,
                                                     const ast_expr_t* expr);
+
+    [[nodiscard]] OptId<ExecId> handle_try(FileId fid, const ast_expr_t* expr);
 };
 
 } // namespace hir

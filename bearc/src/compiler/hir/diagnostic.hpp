@@ -364,6 +364,11 @@ enum class diag_code : uint16_t {
     pass_a_pointer_to_the_first_element_instead,
     compt_values_cannot_be_of_a_type_that_needs_destruction,
     union_members_cannot_be_of_a_type_that_needs_destruction,
+    cannot_try_at_compt,
+    only_an_opt_or_res_can_be_tried,
+    trying_an_opt_requires_the_function_to_return_an_opt,
+    trying_a_res_requires_the_function_to_return_a_res,
+    cannot_try_in_a_closure_without_an_explicit_return_type,
     // ---------- subject to change ----------
     expected_main_have_no_parameters,
     expected_main_to_return_i32_or_nothing,

@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <bit>
 #include <functional>
+#include <optional>
 
 namespace hir {
 
@@ -306,6 +307,9 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
     case AST_EXPR_CLOSURE:
         maybe_eid = handle_closure(fid, lctx, expr);
         break;
+    case AST_EXPR_TRY:
+        maybe_eid = handle_try(fid, lctx, expr);
+        break;
     case AST_EXPR_BLOCK:
         diag_not_yet_implemented(Span{context, fid, expr});
         break;
@@ -502,9 +506,7 @@ RuntimeSolver::lower_generic_args(FileId fid, ScopeId scope, ast_slice_of_generi
             dl.link(context.emplace_diagnostic(
                 span, diag_code::function_may_not_return_a_value_in_all_control_flow_paths,
                 diag_type::error));
-            dl.link(context.emplace_diagnostic_with_message_value(
-                context.type(this->return_tid.as_id()).span, diag_code::function_has_return_type,
-                diag_type::note, DiagnosticTypeAfterMessage{.tid = this->return_tid.as_id()}));
+            link_return_type_note(dl);
             dl.link(context.emplace_diagnostic(
                 span, diag_code::end_function_body_with_a_return_statement, diag_type::help));
         }
@@ -547,9 +549,7 @@ RuntimeSolver::lower_generic_args(FileId fid, ScopeId scope, ast_slice_of_generi
             dl.link(context.emplace_diagnostic(
                 block_span, diag_code::function_may_not_return_a_value_in_all_control_flow_paths,
                 diag_type::error));
-            dl.link(context.emplace_diagnostic_with_message_value(
-                context.type(this->return_tid.as_id()).span, diag_code::function_has_return_type,
-                diag_type::note, DiagnosticTypeAfterMessage{.tid = this->return_tid.as_id()}));
+            link_return_type_note(dl);
             dl.link(context.emplace_diagnostic(
                 block_span, diag_code::end_function_body_with_a_return_statement, diag_type::help));
         } else {
@@ -646,9 +646,7 @@ OptId<ExecId> RuntimeSolver::handle_return(FileId fid, LexicalCtx lctx, InProgre
             dl.link(context.emplace_diagnostic(Span{context, fid, stmt},
                                                diag_code::function_expected_return_value,
                                                diag_type::error));
-            dl.link(context.emplace_diagnostic_with_message_value(
-                context.type(this->return_tid.as_id()).span, diag_code::function_has_return_type,
-                diag_type::note, DiagnosticTypeAfterMessage{.tid = this->return_tid.as_id()}));
+            link_return_type_note(dl);
         } else {
             const auto maybe_value_eid
                 = solve_expr(fid, lctx, stmt->stmt.return_stmt.expr, this->return_tid);
@@ -1920,6 +1918,8 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
         return handle_ternary_if(fid, lctx, expr, {});
     case AST_EXPR_CLOSURE:
         return handle_closure(fid, lctx, expr);
+    case AST_EXPR_TRY:
+        return handle_try(fid, lctx, expr);
     case AST_EXPR_BLOCK:
         diag_not_yet_implemented(Span{context, fid, expr});
         break;
@@ -2078,6 +2078,52 @@ OptId<ExecId> RuntimeSolver::handle_fn_call(FileId fid, LexicalCtx lctx, const a
     return solve_fn_call_impl(*this, fid, lctx.scope, lctx.map, expr, std::nullopt, maybe_into_tid);
 }
 
+[[nodiscard]] static bool is_builtin(const Type& ty, builtin_type bt) {
+    return ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == bt;
+}
+
+void RuntimeSolver::link_return_type_note(DiagLinker& dl) {
+    if (return_tid.has_value()) {
+        dl.link(context.emplace_diagnostic_with_message_value(
+            context.type(return_tid.as_id()).span, diag_code::function_has_return_type,
+            diag_type::note, DiagnosticTypeAfterMessage{.tid = return_tid.as_id()}));
+    }
+}
+
+ExecId RuntimeSolver::emplace_discriminant(DefId variant_did, DefId field_did, Span span) {
+    const auto discrim_type = context.def(variant_did).as<DefVariant>().type_of_discriminant();
+    return context.emplace_compt_exec(
+        ExecConst{context.def(field_did).member_idx}.try_down_convert_to(discrim_type).value(),
+        span);
+}
+
+std::optional<RuntimeSolver::Scrutinee>
+RuntimeSolver::hold_scrutinee(LexicalCtx lctx, ExecId eid, bool binds_payload, Span span) {
+    const Exec& exec = context.exec(eid);
+    const bool plain_variable
+        = exec.holds<ExecVariable>()
+          || (exec.holds<ExecDeref>()
+              && context.exec(exec.as<ExecDeref>().dereferenced).holds<ExecVariable>());
+    Scrutinee res{.value = eid, .place = eid, .tmp = {}};
+    if (binds_payload && !plain_variable) {
+        const auto maybe_consumed_eid = consume(lctx, eid);
+        if (maybe_consumed_eid.empty()) {
+            return std::nullopt;
+        }
+        const auto maybe_tmp_eid = materialize(maybe_consumed_eid.as_id(), false, true);
+        if (maybe_tmp_eid.empty()) {
+            return std::nullopt;
+        }
+        res.value = maybe_tmp_eid.as_id();
+        res.place = context.exec(res.value).as<ExecAssignment>().lhs;
+        res.tmp = context.exec(res.place).as<ExecVariable>().def_id;
+    }
+    // match what a reference refers to, e.g. for `match (&v)`
+    res.value = auto_deref_ref(context, res.value, span);
+    res.place = auto_deref_ref(context, res.place, span);
+    return res;
+}
+
 OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                           OptId<TypeId> maybe_into_tid) {
     assert(expr->type == AST_EXPR_MATCH);
@@ -2145,31 +2191,13 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                                   branch.patterns.start + branch.patterns.len, decomposes);
     }
 
-    const Exec& scrutinee_exec = context.exec(scrutinee_eid);
-    const bool plain_variable
-        = scrutinee_exec.holds<ExecVariable>()
-          || (scrutinee_exec.holds<ExecDeref>()
-              && context.exec(scrutinee_exec.as<ExecDeref>().dereferenced).holds<ExecVariable>());
-
-    OptId<DefId> maybe_tmp_did{};
-    ExecId scrutinee_ref_eid = scrutinee_eid;
-    if (any_decomp && !plain_variable) {
-        const Span scrutinee_span = scrutinee_exec.span;
-        const auto maybe_consumed_eid = consume(lctx, scrutinee_eid);
-        if (maybe_consumed_eid.empty()) {
-            return {};
-        }
-        const auto maybe_tmp_eid = materialize(maybe_consumed_eid.as_id(), false, true);
-        if (maybe_tmp_eid.empty()) {
-            return {};
-        }
-        scrutinee_eid = maybe_tmp_eid.as_id();
-        scrutinee_ref_eid = context.exec(scrutinee_eid).as<ExecAssignment>().lhs;
-        maybe_tmp_did = context.exec(scrutinee_ref_eid).as<ExecVariable>().def_id;
+    const auto maybe_scrutinee = hold_scrutinee(lctx, scrutinee_eid, any_decomp, span);
+    if (!maybe_scrutinee) {
+        return {};
     }
-    // match what a reference refers to, e.g. for `match (&v)`
-    scrutinee_eid = auto_deref_ref(context, scrutinee_eid, span);
-    scrutinee_ref_eid = auto_deref_ref(context, scrutinee_ref_eid, span);
+    scrutinee_eid = maybe_scrutinee->value;
+    const ExecId scrutinee_ref_eid = maybe_scrutinee->place;
+    const OptId<DefId> maybe_tmp_did = maybe_scrutinee->tmp;
 
     const TypeId pattern_tid = context.try_decay(scrutinee_tid);
     const auto convert_value = [this, pattern_tid](ExecId eid) {
@@ -2224,13 +2252,8 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                 return {};
             }
             const DefId field_did = maybe_field_did.as_id();
-            pattern_eids.push_back(context.emplace_compt_exec(
-                ExecConst{context.def(field_did).member_idx}
-                    .try_down_convert_to(context.def(maybe_variant_did.as_id())
-                                             .as<DefVariant>()
-                                             .type_of_discriminant())
-                    .value(),
-                Span{context, fid, pattern}));
+            pattern_eids.push_back(emplace_discriminant(maybe_variant_did.as_id(), field_did,
+                                                        Span{context, fid, pattern}));
             if (decomposes(pattern)
                 && !decompose_variant(fid, branch_lctx, block, pattern, field_did,
                                       scrutinee_ref_eid)) {
@@ -2316,6 +2339,194 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
                                 span);
 }
 
+std::optional<RuntimeSolver::Tryable> RuntimeSolver::as_tryable(TypeId tid) {
+    const Type& ty = context.type(context.try_decay(tid));
+    if (!ty.holds<TypeVariant>()) {
+        return std::nullopt;
+    }
+    const DefId did = def_visitor.visit_as_independent(ty.as<TypeVariant>().def_id);
+    const auto variant = context.def(did).try_as<DefVariant>();
+    if (!variant || variant->original.empty() || !context.is_intrinsic(variant->original.as_id())) {
+        return std::nullopt;
+    }
+    const SymbolId name = context.def(variant->original.as_id()).name;
+    const bool is_opt = name == context.symbol_id<"Opt">();
+    if (!is_opt && name != context.symbol_id<"Res">()) {
+        return std::nullopt;
+    }
+    // both declare the successful field first
+    return Tryable{.variant = did,
+                   .ok_field = context.def_id(variant->ordered_members.get(0)),
+                   .fail_field = context.def_id(variant->ordered_members.get(1)),
+                   .is_opt = is_opt};
+}
+
+DefId RuntimeSolver::payload_did(DefId field_did) {
+    return context.def_id(context.def(field_did).as<DefVariantField>().members.get(0));
+}
+
+TypeId RuntimeSolver::payload_tid(DefId field_did) {
+    return context.with_mut(context.def(payload_did(field_did)).as<DefVariable>().type_id, false);
+}
+
+OptId<ExecId> RuntimeSolver::take_payload(LexicalCtx branch_lctx, InProgressBlock& block,
+                                          ExecId variant_eid, DefId field_did, Span span) {
+    const TypeId tid = payload_tid(field_did);
+    if (is_builtin(context.type(tid), builtin_type::voidd)) {
+        return context.emplace_compt_exec(ExecComptConstant{std::monostate{}}, span);
+    }
+    const ExecId member_eid = context.emplace_exec(
+        ExecMemberAccess{.owner = variant_eid, .member = payload_did(field_did)}, span);
+    if (context.type_is_copyable(tid)) {
+        return member_eid;
+    }
+    const DefId did
+        = emplace_hidden_local(block, context.symbol_id<"payload">(), tid, span, member_eid);
+    const auto maybe_move_eid = consume(branch_lctx, variant_eid);
+    if (maybe_move_eid.empty()) {
+        return {};
+    }
+    block.push_back_exec(maybe_move_eid.as_id());
+    return consume(branch_lctx,
+                   context.emplace_exec(ExecVariable{.def_id = did, .type_id = tid}, span));
+}
+
+OptId<ExecId> RuntimeSolver::propagate_failure(LexicalCtx branch_lctx, InProgressBlock& block,
+                                               ExecId variant_eid, const Tryable& tried,
+                                               const Tryable& returned, Span span) {
+    llvm::SmallVector<ExecId, 1> member_inits{};
+    if (!tried.is_opt) {
+        auto maybe_err_eid = take_payload(branch_lctx, block, variant_eid, tried.fail_field, span);
+        if (maybe_err_eid.empty()) {
+            return {};
+        }
+        const TypeId from_tid = payload_tid(tried.fail_field);
+        const TypeId into_tid = payload_tid(returned.fail_field);
+        if (!context.assignable_and_inferable_from_type_to(from_tid, into_tid)) {
+            maybe_err_eid = try_implicit_variant_wrap(context, maybe_err_eid.as_id(), into_tid);
+        }
+        if (maybe_err_eid.empty()) {
+            DiagLinker dl{context};
+            dl.link(context.emplace_diagnostic_with_message_value(
+                span, diag_code::cannot_convert_value_of_type, diag_type::error,
+                DiagnosticTypeToType{.from = from_tid, .to = into_tid}));
+            link_return_type_note(dl);
+            return {};
+        }
+        member_inits.push_back(maybe_err_eid.as_id());
+    }
+    const bool compt = member_inits.empty();
+    const ExecId field_init = context.emplace_exec(
+        ExecVariantFieldInit{.member_inits = context.freeze_id_vec(member_inits),
+                             .variant_field_def_id = returned.fail_field},
+        span, compt);
+    return context.emplace_exec(
+        ExecVariantInit{.payload_init = field_init,
+                        .variant_def_id = returned.variant,
+                        .active_member_idx = context.def(returned.fail_field).member_idx},
+        span, compt);
+}
+
+OptId<ExecId> RuntimeSolver::handle_try(FileId fid, LexicalCtx lctx, const ast_expr_t* expr) {
+    assert(expr->type == AST_EXPR_TRY);
+    const ast_expr_try_t try_expr = expr->expr.try_expr;
+    const Span span{context, fid, expr};
+
+    if (has_deduced_return) {
+        context.emplace_diagnostic(
+            span, diag_code::cannot_try_in_a_closure_without_an_explicit_return_type,
+            diag_type::error);
+        return {};
+    }
+    const auto maybe_tried_eid = solve_place(fid, lctx, try_expr.tried);
+    if (maybe_tried_eid.empty()) {
+        return {};
+    }
+    const auto maybe_tried_tid = infer_type_from_exec(maybe_tried_eid.as_id());
+    if (maybe_tried_tid.empty()) {
+        return {};
+    }
+    const Span tried_span{context, fid, try_expr.tried};
+    const auto tried = as_tryable(maybe_tried_tid.as_id());
+    if (!tried) {
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic(tried_span, diag_code::only_an_opt_or_res_can_be_tried,
+                                           diag_type::error));
+        dl.link(context.emplace_diagnostic_with_message_value(
+            tried_span, diag_code::value_is_of_type, diag_type::note,
+            DiagnosticTypeAfterMessage{.tid = maybe_tried_tid.as_id()}));
+        return {};
+    }
+    const auto returned = return_tid.has_value() ? as_tryable(return_tid.as_id()) : std::nullopt;
+    if (!try_expr.or_return_tok && (!returned || returned->is_opt != tried->is_opt)) {
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic(
+            span,
+            tried->is_opt ? diag_code::trying_an_opt_requires_the_function_to_return_an_opt
+                          : diag_code::trying_a_res_requires_the_function_to_return_a_res,
+            diag_type::error));
+        link_return_type_note(dl);
+        return {};
+    }
+
+    const auto scrutinee = hold_scrutinee(lctx, maybe_tried_eid.as_id(), true, tried_span);
+    if (!scrutinee) {
+        return {};
+    }
+    const auto drop_depth = static_cast<HirSize>(live_defs.size());
+    const auto make_branch_lctx = [&] {
+        return LexicalCtx{.scope = context.make_small_scope(lctx.scope, span),
+                          .map = context.make_persistent_move_map(lctx.map)};
+    };
+    const auto emplace_branch
+        = [&](DefId field_did, InProgressBlock& block, LexicalCtx branch_lctx) {
+              const ExecId pattern_eid = emplace_discriminant(tried->variant, field_did, span);
+              return context.emplace_exec(
+                  ExecMatchBranch{.patterns = context.freeze_id_vec({pattern_eid}),
+                                  .body = emplace_block_exec(block, branch_lctx, span)},
+                  span);
+          };
+
+    InProgressBlock ok_block{};
+    const LexicalCtx ok_lctx = make_branch_lctx();
+    const auto maybe_payload_eid
+        = take_payload(ok_lctx, ok_block, scrutinee->place, tried->ok_field, span);
+    if (maybe_payload_eid.empty()) {
+        return {};
+    }
+    const auto maybe_yielded_eid
+        = push_exit_drops(ok_block, ok_lctx, drop_depth, maybe_payload_eid, span);
+    ok_block.push_back_exec(
+        context.emplace_exec(ExecYield{.yield_value = maybe_yielded_eid}, span));
+    const ExecId ok_branch = emplace_branch(tried->ok_field, ok_block, ok_lctx);
+
+    InProgressBlock fail_block{};
+    const LexicalCtx fail_lctx = make_branch_lctx();
+    const TypeId or_tid = return_tid.has_value() ? return_tid.as_id()
+                                                 : context.type_for_builtin(builtin_type::voidd);
+    const auto maybe_returned_eid
+        = try_expr.or_return_tok
+              ? solve_expr(fid, fail_lctx, try_expr.or_expr, or_tid)
+              : propagate_failure(fail_lctx, fail_block, scrutinee->place, *tried, *returned, span);
+    if (maybe_returned_eid.empty()) {
+        return {};
+    }
+    ban_returning_ref_to_local(maybe_returned_eid.as_id());
+    push_return(fail_block, fail_lctx, maybe_returned_eid, span);
+    const ExecId fail_branch = emplace_branch(tried->fail_field, fail_block, fail_lctx);
+
+    // only the successful branch gets past the match
+    write_back_moves(context, lctx.map, {MoveExit{.map = ok_lctx.map, .body = {}}});
+
+    const ExecId match_eid = context.emplace_exec(
+        ExecMatch{.scrutinee = scrutinee->value,
+                  .branches = context.freeze_id_vec({ok_branch, fail_branch}),
+                  .scrutinee_tmp = scrutinee->tmp,
+                  .result_tid = payload_tid(tried->ok_field)},
+        span);
+    return auto_deref_ref(context, match_eid, span);
+}
+
 void RuntimeSolver::deduce_return_type(ExecId value_eid) {
     return_tid = infer_type_from_exec(value_eid);
     if (return_tid.has_value()) {
@@ -2391,6 +2602,7 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
     RuntimeSolver body_solver{context, def_visitor, invoke_did};
     body_solver.enclosing = this;
     body_solver.deducing_return = return_tid.empty();
+    body_solver.has_deduced_return = return_tid.empty();
     body_solver.set_return_type(return_tid);
     body_solver.set_params(params);
     const LexicalCtx body_lctx{.scope = fn_scope, .map = context.make_persistent_move_map()};
@@ -4148,10 +4360,6 @@ OptId<ExecId> RuntimeSolver::solve_binary_exec(ExecId lhs_eid, binary_op op, Exe
     const TypeId rhs_tid = maybe_rhs_tid.as_id();
     const Type lhs_ty = context.type(lhs_tid);
     const Type rhs_ty = context.type(rhs_tid);
-
-    const auto is_builtin = +[](const Type& ty, builtin_type bt) {
-        return ty.holds<TypeBuiltin>() && ty.as<TypeBuiltin>().type == bt;
-    };
 
     const auto link_cast_help = [this](DiagLinker& dl, ExecId eid, TypeId target_tid) {
         if (!context.exec(eid).compt) {

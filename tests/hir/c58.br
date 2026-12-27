@@ -1,0 +1,54 @@
+// tests/hir/c58.br
+
+// testing `try`
+
+struct Owned has Destruct {
+    i32 id;
+    mt mut destruct() { self.id = 0; }
+}
+variant AppErr {
+    implicit Io(i32 code),
+    Other,
+}
+
+fn opt() -> Opt<i32> => 1
+fn res() -> Res<i32, i32> => Ok(1)
+fn nothing() -> Res<void, i32> => Ok(@void)
+
+fn propagates() -> Opt<i64> => try opt() as i64
+fn binds_tight() -> Opt<i32> => try opt() + try opt() * 2
+fn converts_err() -> Res<i32, AppErr> {
+    try nothing();
+    return Ok(try res());
+}
+fn or_returns() -> i32 => try opt() or_return -1
+fn or_returns_nothing() {
+    try nothing() or_return @void;
+}
+fn in_closure() -> Opt<i32> {
+    var f = || -> Opt<i32> => try opt();
+    return f();
+}
+
+fn oops_not_tryable() -> Opt<i32> => try 1 // oops
+fn oops_opt_in_res() -> Res<i32, i32> => Ok(try opt()) // oops
+fn oops_res_in_opt() -> Opt<i32> => try res() // oops
+fn oops_returns_nothing() {
+    try nothing(); // oops
+}
+fn oops_err_type() -> Res<i32, str> => Ok(try res()) // oops
+fn oops_or_return_type() -> i32 => try opt() or_return "one" // oops
+fn oops_or_return_value() {
+    try nothing() or_return 1; // oops
+}
+fn oops_use_after_move(Opt<Owned> o) -> Opt<i32> {
+    Owned a = try o;
+    Owned b = try o; // oops, already moved
+    return a.id + b.id;
+}
+fn oops_closure() {
+    var _ = || => try opt(); // oops, needs a return type
+}
+compt i32 OOPS = try opt(); // oops
+
+fn main() {;}

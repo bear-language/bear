@@ -102,6 +102,8 @@ class RuntimeSolver {
     MatchCtx* current_match{};
     /// a closure's return type comes from its first `return`
     bool deducing_return{};
+    /// stays set after the first `return`
+    bool has_deduced_return{};
     /// a closure body's solver point to the solver of the body around it
     const RuntimeSolver* enclosing{};
 
@@ -383,6 +385,42 @@ class RuntimeSolver {
                                                OptId<TypeId> maybe_into_tid = {});
     [[nodiscard]] OptId<ExecId> handle_match(FileId fid, LexicalCtx lctx, const ast_expr_t* expr,
                                              OptId<TypeId> maybe_into_tid);
+
+    /// an intrinsic `Opt` or `Res`
+    struct Tryable {
+        DefId variant;
+        DefId ok_field;
+        DefId fail_field;
+        bool is_opt;
+    };
+    [[nodiscard]] std::optional<Tryable> as_tryable(TypeId tid);
+    /// desugars to a match that yields the payload, or else returns early
+    [[nodiscard]] OptId<ExecId> handle_try(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
+    /// the only member of a variant's field
+    [[nodiscard]] DefId payload_did(DefId field_did);
+    [[nodiscard]] TypeId payload_tid(DefId field_did);
+    /// moves (or copies) the only member of a matched variant's active field out of it
+    [[nodiscard]] OptId<ExecId> take_payload(LexicalCtx branch_lctx, InProgressBlock& block,
+                                             ExecId variant_eid, DefId field_did, Span span);
+    /// what a failed `try` returns when there's no `or_return`
+    [[nodiscard]] OptId<ExecId> propagate_failure(LexicalCtx branch_lctx, InProgressBlock& block,
+                                                  ExecId variant_eid, const Tryable& tried,
+                                                  const Tryable& returned, Span span);
+
+    void link_return_type_note(DiagLinker& dl);
+    /// the constant that a variant's discriminant equals when `field_did` is active
+    [[nodiscard]] ExecId emplace_discriminant(DefId variant_did, DefId field_did, Span span);
+
+    struct Scrutinee {
+        ExecId value;
+        /// where to read the payload from
+        ExecId place;
+        OptId<DefId> tmp;
+    };
+    /// puts what's being matched in a temporary if its payload gets bound and it isn't a variable
+    [[nodiscard]] std::optional<Scrutinee> hold_scrutinee(LexicalCtx lctx, ExecId eid,
+                                                          bool binds_payload, Span span);
+
     void deduce_return_type(ExecId value_eid);
     [[nodiscard]] OptId<ExecId> handle_closure(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);
     [[nodiscard]] OptId<ExecId> handle_ternary_if(FileId fid, LexicalCtx lctx,

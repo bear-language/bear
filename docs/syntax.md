@@ -63,6 +63,7 @@
     - | VariantDecomposition: Identifier `(` Parameter(s) `)`
     - | Match: `match` `(` Expression `)` `{` MatchBranch(s) `}`
     - | TernaryIf: Expression `if` `compt`? Expression `else` Expression
+    - | Try: `try` Expression \[`or_return` Expression]?
     - | MatchBranch: VariantDecomposition | Expression `=>` Expression | BlockExpression
        - BlockExpression: `{` Statement(s) | YieldStatement(s) `}` 
             - YieldStatement: `yield` Expression

@@ -733,6 +733,16 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "";
     case diag_code::not_a_member_variable:
         return "not a member variable";
+    case diag_code::cannot_try_at_compt:
+        return "cannot `try` at compile-time";
+    case diag_code::only_an_opt_or_res_can_be_tried:
+        return "`try` can only apply to an `Opt` or a `Res`";
+    case diag_code::trying_an_opt_requires_the_function_to_return_an_opt:
+        return "`try` on an `Opt` without `or_return` requires the function to return an `Opt`";
+    case diag_code::trying_a_res_requires_the_function_to_return_a_res:
+        return "`try` on a `Res` without `or_return` requires the function to return a `Res`";
+    case diag_code::cannot_try_in_a_closure_without_an_explicit_return_type:
+        return "cannot `try` in a closure without an explicit return type";
     }
 
     std::unreachable();

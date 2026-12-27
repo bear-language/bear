@@ -1483,11 +1483,17 @@ ast_expr_t* parse_expr_ternary_if(parser_t* p, ast_expr_t* lhs) {
 }
 
 ast_expr_t* parse_expr_try(parser_t* p) {
-    // we're looking for <expr> if compt? <condition> else <expr>
+    // we're looking for try <expr>, or try <expr> or_return <expr>
     ast_expr_t* te = parser_alloc_expr(p);
     te->type = AST_EXPR_TRY;
     te->first = parser_eat(p); // should be chill cuz we knew to parse this guy
-    te->expr.try_expr.tried = parse_expr(p);
+
+    ast_expr_t* tried = parse_primary_expr_impl(p, NULL, false);
+    const uint8_t init_prec = prec_preunary(TOK_TRY);
+    if (is_binary_op(parser_peek(p)->type) && prec_binary(parser_peek(p)->type) < init_prec) {
+        tried = parse_binary(p, tried, init_prec);
+    }
+    te->expr.try_expr.tried = tried;
 
     token_t* or_return_tok = parser_match_token(p, TOK_OR_RETURN);
     if (or_return_tok) {

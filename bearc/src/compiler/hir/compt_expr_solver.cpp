@@ -328,6 +328,8 @@ OptId<TypeId> ComptExprSolver::resolve_type(FileId fid, ScopeId scope, const ast
     case AST_EXPR_VOID:
         return context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
                                           Span{context, fid, expr});
+    case AST_EXPR_TRY:
+        return handle_try(fid, expr);
     // try should all fall thru to builtin
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_ADDR_OF:
@@ -678,6 +680,8 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
     case AST_EXPR_VOID:
         return guard_type_mismatch(context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
                                                               Span{context, fid, expr}));
+    case AST_EXPR_TRY:
+        return handle_try(fid, expr);
     case AST_EXPR_MEMBERS_OF:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -1106,6 +1110,9 @@ ComptExprSolver::try_compt_fn_call(DefId func_did, const llvm::SmallVectorImpl<E
     case AST_EXPR_VOID:
         maybe_eid = context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
                                                Span{context, fid, expr});
+        break;
+    case AST_EXPR_TRY:
+        maybe_eid = handle_try(fid, expr);
         break;
     case AST_EXPR_PRE_UNARY:
     case AST_EXPR_POST_UNARY:
@@ -1904,6 +1911,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     case AST_EXPR_VOID:
         return guard_exec_type(context.emplace_compt_exec(ExecComptConstant{std::monostate{}},
                                                           Span{context, fid, expr}));
+    case AST_EXPR_TRY:
+        return handle_try(fid, expr);
     case AST_EXPR_LITERAL:
     case AST_EXPR_ADDR_OF:
     case AST_EXPR_PTR_WRITE:
@@ -3398,6 +3407,12 @@ bool ComptExprSolver::layout_is_known(TypeId tid) {
     }
     context.do_todo_diagnostic(span, sid ? sid.value() : OptId<SymbolId>{}, diag_type::error);
     // cuz todo poisons yo:
+    return {};
+}
+
+[[nodiscard]] OptId<ExecId> ComptExprSolver::handle_try(FileId fid, const ast_expr_t* expr) {
+    context.emplace_diagnostic(Span{context, fid, expr}, diag_code::cannot_try_at_compt,
+                               diag_type::error);
     return {};
 }
 
