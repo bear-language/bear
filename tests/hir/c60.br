@@ -1,0 +1,20 @@
+// tests/hir/c60.br
+
+// @is_arr
+
+struct S { [2]i32 a; }
+deftype A = [3]i32;
+deftype B = A;
+
+var _0 = @static_assert @is_arr([4]i32) && @is_arr [2][3]S && @is_arr(mut [3]mut i32);
+var _1 = @static_assert @is_arr(A) && @is_arr(B);
+var _2 = @static_assert !@is_arr([&]i32) && !@is_arr([&]mut i32) && !@is_arr(str);
+var _3 = @static_assert !@is_arr(&A) && !@is_arr(&mut A) && !@is_arr(*A);
+var _4 = @static_assert !@is_arr(S) && !@is_arr(i32) && !@is_arr(void);
+
+compt fn is_arr<T>() -> bool => @is_arr(T)
+
+var _5 = @static_assert is_arr::<[4]i32>() && is_arr::<B>() && !is_arr::<&A>() && !is_arr::<S>();
+var _6 = @static_assert is_arr::<[&]i32>(); // oops, a slice
+
+fn main() -> i32 => 0

@@ -712,10 +712,9 @@ void pretty_print_expr(const ast_expr_t* expression) {
         break;
     case AST_EXPR_TYPE_KIND_QUERY: {
         static const char* const names[] = {
-            [AST_TYPE_KIND_STRUCT] = "@is_struct",
-            [AST_TYPE_KIND_UNION] = "@is_union",
-            [AST_TYPE_KIND_VARIANT] = "@is_variant",
-            [AST_TYPE_KIND_FN_PTR] = "@is_fn_ptr",
+            [AST_TYPE_KIND_STRUCT] = "@is_struct",   [AST_TYPE_KIND_UNION] = "@is_union",
+            [AST_TYPE_KIND_VARIANT] = "@is_variant", [AST_TYPE_KIND_FN_PTR] = "@is_fn_ptr",
+            [AST_TYPE_KIND_ARR] = "@is_arr",
         };
         print_title(names[expr.expr.type_kind_query.kind]);
         print_opening_delim_from_type(TOK_LPAREN);

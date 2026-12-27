@@ -345,6 +345,7 @@ constexpr BuiltinDoc BUILTIN_DOCS[] = {
     {"@is_union", "@is_union(Type)", "Whether `Type` is a union, as a compt `bool`."},
     {"@is_variant", "@is_variant(Type)", "Whether `Type` is a variant, as a compt `bool`."},
     {"@is_fn_ptr", "@is_fn_ptr(Type)", "Whether `Type` is a function pointer, as a compt `bool`."},
+    {"@is_arr", "@is_arr(Type)", "Whether `Type` is an array, as a compt `bool`."},
     {"@err", "@err(condition, message)",
      "Errors at compile-time with `message` if the compt `condition` is true, and yields "
      "`condition`. Has no span, use `@static_assert` when one is wanted."},

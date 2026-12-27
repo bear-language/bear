@@ -63,6 +63,20 @@ fn is_ref::<T>() -> bool => !@same_type(T, decay T)
 
 fn is_mut_ref::<T>() -> bool => @same_type(T, &mut decay T)
 
-fn is_slice::<T>() -> bool => @inferable_as(T, [&]var)
+/// `[&]T` or `[&]mut T`
+fn is_slice::<T>() -> bool => true if compt @inferable_as(T, [&]var) else @inferable_as(T, [&]mut var)
 
-fn is_ptr::<T>() -> bool => @inferable_as(T, *var)
+/// `*T` or `*mut T` (not a function pointer)
+fn is_ptr::<T>() -> bool => true if compt @inferable_as(T, *var) else @inferable_as(T, *mut var)
+
+/// `[N]T`
+fn is_array::<T>() -> bool => @is_arr(T)
+
+fn is_struct::<T>() -> bool => @is_struct(T)
+
+fn is_union::<T>() -> bool => @is_union(T)
+
+fn is_variant::<T>() -> bool => @is_variant(T)
+
+/// `*fn(...)`
+fn is_fn_ptr::<T>() -> bool => @is_fn_ptr(T)

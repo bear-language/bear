@@ -53,6 +53,7 @@ static uint8_t preunary_prec_map[TOK__NUM] = {
     [TOK_IS_UNION] = 3,
     [TOK_IS_VARIANT] = 3,
     [TOK_IS_FN_PTR] = 3,
+    [TOK_IS_ARR] = 3,
     [TOK_ERR] = 3,
     [TOK_WARN] = 3,
     [TOK_NOTE] = 3,

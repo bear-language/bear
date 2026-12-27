@@ -2073,6 +2073,9 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
     case AST_TYPE_KIND_FN_PTR:
         is_kind = ty.holds<TypeFnPtr>();
         break;
+    case AST_TYPE_KIND_ARR:
+        is_kind = ty.holds<TypeArr>();
+        break;
     }
 
     return context.emplace_exec(ExecComptConstant{is_kind}, Span{context, fid, expr}, true);

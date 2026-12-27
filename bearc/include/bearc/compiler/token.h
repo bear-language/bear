@@ -135,6 +135,7 @@ typedef enum token_type {
     TOK_IS_UNION,                  // @is_union
     TOK_IS_VARIANT,                // @is_variant
     TOK_IS_FN_PTR,                 // @is_fn_ptr
+    TOK_IS_ARR,                    // @is_arr
     TOK_ERR,                       // @err
     TOK_WARN,                      // @warn
     TOK_NOTE,                      // @note

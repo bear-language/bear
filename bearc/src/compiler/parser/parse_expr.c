@@ -490,6 +490,7 @@ ast_expr_t* parse_preunary_expr(parser_t* p) {
     case TOK_IS_UNION:
     case TOK_IS_VARIANT:
     case TOK_IS_FN_PTR:
+    case TOK_IS_ARR:
         return parse_expr_type_kind_query(p);
     case TOK_TYPE_TO_STR:
         return parse_expr_type_to_str(p);
@@ -675,6 +676,9 @@ ast_expr_t* parse_expr_type_kind_query(parser_t* p) {
         break;
     case TOK_IS_FN_PTR:
         ex->expr.type_kind_query.kind = AST_TYPE_KIND_FN_PTR;
+        break;
+    case TOK_IS_ARR:
+        ex->expr.type_kind_query.kind = AST_TYPE_KIND_ARR;
         break;
     default:
         assert(false && "not a type kind query token");

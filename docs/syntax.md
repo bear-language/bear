@@ -75,7 +75,7 @@
         - `@has_contract` `(` Identifier, Identifer `)`
         - `@all_members_have_contract` `(` Identifier, Identifer `)`
         - `@inferable_as` `(` Type, Type `)`
-        - `@is_struct` | `@is_union` | `@is_variant` | `@is_fn_ptr` `(` Type `)`, parentheses may be elided
+        - `@is_struct` | `@is_union` | `@is_variant` | `@is_fn_ptr` | `@is_arr` `(` Type `)`, parentheses may be elided
         - `@err` | `@warn` | `@note` | `@help` `(` Expression \[`,` Expression]? `)`, parentheses may be elided
         - `@members_of` Type
         - `@statics_of` Type 

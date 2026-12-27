@@ -307,9 +307,10 @@ typedef enum ast_type_kind_e {
     AST_TYPE_KIND_UNION,
     AST_TYPE_KIND_VARIANT,
     AST_TYPE_KIND_FN_PTR,
+    AST_TYPE_KIND_ARR,
 } ast_type_kind_e;
 
-/// `@is_struct`, `@is_union`, `@is_variant` or `@is_fn_ptr`
+/// `@is_struct`, `@is_union`, `@is_variant`, `@is_fn_ptr` or `@is_arr`
 typedef struct ast_expr_type_kind_query {
     ast_type_t* type;
     ast_type_kind_e kind;

@@ -126,6 +126,7 @@ static void string_to_token_map_init(void) {
     strimap_emplace(&string_to_token_map, "@is_union", TOK_IS_UNION);
     strimap_emplace(&string_to_token_map, "@is_variant", TOK_IS_VARIANT);
     strimap_emplace(&string_to_token_map, "@is_fn_ptr", TOK_IS_FN_PTR);
+    strimap_emplace(&string_to_token_map, "@is_arr", TOK_IS_ARR);
 
     strimap_emplace(&string_to_token_map, "@err", TOK_ERR);
     strimap_emplace(&string_to_token_map, "@warn", TOK_WARN);
@@ -352,6 +353,7 @@ static const char* token_to_string_map_impl[TOK__NUM] = {
     [TOK_IS_UNION] = "@is_union",
     [TOK_IS_VARIANT] = "@is_variant",
     [TOK_IS_FN_PTR] = "@is_fn_ptr",
+    [TOK_IS_ARR] = "@is_arr",
     [TOK_ERR] = "@err",
     [TOK_WARN] = "@warn",
     [TOK_NOTE] = "@note",
