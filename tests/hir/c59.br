@@ -1,0 +1,20 @@
+// tests/hir/c59.br
+
+// testing `Equal` contract
+
+struct Id has Equal {
+    i32 id;
+    mt equals(&Self other) -> bool => self.id == other.id
+}
+struct NoEqual { i32 id; }
+
+fn same<T has std..Equal>(&T a, &T b) -> bool => a.equals(&b)
+
+fn main() {
+    bool _0 = same(&1, &2);
+    bool _1 = same(&"a", &"b");
+    bool _2 = same(&true, &false);
+    bool _3 = same(&1.5, &2.5);
+    bool _4 = same(&Id{.id = 1}, &Id{.id = 2});
+    bool _5 = same(&NoEqual{.id = 1}, &NoEqual{.id = 2}); // oops
+}

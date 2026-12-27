@@ -203,7 +203,7 @@ fn str_to_flt(str s) -> Res<f64, StrParseErr> {
 /// if a `String` can be made from, or have pushed to it, a value of type `T`
 contract ConvertibleToString requires convertible_to_string::<Self>();
 
-struct String has Default + Destruct + Clone
+struct String has Default + Destruct + Clone + Equal
         + From<str> + From<bool>
         + From<i8> + From<i16> + From<i32> + From<i64>
         + From<u8> + From<u16> + From<u32> + From<u64>

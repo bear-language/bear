@@ -94,6 +94,8 @@ fn not_found(str s, str sub) -> bool {
     return !owned.contains(sub) && !std..str_contains(s, sub) && owned.find(sub) is None;
 }
 
+fn same<T has std..Equal>(&T a, &T b) -> bool => a.equals(&b)
+
 fn main() -> i32 {
     use std..String;
 
@@ -319,6 +321,10 @@ fn main() -> i32 {
     if !not_found("abc", "abcd") || !not_found("", "a") || !not_found("abc", "d")
             || !not_found("abab", "aa") || !not_found("hello"[0...four], "lo") {
         return 46;
+    }
+
+    if !same(&String..from("bear"), &String..from("bear")) || same(&String..from("bear"), &file) {
+        return 47;
     }
 
     return 42;

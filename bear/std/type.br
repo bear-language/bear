@@ -62,3 +62,7 @@ fn is_float::<T>() -> bool => match(@type_id(T)) {
 fn is_ref::<T>() -> bool => !@same_type(T, decay T)
 
 fn is_mut_ref::<T>() -> bool => @same_type(T, &mut decay T)
+
+fn is_slice::<T>() -> bool => @inferable_as(T, [&]var)
+
+fn is_ptr::<T>() -> bool => @inferable_as(T, *var)

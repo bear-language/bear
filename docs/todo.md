@@ -3,8 +3,11 @@
 #### priority
 
 - [ ] `std..HashMap`
-    - [ ] `Hash` contract + key equality probably thru `Equals` contract (should be intrinsic)
-    - [ ] `std..Map` contract (rename the iter adapter `std..Map` to `std..MapIter` in `functional.br` first)
+    - [ ] key equality thru `Equal`
+    - [ ] `Hash` contract: builtins have it intrinsically, other types gain it thru `@all_members_have_contract(Self, Hash)`
+        - [ ] a type can customize it by returning a tuple of what to hash, where each element has `Hash`
+    - [ ] `Hasher` contract: only needs to know how to hash builtins; arrays/slices/structs/variants are walked generically
+    - [ ] `std..Map` contract 
     - [ ] look up `String` keys with a `str`, so lookups don't allocate
     - [ ] later: `std..FlatMap`, `std..SmallMap<K, V, N>`
 

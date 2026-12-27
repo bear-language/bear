@@ -1083,6 +1083,25 @@ contract Clone for f64 { mt clone() -> Self => self }
 contract Clone for bool { mt clone() -> Self => self }
 contract Clone for str { mt clone() -> Self => self }
 
+contract Equal {
+    mt equals(&Self other) -> bool;
+}
+mod std {
+use Equal;
+}
+contract Equal for u8 { mt equals(&Self other) -> bool => self == other }
+contract Equal for i8 { mt equals(&Self other) -> bool => self == other }
+contract Equal for u16 { mt equals(&Self other) -> bool => self == other }
+contract Equal for i16 { mt equals(&Self other) -> bool => self == other }
+contract Equal for u32 { mt equals(&Self other) -> bool => self == other }
+contract Equal for i32 { mt equals(&Self other) -> bool => self == other }
+contract Equal for u64 { mt equals(&Self other) -> bool => self == other }
+contract Equal for i64 { mt equals(&Self other) -> bool => self == other }
+contract Equal for f32 { mt equals(&Self other) -> bool => self == other }
+contract Equal for f64 { mt equals(&Self other) -> bool => self == other }
+contract Equal for bool { mt equals(&Self other) -> bool => self == other }
+contract Equal for str { mt equals(&Self other) -> bool => self == other }
+
 contract From<T> {
     fn from(T val) -> Self;
 }
