@@ -297,6 +297,32 @@ static std::optional<std::string> find_linker_driver() {
     return std::nullopt;
 }
 
+/// user objects come first cuz linkers only pull what's needed so far out of the libraries
+static void append_link_args(llvm::SmallVectorImpl<std::string>& out, const bearc_args_t& args) {
+    const llvm::ArrayRef<cli_link_arg_t> link_args{args.link_args, args.link_arg_cnt};
+    for (const auto& arg : link_args) {
+        if (arg.kind == CLI_LINK_ARG_OBJECT) {
+            out.emplace_back(arg.value);
+        }
+    }
+    for (const auto& arg : link_args) {
+        switch (arg.kind) {
+        case CLI_LINK_ARG_OBJECT:
+            break;
+        case CLI_LINK_ARG_LIB_DIR:
+            out.push_back(std::string{"-L"} + arg.value);
+            break;
+        case CLI_LINK_ARG_LIB:
+            out.push_back(std::string{"-l"} + arg.value);
+            break;
+        case CLI_LINK_ARG_LIBRARY:
+        case CLI_LINK_ARG_RAW:
+            out.emplace_back(arg.value);
+            break;
+        }
+    }
+}
+
 bool CodeGen::link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_path,
                    bool relocatable) const {
     const auto driver = find_linker_driver();
@@ -312,7 +338,10 @@ bool CodeGen::link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_pa
         argv.append({"-r", "-nostdlib"});
     }
     argv.append(obj_paths.begin(), obj_paths.end());
+    llvm::SmallVector<std::string> link_args{};
     if (!relocatable) {
+        append_link_args(link_args, args);
+        argv.append(link_args.begin(), link_args.end());
         if (mod->getTargetTriple().isWindowsGNUEnvironment()) {
             argv.append({"-static", "-static-libgcc"});
         }

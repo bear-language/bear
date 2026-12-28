@@ -17,6 +17,7 @@
 #define CLI_ARGS_MAX_FLAG_LENGTH 32
 #define CLI_ARGS_MAX_IMPORT_PATH_COUNT 512
 #define CLI_ARGS_MAX_DEFINE_COUNT 512
+#define CLI_ARGS_MAX_LINK_ARG_COUNT 1024
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,18 +56,36 @@ typedef enum cli_flag {
     CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_OUTPUT,
     CLI_FLAG_ERR_INVALID_DEFINE,
     CLI_FLAG_ERR_TOO_MANY_DEFINES,
+    CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_LINK_FLAG,
+    CLI_FLAG_ERR_TOO_MANY_LINK_ARGS,
     CLI_FLAG__NUM,
 } cli_flag_e;
+
+typedef enum cli_link_arg_kind {
+    CLI_LINK_ARG_OBJECT,  // path of a `.o`
+    CLI_LINK_ARG_LIBRARY, // path of a `.a`, `.so`, etc.
+    CLI_LINK_ARG_LIB_DIR, // `-L<dir>`
+    CLI_LINK_ARG_LIB,     // `-l<name>`
+    CLI_LINK_ARG_RAW,     // `--link-arg`, passed as is to the C compiler that links
+} cli_link_arg_kind_e;
+
+typedef struct cli_link_arg {
+    cli_link_arg_kind_e kind;
+    char* value;
+} cli_link_arg_t;
 
 typedef struct bearc_args {
     char* import_paths[CLI_ARGS_MAX_IMPORT_PATH_COUNT];
     /// `NAME` or `NAME=value` of each `-D`, in order
     char* defines[CLI_ARGS_MAX_DEFINE_COUNT];
+    /// in order, since the order of libraries matters
+    cli_link_arg_t link_args[CLI_ARGS_MAX_LINK_ARG_COUNT];
     bool flags[CLI_FLAG__NUM];
     char* input_file_name;
     char* output_file_name;
     uint16_t import_path_cnt;
     uint16_t define_cnt;
+    uint16_t link_arg_cnt;
     uint8_t opt_level; // 0-3, from -O0 (default) to -O3
 } bearc_args_t;
 

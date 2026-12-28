@@ -2,9 +2,7 @@
 
 #### priority
 
-- [ ] linker inputs (`build.br` needs these to link in C programs)
-    - [ ] inputs: extra bear objects, user `.o`/`.a` files
-    - [ ] ffi: `-L`<dir>, `-l`<name>, `--link-arg` pass-through (libs go after the objects that use them)
+- [ ] axe the `&var` / `&mut var` requirement for reference-typed decls; instead just allow `var` (no special handling for references)
 
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)

@@ -13,6 +13,7 @@
 #include "compiler/compile.h"
 #include "compiler/token.h"
 #include "utils/ansi_codes.h"
+#include "utils/file_io.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +29,10 @@ void warn_no_arg_for_import_path(void);
 void warn_no_arg_for_output(void);
 void warn_invalid_define(void);
 void warn_too_many_defines(void);
+void warn_no_arg_for_link_flag(void);
+void warn_too_many_link_args(void);
+// returns true if the linker args can't be used
+bool check_link_args(const bearc_args_t* args);
 // checks if the args are otherwise empty besides the specified flag
 bool cli_args_otherwise_empty(bearc_args_t* args, cli_flag_e flag);
 
@@ -72,6 +77,16 @@ int bearc_compile_from_args(int argc, char** argv) {
 
     if (args.flags[CLI_FLAG_ERR_TOO_MANY_DEFINES]) {
         warn_too_many_defines();
+        err = true;
+    }
+
+    if (args.flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_LINK_FLAG]) {
+        warn_no_arg_for_link_flag();
+        err = true;
+    }
+
+    if (args.flags[CLI_FLAG_ERR_TOO_MANY_LINK_ARGS]) {
+        warn_too_many_link_args();
         err = true;
     }
 
@@ -124,6 +139,10 @@ int bearc_compile_from_args(int argc, char** argv) {
         && !file_exists_on_import_path(args.input_file_name, ".", &args)) {
         printf("%s(bearc)%s error: %sfile does not exist: %s'%s'\n%s", ansi_bold_reset(),
                ansi_bold_red(), ansi_reset(), ansi_bold(), args.input_file_name, ansi_reset());
+        err = true;
+    }
+
+    if (check_link_args(&args)) {
         err = true;
     }
 
@@ -180,6 +199,10 @@ void cli_help(void) {
           "        --compile, -c     <root_file>       compile from a root file\n"
           "        --output, -o      <output_file>     specify an output file\n"
           "        -D<name>[=<value>]                  provide `std..env..<name>` as a str\n"
+          "        <file.o | file.a | file.so>...      link these into the executable\n"
+          "        -L<dir>                             search for libraries in a directory\n"
+          "        -l<name>                            link a library\n"
+          "        --link-arg <arg>                    pass an argument to the linker\n"
 
         ;
     const char* options_color = ansi_bold_yellow();
@@ -240,7 +263,7 @@ void do_cli_announce_incompatible_flags(void) {
 }
 
 bool cli_args_otherwise_empty(bearc_args_t* args, cli_flag_e flag) {
-    if (args->input_file_name != NULL) {
+    if (args->input_file_name != NULL || args->link_arg_cnt != 0) {
         return false;
     }
     for (size_t i = 0; i < CLI_FLAG__NUM; i++) {
@@ -268,4 +291,39 @@ void warn_invalid_define(void) {
 void warn_too_many_defines(void) {
     printf("%s(bearc)%s too many defines provided, the most is %d\n", ansi_bold(), ansi_reset(),
            CLI_ARGS_MAX_DEFINE_COUNT);
+}
+
+void warn_no_arg_for_link_flag(void) {
+    printf("%s(bearc)%s no argument provided for -L, -l, or --link-arg\n", ansi_bold(),
+           ansi_reset());
+}
+
+void warn_too_many_link_args(void) {
+    printf("%s(bearc)%s too many linker inputs and flags provided, the most is %d\n", ansi_bold(),
+           ansi_reset(), CLI_ARGS_MAX_LINK_ARG_COUNT);
+}
+
+bool check_link_args(const bearc_args_t* args) {
+    // these never link, but are handy to add onto a command that does
+    if (args->link_arg_cnt == 0 || args->flags[CLI_FLAG_CHECK] || args->flags[CLI_FLAG_PARSE_ONLY]
+        || args->flags[CLI_FLAG_EMIT_LLVM]) {
+        return false;
+    }
+    if (args->flags[CLI_FLAG_LIB] || args->flags[CLI_FLAG_EMIT_OBJ]) {
+        printf("%s(bearc)%s linker inputs and flags are only for executables, not --lib or "
+               "--emit-obj\n",
+               ansi_bold(), ansi_reset());
+        return true;
+    }
+    bool err = false;
+    for (size_t i = 0; i < args->link_arg_cnt; i++) {
+        const cli_link_arg_t arg = args->link_args[i];
+        const bool is_file = arg.kind == CLI_LINK_ARG_OBJECT || arg.kind == CLI_LINK_ARG_LIBRARY;
+        if (is_file && !file_exists(arg.value)) {
+            printf("%s(bearc)%s error: %sfile does not exist: %s'%s'\n%s", ansi_bold_reset(),
+                   ansi_bold_red(), ansi_reset(), ansi_bold(), arg.value, ansi_reset());
+            err = true;
+        }
+    }
+    return err;
 }

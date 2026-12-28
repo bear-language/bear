@@ -70,9 +70,57 @@ static bool is_opt_level_flag(const char* arg) {
 
 static bool is_define(const char* arg) { return arg[0] == '-' && arg[1] == 'D'; }
 
+static const char LINK_ARG_FLAG[] = "--link-arg";
+
+/// `-L<dir>`, `-l<name>`, `--link-arg=<arg>`, or any of them with its value as the next arg
+static bool is_link_flag(const char* arg) {
+    if (arg[0] == '-' && (arg[1] == 'L' || arg[1] == 'l')) {
+        return true;
+    }
+    const size_t len = sizeof LINK_ARG_FLAG - 1;
+    return strncmp(arg, LINK_ARG_FLAG, len) == 0 && (arg[len] == '\0' || arg[len] == '=');
+}
+
+/// kind of linker input that `path` names, going by its extension
+/// - returns false if it's not one
+static bool link_input_kind(const char* path, cli_link_arg_kind_e* kind) {
+    static const struct {
+        const char* ext;
+        cli_link_arg_kind_e kind;
+    } exts[] = {{".o", CLI_LINK_ARG_OBJECT},      {".obj", CLI_LINK_ARG_OBJECT},
+                {".a", CLI_LINK_ARG_LIBRARY},     {".lib", CLI_LINK_ARG_LIBRARY},
+                {".so", CLI_LINK_ARG_LIBRARY},    {".dll", CLI_LINK_ARG_LIBRARY},
+                {".dylib", CLI_LINK_ARG_LIBRARY}, {".tbd", CLI_LINK_ARG_LIBRARY}};
+
+    // drop a version, like in `libfoo.so.1.2`
+    size_t len = strlen(path);
+    size_t unversioned = len;
+    while (unversioned > 0 && strchr(".0123456789", path[unversioned - 1])) {
+        unversioned--;
+    }
+    if (unversioned >= 3 && path[unversioned] == '.'
+        && strncmp(path + unversioned - 3, ".so", 3) == 0) {
+        len = unversioned;
+    }
+
+    for (size_t i = 0; i < sizeof exts / sizeof exts[0]; i++) {
+        const size_t ext_len = strlen(exts[i].ext);
+        if (len > ext_len && strncmp(path + len - ext_len, exts[i].ext, ext_len) == 0) {
+            *kind = exts[i].kind;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool is_link_input(const char* arg) {
+    cli_link_arg_kind_e kind;
+    return arg[0] != '-' && link_input_kind(arg, &kind);
+}
+
 static bool is_flag(const char* arg) {
     return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg) || is_opt_level_flag(arg)
-           || is_define(arg);
+           || is_define(arg) || is_link_flag(arg);
 }
 
 bool is_valid_define_name(const char* name, size_t len) {
@@ -94,11 +142,41 @@ static void do_define(char* define, bearc_args_t* args) {
     }
 }
 
+static void add_link_arg(bearc_args_t* args, cli_link_arg_kind_e kind, char* value) {
+    if (args->link_arg_cnt == CLI_ARGS_MAX_LINK_ARG_COUNT) {
+        args->flags[CLI_FLAG_ERR_TOO_MANY_LINK_ARGS] = true;
+        return;
+    }
+    args->link_args[args->link_arg_cnt] = (cli_link_arg_t){.kind = kind, .value = value};
+    args->link_arg_cnt++;
+}
+
+static void do_link_flag(int argc, char** argv, bearc_args_t* args, int* count) {
+    char* arg = argv[*count];
+    const bool raw = arg[1] == '-';
+    const cli_link_arg_kind_e kind = raw             ? CLI_LINK_ARG_RAW
+                                     : arg[1] == 'L' ? CLI_LINK_ARG_LIB_DIR
+                                                     : CLI_LINK_ARG_LIB;
+    char* value = arg + (raw ? sizeof LINK_ARG_FLAG - 1 : 2);
+    if (raw && *value == '=') {
+        value++;
+    } else if (*value == '\0' && *count + 1 < argc && (raw || !is_flag(argv[*count + 1]))) {
+        // a raw arg is probably a flag itself, so take it no matter what
+        (*count)++;
+        value = argv[*count];
+    }
+    if (*value == '\0') {
+        args->flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_LINK_FLAG] = true;
+        return;
+    }
+    add_link_arg(args, kind, value);
+}
+
 static void do_import_path(int argc, char** argv, bearc_args_t* args, int* count) {
     int start = *count;
     (*count)++;
     while (args->import_path_cnt < CLI_ARGS_MAX_IMPORT_PATH_COUNT && *count < argc
-           && !is_flag(argv[*count])) {
+           && !is_flag(argv[*count]) && !is_link_input(argv[*count])) {
         args->import_paths[args->import_path_cnt] = argv[*count];
         args->import_path_cnt++;
         (*count)++;
@@ -131,6 +209,8 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
                          .import_path_cnt = 0,
                          .defines = {0},
                          .define_cnt = 0,
+                         .link_args = {{0}},
+                         .link_arg_cnt = 0,
                          .opt_level = 0};
     int count = 1;
     while (count < argc) {
@@ -139,6 +219,8 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
             args.opt_level = (uint8_t)(argv[count][2] - '0');
         } else if (is_define(argv[count])) {
             do_define(argv[count] + 2, &args);
+        } else if (is_link_flag(argv[count])) {
+            do_link_flag(argc, argv, &args, &count);
         }
         // attempt to extract the char from a -<something> flag
         else if (is_valid_cli_flag_short(argv[count])) {
@@ -169,8 +251,11 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
             }
             args.flags[flag] = true;
         } else {
+            cli_link_arg_kind_e link_kind;
             if (strlen(argv[count]) >= 2 && argv[count][0] == '-') {
                 args.flags[CLI_FLAG_ERR_UNKNOWN] = true; // invalid flag
+            } else if (link_input_kind(argv[count], &link_kind)) {
+                add_link_arg(&args, link_kind, argv[count]);
             } else if (!args.input_file_name) {
                 // try to interpret as filename, deal with faulty filenames later
                 if (strlen(argv[count]) < CLI_ARGS_MAX_FILE_NAME_LENGTH - 1) {

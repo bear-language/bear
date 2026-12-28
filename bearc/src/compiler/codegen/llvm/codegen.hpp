@@ -188,7 +188,7 @@ class CodeGen {
 
     /// the output gets linked with other objects, so its symbols matter outside of it
     [[nodiscard]] bool building_for_linking() const {
-        return building_lib() || args.flags[CLI_FLAG_EMIT_OBJ];
+        return building_lib() || args.flags[CLI_FLAG_EMIT_OBJ] || args.link_arg_cnt != 0;
     }
 
     void report_unsupported(hir::ExecId eid, std::string_view what);

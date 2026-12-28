@@ -231,6 +231,32 @@ LINK_TESTS = [
     (["cg/81/main.br", "cg/81/lib.br"], 42),
 ]
 
+# main.br needs outer.c, which needs inner.c; both get built into {dir} for `bearc` to link
+C_LINK_DIR = "cg/86"
+C_LINK_TESTS = [
+    ["{main}", "{dir}/outer.o", "{dir}/inner.o"],
+    ["-I", ".", "{dir}/outer.o", "{dir}/inner.o", "{main}"],
+    ["{main}", "{dir}/outer.o", "{dir}/libinner.a"],
+    # libraries still go after the objects
+    ["-L{dir}", "-linner", "{dir}/outer.o", "{main}"],
+    ["{dir}/libinner.a", "{main}", "{dir}/outer.o"],
+    ["{main}", "-L", "{dir}", "-l", "outer", "-l", "inner"],
+    ["{main}", "{dir}/outer.o", "--link-arg", "-L{dir}", "--link-arg=-linner"],
+]
+# args that `bearc` should refuse
+BAD_LINK_TESTS = [
+    ["{main}", "{dir}/missing.o"],
+    ["{main}", "-L"],
+    ["{main}", "-l"],
+    ["{main}", "--link-arg"],
+    ["{main}", "--link-arg="],
+    ["{main}", "--lib", "{dir}/outer.o"],
+    ["{main}", "--emit-obj", "-linner"],
+    ["{dir}/outer.o"],
+    # not enough to link
+    ["{main}", "{dir}/outer.o"],
+]
+
 
 def build():
     for cmd in (
@@ -330,8 +356,15 @@ def run(index, args, expected, tmp, expected_stdout=None):
     return None
 
 
-def run_linked(index, opt, files, as_archive, expected, tmp):
-    name = " ".join([*opt, *files, "(archive)" if as_archive else "(objects)"])
+def run_linked(index, opt, files, as_archive, by_bearc, expected, tmp):
+    name = " ".join(
+        [
+            *opt,
+            *files,
+            "(archive)" if as_archive else "(objects)",
+            "(linked by bearc)" if by_bearc else "(linked by cc)",
+        ]
+    )
     outs = []
     for i, file in enumerate(files):
         lib_args = [] if i == 0 else ["--lib"] if as_archive else ["--lib", "--emit-obj"]
@@ -344,9 +377,41 @@ def run_linked(index, opt, files, as_archive, expected, tmp):
             return f"{name}: bearc failed on {file}\n{res.stderr if res else 'timed out'}"
         outs.append(out)
     exe = Path(tmp) / f"linked-{index}"
-    res = step([CC, *outs, "-o", exe])
+    if by_bearc:
+        res = step([BEARC, files[0], *opt, *outs[1:], "-o", exe], cwd=TEST_ROOT)
+    else:
+        res = step([CC, *outs, "-o", exe])
     if res is None or res.returncode != 0:
         return f"{name}: link failed\n{res.stderr if res else 'timed out'}"
+    res = step([exe])
+    if res is None:
+        return f"{name}: executable timed out"
+    if res.returncode != expected:
+        return f"{name}: expected exit code {expected}, got {res.returncode}"
+    return None
+
+
+def build_c_objects(c_dir):
+    c_dir.mkdir()
+    for name in ("outer", "inner"):
+        src, obj = TEST_ROOT / C_LINK_DIR / f"{name}.c", c_dir / f"{name}.o"
+        subprocess.run([CC, "-c", src, "-o", obj], check=True)
+        subprocess.run(["ar", "rcs", c_dir / f"lib{name}.a", obj], check=True)
+
+
+def run_c_linked(index, args, expected, c_dir, tmp):
+    name = " ".join(args)
+    args = [a.format(main=f"{C_LINK_DIR}/main.br", dir=c_dir) for a in args]
+    exe = Path(tmp) / f"c-linked-{index}"
+    res = step([BEARC, "-o", exe, *args], cwd=TEST_ROOT)
+    if res is None:
+        return f"{name}: bearc timed out"
+    if expected is None:
+        # and not from a crash
+        refused = res.returncode > 0 and not exe.exists()
+        return None if refused else f"{name}: expected an error, got {res.returncode}"
+    if res.returncode != 0:
+        return f"{name}: bearc exited with {res.returncode}\n{res.stdout}{res.stderr}"
     res = step([exe])
     if res is None:
         return f"{name}: executable timed out"
@@ -369,14 +434,23 @@ def main():
             for i, (args, expected, *stdout) in enumerate(cases)
         ]
         linked = [
-            (opt, files, as_archive, expected)
+            (opt, files, as_archive, by_bearc, expected)
             for opt in OPT_LEVELS
             for as_archive in (False, True)
+            for by_bearc in (False, True)
             for files, expected in LINK_TESTS
         ]
         jobs += [
-            pool.submit(run_linked, i, opt, files, as_archive, expected, tmp)
-            for i, (opt, files, as_archive, expected) in enumerate(linked)
+            pool.submit(run_linked, i, opt, files, as_archive, by_bearc, expected, tmp)
+            for i, (opt, files, as_archive, by_bearc, expected) in enumerate(linked)
+        ]
+        c_dir = Path(tmp) / "c"
+        build_c_objects(c_dir)
+        c_linked = [(args, 42) for args in C_LINK_TESTS]
+        c_linked += [(args, None) for args in BAD_LINK_TESTS]
+        jobs += [
+            pool.submit(run_c_linked, i, args, expected, c_dir, tmp)
+            for i, (args, expected) in enumerate(c_linked)
         ]
         failures = collect("cg tests", jobs)
 

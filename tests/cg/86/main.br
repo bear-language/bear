@@ -1,0 +1,5 @@
+extern C {
+    fn cg86_outer(i32 n) -> i32;
+}
+
+fn main() -> i32 { return cg86_outer(20); }
