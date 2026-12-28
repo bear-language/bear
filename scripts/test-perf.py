@@ -233,6 +233,17 @@ def count_loc(files) -> int:
     return sum(p.read_text(encoding="utf-8").count("\n") for p in files)
 
 
+def take_files(files, target: int):
+    """the first of `files` that add up to at least `target` LoC"""
+    taken, loc = [], 0
+    for path in files:
+        if loc >= target:
+            break
+        taken.append(path)
+        loc += count_loc([path])
+    return taken
+
+
 def groups(args):
     return [
         ("hir", HIR_SOURCES, args.hir_loc, "check"),
@@ -287,6 +298,8 @@ def generate(args, usable, seed: int, verbose: bool = True):
         print("samples:\nlarge:")
     files, manifest = write_groups(args, usable, rng, 1.0, OUT_DIR, verbose)
     roots = write_roots(files, OUT_DIR)
+    opt_files = take_files(files["std"], args.opt_loc // 2) + take_files(files["cg"], args.opt_loc // 2)
+    roots["codegen-opt"] = (write_root("build_opt.br", opt_files), count_loc(opt_files))
     small = [name for name in args.modes if name in SMALL]
     if small:
         roots |= generate_small(usable["hir"], small, rng)
@@ -333,6 +346,8 @@ MODES = {
     "parse": ("all", ["--parse-only", "--lib"]),
     "check": ("all", ["--check", "--lib"]),
     "build": ("codegen", ["--emit-obj", "--lib", "-o", str(OUT_DIR / "build.o")]),
+    "build-g": ("codegen", ["--emit-obj", "--lib", "-g", "-o", str(OUT_DIR / "build.o")]),
+    "build-O2": ("codegen-opt", ["--emit-obj", "--lib", "-O2", "-o", str(OUT_DIR / "build.o")]),
     "check-err": ("errors", ["--check", "--lib"]),
 }
 # the large modes again, scaled up, 1 rep each
@@ -466,6 +481,7 @@ def main():
     parser.add_argument("--std-loc", type=int, default=100_000)
     parser.add_argument("--cg-loc", type=int, default=100_000)
     parser.add_argument("--hir-err-loc", type=int, default=100_000)
+    parser.add_argument("--opt-loc", type=int, default=50_000, help="LoC built by build-O2, half std and half cg")
     parser.add_argument("--file-loc", type=int, default=5_000)
     parser.add_argument("--reps", type=int, default=5)
     parser.add_argument("--huge-loc", type=int, default=5_000_000, help="LoC checked by the huge-* modes")
