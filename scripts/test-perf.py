@@ -9,8 +9,6 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -18,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIR = ROOT / "build"
 BEARC = BUILD_DIR / "bearc" / "bearc"
 OUT_DIR = ROOT / "build-perf" / "src"
+SPAWN_RSS = ROOT / "build-perf" / "spawn_rss"
+CC = os.environ.get("CC", "cc")
 SMALL_DIR = OUT_DIR / "small"
 HUGE_DIR = OUT_DIR / "huge"
 WORKERS = os.cpu_count() or 1
@@ -49,9 +49,11 @@ class Sample:
 
 
 def build():
+    SPAWN_RSS.parent.mkdir(parents=True, exist_ok=True)
     for cmd in (
         ["cmake", "-S", ROOT, "-B", BUILD_DIR, "-DCMAKE_BUILD_TYPE=Release"],
         ["cmake", "--build", BUILD_DIR, "--target", "bearc", f"-j{WORKERS}"],
+        [CC, "-O2", Path(__file__).resolve().parent / "spawn_rss.c", "-o", SPAWN_RSS],
     ):
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
@@ -320,27 +322,24 @@ def generate(args, usable, seed: int, verbose: bool = True):
 
 
 def run_once(cmd, timeout: int):
+    """spawned through spawn_rss, which reports bearc's own peak RSS and times it"""
     log = tempfile.TemporaryFile("w+", encoding="utf-8")
-    start = time.perf_counter()
-    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
-    # block on the exit (polling would round short runs up to the poll interval), killing at timeout
-    killer = threading.Timer(timeout, proc.kill)
-    killer.start()
-    _, status, usage = os.wait4(proc.pid, 0)
-    elapsed = time.perf_counter() - start
-    killer.cancel()
-    if elapsed >= timeout:
+    with tempfile.NamedTemporaryFile("r", encoding="utf-8") as result:
+        subprocess.run([SPAWN_RSS, result.name, str(timeout), *map(str, cmd)], stdout=log,
+                       stderr=subprocess.STDOUT, check=True)
+        fields = result.read().split()
+    if fields == ["timeout"]:
         log.close()
         return None
-    proc.returncode = os.waitstatus_to_exitcode(status)
+    elapsed, maxrss, status = float(fields[0]), int(fields[1]), int(fields[2])
+    returncode = os.waitstatus_to_exitcode(status)
     log.seek(0)
     found = ERRORS.search(ANSI.sub("", log.read()))
     log.close()
     errors = int(found.group(1)) if found else 0
-    if proc.returncode < 0:
-        errors = f"sig{-proc.returncode}"
-    return elapsed, usage.ru_maxrss / RSS_PER_MB, errors
-
+    if returncode < 0:
+        errors = f"sig{-returncode}"
+    return elapsed, maxrss / RSS_PER_MB, errors
 
 MODES = {
     "parse": ("all", ["--parse-only", "--lib"]),

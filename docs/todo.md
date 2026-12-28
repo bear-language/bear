@@ -150,8 +150,6 @@
 
 #### chores
 - [ ] fix highlighting of "\\\\" in bear.nvim
-- [ ] tests: 
-    - [ ] fix peak broken peak RSS stats on small program perf tests on linux
 
 #### lexer & parser
 - [ ] improve numerical literal handling 
