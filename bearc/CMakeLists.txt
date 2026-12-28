@@ -103,6 +103,7 @@ set(SRC
     src/compiler/codegen/llvm/c_abi.cpp
     src/compiler/codegen/llvm/exec.cpp
     src/compiler/codegen/llvm/debug_info.cpp
+    src/compiler/codegen/llvm/split.cpp
 )
 
 set(TEST_SRC

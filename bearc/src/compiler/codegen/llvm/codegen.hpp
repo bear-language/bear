@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifndef BEARC_COMPILER_BACKENDS_LLVM_HPP
 #define BEARC_COMPILER_BACKENDS_LLVM_HPP
@@ -104,6 +105,7 @@ class CodeGen {
     llvm::IRBuilder<> builder;
     StrGlobalCache str_globals;
     FunctionMap functions;
+    std::vector<hir::DefId> functions_to_lower;
     ConstGlobalMap const_globals;
     StaticGlobalMap static_globals;
     StructTypeMap struct_types;
@@ -173,6 +175,8 @@ class CodeGen {
     [[nodiscard]] FnState& get_fn_state() { return fn_state; }
 
     [[nodiscard]] FunctionMap& get_functions() { return functions; }
+
+    void queue_function(hir::DefId did) { functions_to_lower.push_back(did); }
 
     [[nodiscard]] ConstGlobalMap& get_const_globals() { return const_globals; }
 

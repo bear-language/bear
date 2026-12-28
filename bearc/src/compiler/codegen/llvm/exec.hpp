@@ -13,7 +13,8 @@
 
 namespace codegen {
 
-void declare_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
+/// only declares functions that are kept even if unused
+void declare_root_function(CodeGen& cg, hir::DefId did, bool is_entry_main);
 
 void lower_exported_globals(CodeGen& cg);
 

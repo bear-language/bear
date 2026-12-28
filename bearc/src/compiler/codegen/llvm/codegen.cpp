@@ -9,6 +9,7 @@
 #include "compiler/codegen/llvm/codegen.hpp"
 #include "compiler/codegen/llvm/debug_info.hpp"
 #include "compiler/codegen/llvm/exec.hpp"
+#include "compiler/codegen/llvm/split.hpp"
 #include "compiler/hir/context.hpp"
 #include "compiler/hir/def.hpp"
 #include "compiler/hir/exec.hpp"
@@ -17,8 +18,8 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
-#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -42,10 +43,10 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/thread.h"
+#include "llvm/Support/xxhash.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Triple.h"
-#include "llvm/Transforms/Utils/SplitModule.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -100,9 +101,14 @@ std::unique_ptr<llvm::TargetMachine> CodeGen::make_target_machine() const {
         llvm::CodeGenOptLevel::None, llvm::CodeGenOptLevel::Less, llvm::CodeGenOptLevel::Default,
         llvm::CodeGenOptLevel::Aggressive};
     const llvm::TargetOptions opts;
-    return std::unique_ptr<llvm::TargetMachine>{
+    std::unique_ptr<llvm::TargetMachine> tm{
         target->createTargetMachine(mod->getTargetTriple(), "generic", "", opts, llvm::Reloc::PIC_,
                                     std::nullopt, cg_opt_levels.at(args.opt_level))};
+    // use FastISel, it's faster
+    if (args.opt_level == 0 && mod->getTargetTriple().isAArch64()) {
+        tm->setGlobalISel(false);
+    }
+    return tm;
 }
 
 void CodeGen::lower_functions() {
@@ -110,15 +116,16 @@ void CodeGen::lower_functions() {
     const auto is_entry_main = [&maybe_main](hir::DefId did) {
         return maybe_main.has_value() && maybe_main.as_id() == did;
     };
-    functions.reserve(ctx.function_defs().size());
     for (const hir::DefId did : ctx.function_defs()) {
-        declare_function(*this, did, is_entry_main(did));
+        declare_root_function(*this, did, is_entry_main(did));
     }
     lower_exported_globals(*this);
-    for (const hir::DefId did : ctx.function_defs()) {
+    // grows as it's lowered
+    for (size_t i = 0; i < functions_to_lower.size(); ++i) {
         if (lowering_failed) {
             return;
         }
+        const hir::DefId did = functions_to_lower[i];
         lower_function(*this, did, is_entry_main(did));
     }
     if (maybe_main.has_value() && !lowering_failed) {
@@ -430,6 +437,12 @@ void CodeGen::optimize() {
     mpm.run(*mod, mam);
 }
 
+static std::string unique_local_suffix(const char* input_file_name) {
+    std::error_code ec;
+    const std::filesystem::path path = std::filesystem::absolute(input_file_name, ec);
+    return "." + llvm::utohexstr(llvm::xxh3_64bits(ec ? input_file_name : path.string()), true);
+}
+
 static bool emit_object_to(llvm::TargetMachine& tm, llvm::Module& m, llvm::raw_pwrite_stream& out) {
     llvm::legacy::PassManager pm;
     if (tm.addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
@@ -440,46 +453,49 @@ static bool emit_object_to(llvm::TargetMachine& tm, llvm::Module& m, llvm::raw_p
     return false;
 }
 
-/// one object per partition, emitted in parallel when the module is big enough to split
+/// one object per part, emitted in parallel
 bool CodeGen::emit_objects(llvm::SmallVectorImpl<llvm::SmallVector<char, 0>>& objs) {
     static constexpr size_t MIN_FNS_PER_PART = 256;
     const size_t fn_cnt
         = llvm::count_if(*mod, [](const llvm::Function& f) { return !f.isDeclaration(); });
-    const unsigned part_cnt = std::clamp<size_t>(
-        fn_cnt / MIN_FNS_PER_PART, 1, std::max(1u, llvm::thread::hardware_concurrency()));
+    const size_t max_parts = args.flags[CLI_FLAG_SINGLE_THREAD]
+                                 ? 1
+                                 : std::max(1u, llvm::thread::hardware_concurrency());
+    const unsigned part_cnt = std::clamp<size_t>(fn_cnt / MIN_FNS_PER_PART, 1, max_parts);
     if (part_cnt == 1) {
         llvm::raw_svector_ostream out{objs.emplace_back()};
         return emit_object_to(*target_machine, *mod, out);
     }
 
-    // each part goes through bitcode into its own context, since contexts aren't thread safe
+    const ModuleSplit split = split_module(
+        *mod, part_cnt, building_for_linking() ? unique_local_suffix(args.input_file_name) : "");
+
+    // contexts aren't thread safe, so each part gets its own
+    llvm::SmallVector<char, 0> bitcode;
+    {
+        llvm::BitcodeWriter writer{bitcode};
+        writer.writeModule(*mod);
+        writer.writeStrtab();
+    }
     objs.resize(part_cnt);
-    llvm::SmallVector<llvm::SmallVector<char, 0>> bitcodes(part_cnt);
     llvm::SmallVector<llvm::thread> threads{};
     std::atomic<bool> failed{false};
-    const auto emit_part = [&](std::unique_ptr<llvm::Module> part) {
-        const size_t idx = threads.size();
-        llvm::raw_svector_ostream bitcode{bitcodes[idx]};
-        llvm::WriteBitcodeToFile(*part, bitcode);
-        threads.emplace_back(utils::COMPILER_THREAD_STACK, [&, idx, tm = make_target_machine()] {
+    for (auto part = 0u; part < part_cnt; ++part) {
+        threads.emplace_back(utils::COMPILER_THREAD_STACK, [&, part] {
             llvm::LLVMContext part_ctx;
-            auto part_mod = llvm::parseBitcodeFile(
-                llvm::MemoryBufferRef{llvm::StringRef{bitcodes[idx].data(), bitcodes[idx].size()},
-                                      "part"},
-                part_ctx);
+            const auto part_mod = load_part(
+                llvm::MemoryBufferRef{llvm::StringRef{bitcode.data(), bitcode.size()}, "part"},
+                part_ctx, split, part);
             if (!part_mod) {
-                llvm::consumeError(part_mod.takeError());
                 failed = true;
                 return;
             }
-            llvm::raw_svector_ostream out{objs[idx]};
-            if (emit_object_to(*tm, **part_mod, out)) {
+            llvm::raw_svector_ostream out{objs[part]};
+            if (emit_object_to(*make_target_machine(), *part_mod, out)) {
                 failed = true;
             }
         });
-    };
-    // splitting up locals makes them global, where they could clash with another object's
-    llvm::SplitModule(*mod, part_cnt, emit_part, building_for_linking());
+    }
     for (auto& t : threads) {
         t.join();
     }

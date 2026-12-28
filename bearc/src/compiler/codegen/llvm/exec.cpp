@@ -1163,10 +1163,13 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
             set_linkage(cg, fn, linkage_for(cg, did));
         }
     }
-    // like clang at -O0, keep every definition out of the optimizer
-    if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
-        fn->addFnAttr(llvm::Attribute::NoInline);
-        fn->addFnAttr(llvm::Attribute::OptimizeNone);
+    if (fn_def.body.has_value()) {
+        cg.queue_function(did);
+        // like clang at -O0, keep every definition out of the optimizer
+        if (cg.get_args().opt_level == 0) {
+            fn->addFnAttr(llvm::Attribute::NoInline);
+            fn->addFnAttr(llvm::Attribute::OptimizeNone);
+        }
     }
     if (c_sig.has_value()) {
         fn->setAttributes(c_sig->attrs.addFnAttributes(
@@ -1211,8 +1214,7 @@ llvm::Function* function_for(CodeGen& cg, DefId did) {
     if (const auto it = cg.get_functions().find(did.raw()); it != cg.get_functions().end()) {
         return it->second;
     }
-    if (!is_runtime_function(cg, did)
-        || cg.get_hir_context().def(did).as<DefFunction>().body.has_value()) {
+    if (!is_runtime_function(cg, did)) {
         return nullptr;
     }
     return create_function(cg, did, false);
@@ -2234,9 +2236,14 @@ void lower_entry_wrapper(CodeGen& cg, DefId main_did) {
     b.CreateRet(result);
 }
 
-void declare_function(CodeGen& cg, DefId did, bool is_entry_main) {
-    if (is_runtime_function(cg, did)
-        && cg.get_hir_context().def(did).as<DefFunction>().body.has_value()) {
+void declare_root_function(CodeGen& cg, DefId did, bool is_entry_main) {
+    const Def& def = cg.get_hir_context().def(did);
+    if (!is_runtime_function(cg, did) || def.as<DefFunction>().body.empty()) {
+        return;
+    }
+    // C functions can also be used by name
+    if (is_entry_main || def.abi == abi_lang::c
+        || !llvm::GlobalValue::isLocalLinkage(linkage_for(cg, did))) {
         create_function(cg, did, is_entry_main);
     }
 }
