@@ -1,14 +1,33 @@
 #include <stdarg.h>
 #include <stddef.h>
 
-typedef struct { float x, y; } Vec2;
-typedef struct { double d; int i; } Mixed;
-typedef struct { unsigned char r, g, b; } Rgb;
-typedef struct { long long v[4]; } Big;
-typedef struct { Vec2 pos; Rgb color; } Nested;
-typedef struct {} Empty;
-typedef union { int i; float f; } Num;
-typedef struct { const char* ptr; size_t len; } Str;
+typedef struct {
+    float x, y;
+} Vec2;
+typedef struct {
+    double d;
+    int i;
+} Mixed;
+typedef struct {
+    unsigned char r, g, b;
+} Rgb;
+typedef struct {
+    long long v[4];
+} Big;
+typedef struct {
+    Vec2 pos;
+    Rgb color;
+} Nested;
+typedef struct {
+} Empty;
+typedef union {
+    int i;
+    float f;
+} Num;
+typedef struct {
+    const char* ptr;
+    size_t len;
+} Str;
 
 Vec2 cg88_vec2(Vec2 a, Vec2 b) { return (Vec2){a.x + b.x, a.y + b.y}; }
 Mixed cg88_mixed(Mixed m) { return (Mixed){m.d + 0.5, m.i + 1}; }

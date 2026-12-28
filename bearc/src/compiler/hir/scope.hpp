@@ -9,8 +9,8 @@
 #ifndef COMPILER_HIR_SCOPE_HPP
 #define COMPILER_HIR_SCOPE_HPP
 
-#include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/indexing.hpp"
+#include "compiler/hir/inline_id_map.hpp"
 #include "compiler/hir/span.hpp"
 #include "compiler/hir/variant_helpers.hpp"
 #include "utils/data_arena.hpp"
@@ -89,9 +89,7 @@ class MoveMap {
         return {};
     }
     template <class F> void for_each_local_move(F&& f) const {
-        defs_to_execs.for_each([&f](const auto entry) {
-            f(entry.key(), as_result(entry.val()));
-        });
+        defs_to_execs.for_each([&f](const auto entry) { f(entry.key(), as_result(entry.val())); });
         defs_to_exec_slices.for_each(
             [&f](const auto entry) { f(entry.key(), MoveResult{entry.val()}); });
     }

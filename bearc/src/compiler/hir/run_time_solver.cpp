@@ -390,8 +390,6 @@ static MoveMapId snapshot_moves(Context& context, MoveMapId from, MoveMapId unti
                     .sid = context.symbol_id(replacement_str),
                 }));
         }
-        const Type& from_ty = context.type(maybe_tid.as_id());
-
         const Exec& exec = context.exec(maybe_eid.as_id());
 
         // recommend ^mut over ^
@@ -2563,13 +2561,19 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
 
     // an anonymous struct whose `invoke` method is the closure's body
     const ScopeId methods_scope = context.make_small_scope(lctx.scope, span);
-    const DefId struct_did = context.register_compt_def(
-        context.symbol_id<"closure">(), span, {},
-        DefStruct{.scope = methods_scope, .closure_in = fn_did, .closure_idx = closure_cnt++});
+    const DefId struct_did = context.register_compt_def(context.symbol_id<"closure">(), span, {},
+                                                        DefStruct{.scope = methods_scope,
+                                                                  .ordered_members = {},
+                                                                  .contracts = {},
+                                                                  .original = {},
+                                                                  .maybe_generic_args = {},
+                                                                  .closure_in = fn_did,
+                                                                  .closure_idx = closure_cnt++});
     llvm::SmallVector<DefId> no_members{};
     context.register_ordered_defs(struct_did, no_members);
     context.defs_to_scopes().insert(struct_did, methods_scope);
-    const TypeId struct_tid = context.emplace_type(TypeStruct{.def_id = struct_did}, span, false);
+    const TypeId struct_tid
+        = context.emplace_type(TypeStruct{.def_id = struct_did, .gen_args_slice = {}}, span, false);
 
     const SymbolId invoke_sid = context.symbol_id<"invoke">();
     const DefId invoke_did = context.register_def(invoke_sid, span, struct_did);
@@ -4192,7 +4196,7 @@ OptId<ExecId> RuntimeSolver::handle_arithmetic_logical_or_bool_binary(FileId fid
         const Exec& lhs_exec = context.exec(lhs.as_id());
         if (lhs_exec.holds<ExecConst>()) {
             const std::optional<ExecConst> econst
-                = lhs_exec.as<ExecConst>().try_safe_convert_to(context, builtin_type::boolean);
+                = lhs_exec.as<ExecConst>().try_safe_convert_to(builtin_type::boolean);
             if (econst.has_value()) {
                 const bool bval = econst.value().as<bool>();
                 // false && ____ => always false
@@ -4263,7 +4267,7 @@ bool RuntimeSolver::guard_compt_rhs_operand(builtin_type lhs_bt, binary_op op, E
 
     if (op == binary_op::left_bitshift || op == binary_op::right_shift) {
         const HirSize bits = context.layout_for_type(context.type_for_builtin(lhs_bt)).width * 8;
-        const auto maybe_amount = rhs_val.try_safe_convert_to(context, builtin_type::i64);
+        const auto maybe_amount = rhs_val.try_safe_convert_to(builtin_type::i64);
         if (!maybe_amount.has_value() || maybe_amount.value().as<int64_t>() < 0
             || std::cmp_greater_equal(maybe_amount.value().as<int64_t>(), bits)) {
             context.emplace_diagnostic_with_message_value(
@@ -4338,7 +4342,7 @@ OptId<ExecId> RuntimeSolver::solve_binary_exec(ExecId lhs_eid, binary_op op, Exe
             return eid;
         }
         const auto maybe_converted
-            = exec.as<ExecConst>().try_safe_convert_to(context, target.as<TypeBuiltin>().type);
+            = exec.as<ExecConst>().try_safe_convert_to(target.as<TypeBuiltin>().type);
         if (!maybe_converted.has_value()) {
             return eid;
         }

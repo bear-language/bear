@@ -1660,7 +1660,7 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
     return fn_ty->getReturnType()->isVoidTy() ? nullptr : result;
 }
 
-llvm::Value* lower_builtin_access(CodeGen& cg, ExecId eid, const ExecBuiltinAccess& access) {
+llvm::Value* lower_builtin_access(CodeGen& cg, const ExecBuiltinAccess& access) {
     if (access.kind == builtin_access::variant_discriminant) {
         const auto variant = variant_of(cg, access.from);
         llvm::Value* addr = variant ? aggregate_addr(cg, access.from) : nullptr;
@@ -1881,7 +1881,8 @@ bool lower_match_tests(CodeGen& cg, const ExecMatch& match, llvm::Value* subject
 llvm::Value* lower_match(CodeGen& cg, ExecId eid, const ExecMatch& match) {
     Context& ctx = cg.get_hir_context();
     auto& b = cg.get_builder();
-    MatchTargets targets{.end_bb = detached_block(cg, "match.end"), .result_ty = nullptr};
+    MatchTargets targets{
+        .end_bb = detached_block(cg, "match.end"), .result_ty = nullptr, .incoming = {}};
     if (match.result_tid.has_value()) {
         llvm::Type* ty = lower_type(cg, match.result_tid.as_id());
         if (!ty) {
@@ -2114,9 +2115,7 @@ llvm::Value* lower_value_impl(CodeGen& cg, ExecId eid) {
         [&](const ExecJump& t) -> llvm::Value* { return lower_jump(cg, eid, t); },
         [&](const ExecReturn& t) -> llvm::Value* { return lower_return(cg, t); },
         [&](const ExecPanic& t) -> llvm::Value* { return lower_panic(cg, eid, t); },
-        [&](const ExecBuiltinAccess& t) -> llvm::Value* {
-            return lower_builtin_access(cg, eid, t);
-        },
+        [&](const ExecBuiltinAccess& t) -> llvm::Value* { return lower_builtin_access(cg, t); },
 
         [&](const ExecFnCall& t) -> llvm::Value* { return lower_call(cg, eid, t); },
         [&](const ExecFnPtr& t) -> llvm::Value* { return lower_fn_ptr(cg, eid, t); },

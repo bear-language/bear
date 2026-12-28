@@ -53,7 +53,7 @@ template <typename T> static bool integral_fits_in(T val, builtin_type type) {
     return true;
 }
 
-std::optional<ExecConst> ExecConst::try_safe_convert_to(Context& ctx, builtin_type type) const {
+std::optional<ExecConst> ExecConst::try_safe_convert_to(builtin_type type) const {
     if (is_integral()) {
         const bool fits = std::visit(
             [type](auto val) {
@@ -68,7 +68,7 @@ std::optional<ExecConst> ExecConst::try_safe_convert_to(Context& ctx, builtin_ty
             return std::nullopt;
         }
     }
-    auto maybe_up = try_up_convert_to(ctx, type);
+    auto maybe_up = try_up_convert_to(type);
     return maybe_up.has_value() ? maybe_up : try_down_convert_to(type);
 }
 
@@ -80,14 +80,13 @@ std::optional<ExecConst> ExecConst::try_cast_to(Context& ctx, builtin_type type)
     // bool -> numeric is explicit only, so it is not part of the up/down conversions (which
     // back implicit conversions). go thru u8 since 0/1 fits in every numeric type
     if (holds<bool>() && type != builtin_type::boolean) {
-        return ExecConst{ConstantValue{static_cast<uint8_t>(as<bool>())}}.try_up_convert_to(ctx,
-                                                                                            type);
+        return ExecConst{ConstantValue{static_cast<uint8_t>(as<bool>())}}.try_up_convert_to(type);
     }
-    auto maybe_up = try_up_convert_to(ctx, type);
+    auto maybe_up = try_up_convert_to(type);
     return maybe_up.has_value() ? maybe_up : try_down_convert_to(type);
 }
 
-std::optional<ExecConst> ExecConst::try_up_convert_to(Context& ctx, builtin_type type) const {
+std::optional<ExecConst> ExecConst::try_up_convert_to(builtin_type type) const {
     using OptConst = std::optional<ExecConst>;
     auto to_optconst
         = +[](ConstantValue constval) -> OptConst { return OptConst{ExecConst{constval}}; };

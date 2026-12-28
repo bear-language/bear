@@ -178,7 +178,6 @@ llvm::DIType* di_union_type(CodeGen& cg, TypeId tid) {
     if (!union_ty) {
         return nullptr;
     }
-    const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const Def& def = ctx.def(did);
     llvm::DICompositeType* di_union = di.builder->createUnionType(
         di.cu, union_ty->getName(), di_file_for_span(cg, def.span), dwarf_line(def.span),

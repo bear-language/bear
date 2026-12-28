@@ -110,15 +110,6 @@ static ast_expr_t* parse_requires_clause(parser_t* p) {
     return parser_match_token(p, TOK_REQUIRES) ? parse_expr_before_opening_brace(p) : NULL;
 }
 
-static ast_stmt_t* parser_sync_stmt_until(parser_t* p, token_type_e tok_type) {
-    token_range_t range = parser_sync_until(p, tok_type);
-    ast_stmt_t* dummy_stmt = parser_alloc_stmt(p);
-    dummy_stmt->type = AST_STMT_INVALID;
-    dummy_stmt->first = range.first;
-    dummy_stmt->last = range.last;
-    return dummy_stmt;
-}
-
 ast_stmt_t* parse_stmt(parser_t* p) {
     token_t* first_tkn = parser_peek(p);
     token_type_e next_type = first_tkn->type;

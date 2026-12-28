@@ -167,9 +167,7 @@ class IdHashMap {
 
         Iter(const Slot* curr, const Slot* end) noexcept : curr{curr}, end{end} { skip_empty(); }
 
-        Entry operator*() const noexcept {
-            return Entry{K{curr->key}, id_from_raw<V>(curr->val)};
-        }
+        Entry operator*() const noexcept { return Entry{K{curr->key}, id_from_raw<V>(curr->val)}; }
 
         Iter& operator++() noexcept {
             ++curr;

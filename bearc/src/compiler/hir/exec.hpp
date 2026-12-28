@@ -381,8 +381,7 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
     SymbolId to_symbol_id(Context& ctx) const;
 
     // returns none if conversion fails, diagnostics must be reported outside of this method
-    [[nodiscard]] std::optional<ExecComptConstant> try_safe_convert_to(Context& ctx,
-                                                                       builtin_type type) const;
+    [[nodiscard]] std::optional<ExecComptConstant> try_safe_convert_to(builtin_type type) const;
 
     // conversion for explicit `as` casts
     // - superset of try_safe_convert_to: also allows conversions that must never happen implicitly
@@ -395,8 +394,7 @@ struct ExecComptConstant : NodeWithVariantValue<ExecComptConstant> {
     /// a raw `char` would quietly become an `int32_t`; cast it to `uint8_t`
     template <std::same_as<char> T> ExecComptConstant(T) = delete;
 
-    [[nodiscard]] std::optional<ExecComptConstant> try_up_convert_to(Context& ctx,
-                                                                     builtin_type type) const;
+    [[nodiscard]] std::optional<ExecComptConstant> try_up_convert_to(builtin_type type) const;
     [[nodiscard]] std::optional<ExecComptConstant> try_down_convert_to(builtin_type type) const;
 
     [[nodiscard]] bool has_binary_op(binary_op op) const;

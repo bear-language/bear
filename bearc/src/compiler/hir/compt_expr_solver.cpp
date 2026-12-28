@@ -709,8 +709,7 @@ ComptExprSolver::solve_builtin_compt_expr(FileId fid, ScopeId scope, const ast_e
             return emplace_e(maybe_value.value());
         }
 
-        auto maybe_converted
-            = maybe_value.value().try_safe_convert_to(context, into_builtin.value());
+        auto maybe_converted = maybe_value.value().try_safe_convert_to(into_builtin.value());
 
         if (!maybe_converted.has_value()) {
             auto from_builtin = maybe_value.value().type_builtin();
@@ -1428,10 +1427,10 @@ void ComptExprSolver::guard_try_converge_types(ExecConst& lhs_val, binary_op op,
         const bool use_rhs_type = rhs_val.has_binary_op(op);
         // prefer lhs
         if (use_lhs_type) {
-            auto maybe_converted_rhs = rhs_val.try_safe_convert_to(context, lhs_val.type_builtin());
+            auto maybe_converted_rhs = rhs_val.try_safe_convert_to(lhs_val.type_builtin());
             rhs_val = maybe_converted_rhs.has_value() ? maybe_converted_rhs.value() : rhs_val;
         } else if (use_rhs_type) {
-            auto maybe_converted_lhs = lhs_val.try_safe_convert_to(context, rhs_val.type_builtin());
+            auto maybe_converted_lhs = lhs_val.try_safe_convert_to(rhs_val.type_builtin());
             lhs_val = maybe_converted_lhs.has_value() ? maybe_converted_lhs.value() : lhs_val;
         }
     }
@@ -1596,8 +1595,8 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
 
     // converge types to BOOL, if possible
 
-    auto maybe_converted_lhs = lhs_val.try_safe_convert_to(context, builtin_type::boolean);
-    auto maybe_converted_rhs = rhs_val.try_safe_convert_to(context, builtin_type::boolean);
+    auto maybe_converted_lhs = lhs_val.try_safe_convert_to(builtin_type::boolean);
+    auto maybe_converted_rhs = rhs_val.try_safe_convert_to(builtin_type::boolean);
 
     auto do_no_bool = [this](const Exec& exec) {
         context.emplace_diagnostic_with_message_value(
@@ -2364,7 +2363,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
             const Exec& lhs_exec = context.exec(lhs.as_id());
             if (lhs_exec.holds<ExecConst>()) {
                 const std::optional<ExecConst> econst
-                    = lhs_exec.as<ExecConst>().try_safe_convert_to(context, builtin_type::boolean);
+                    = lhs_exec.as<ExecConst>().try_safe_convert_to(builtin_type::boolean);
                 if (econst.has_value()) {
                     const bool bval = econst.value().as<bool>();
                     // false && ____ => always false
@@ -2666,7 +2665,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
             return {}; // poisoned
         }
         sid_slice = context.symbol_slice(has_ctr.contract->expr.generic_id.slice);
-        const HirSize prior_diag_cnt = context.diagnostic_count();
+        const auto prior_diag_cnt = context.diagnostic_count();
         maybe_did = context.look_up_scoped_type_generic(
             def_visitor, scope, sid_slice, contract_id_span, maybe_generic_args.as_id());
         if (maybe_did.empty() && context.diagnostic_count() != prior_diag_cnt) {

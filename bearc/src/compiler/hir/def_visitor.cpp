@@ -58,10 +58,10 @@ OptId<TypeId> try_type_for_type_def(Context& context, DefId did) {
         return context.def(did).as<DefDeftype>().type;
     }
     if (context.is_struct(did)) {
-        return context.emplace_type(TypeStruct{.def_id = did}, span, false);
+        return context.emplace_type(TypeStruct{.def_id = did, .gen_args_slice = {}}, span, false);
     }
     if (context.is_variant(did)) {
-        return context.emplace_type(TypeVariant{.def_id = did}, span, false);
+        return context.emplace_type(TypeVariant{.def_id = did, .gen_args_slice = {}}, span, false);
     }
     if (context.is_union(did)) {
         return context.emplace_type(TypeUnion{.def_id = did}, span, false);
@@ -617,6 +617,8 @@ DefId DefVisitor::resolve_def(DefId did) {
                 DefFunction{.params = params,
                             .param_types = param_types,
                             .return_type = return_tid,
+                            .body = {},
+                            .maybe_generic_args = {},
                             .discardable = fn_decl.discardable,
                             .takes_self = maybe_self_type.has_value(),
                             .variadic = fn_decl.variadic && def.abi == abi_lang::c});
@@ -1847,7 +1849,7 @@ IdSlice<DefId> DefVisitor::resolve_contracts_for_generic_param(FileId fid, Scope
             if (maybe_generic_args.empty()) {
                 return {};
             }
-            const HirSize prior_diag_cnt = context.diagnostic_count();
+            const auto prior_diag_cnt = context.diagnostic_count();
             maybe_did = context.look_up_scoped_type_generic(*this, scope, sid_slice, span,
                                                             maybe_generic_args.as_id());
             if (maybe_did.empty() && context.diagnostic_count() != prior_diag_cnt) {
@@ -1932,7 +1934,7 @@ static Span contract_ref_span(Context& context, FileId fid, const ast_expr_t* co
             return {};
         }
         sid_slice = context.symbol_slice(contract->expr.generic_id.slice);
-        const HirSize prior_diag_cnt = context.diagnostic_count();
+        const auto prior_diag_cnt = context.diagnostic_count();
         maybe_contract_did = context.look_up_scoped_type_generic(*this, scope, sid_slice, ctr_span,
                                                                  maybe_gen_args.as_id());
         if (maybe_contract_did.empty() && context.diagnostic_count() != prior_diag_cnt) {
