@@ -1,0 +1,53 @@
+// structs crossing the C ABI
+
+struct Vec2 { f32 x; f32 y; }
+struct Mixed { f64 d; i32 i; }
+struct Rgb { u8 r; u8 g; u8 b; }
+struct Big { [4]i64 v; }
+struct Nested { Vec2 pos; Rgb color; }
+struct Empty {}
+union Num { i32 i; f32 f; }
+
+extern C {
+    fn cg88_vec2(Vec2 a, Vec2 b) -> Vec2;
+    fn cg88_mixed(Mixed m) -> Mixed;
+    fn cg88_rgb(Rgb c) -> Rgb;
+    fn cg88_big(Big b, i64 n) -> Big;
+    fn cg88_nested(Nested n) -> Nested;
+    fn cg88_num(Num n) -> Num;
+    fn cg88_empty(Empty e, i32 n) -> i32;
+    fn cg88_full(i64 a, i64 b, i64 c, i64 d, i64 e, Mixed m, str s, i64 f) -> i64;
+    fn cg88_sum(i32 n, ...) -> i32;
+    fn cg88_callbacks() -> i32;
+}
+
+export C {
+    fn cg88_bear_vec2(Vec2 v, f32 k) -> Vec2 {
+        return Vec2{.x = v.x * k, .y = v.y * k};
+    }
+    fn cg88_bear_big(Big b) -> Big {
+        return Big{.v = [100, b.v[1], b.v[2], b.v[3]]};
+    }
+    fn cg88_bear_small(i8 a, bool b) -> i8 { return a if b else 0; }
+}
+
+fn main() -> i32 {
+    Vec2 v = cg88_vec2({.x = 1, .y = 2}, {.x = 3, .y = 4});
+    if v.x != 4 || v.y != 6 { return 1; }
+    Mixed m = cg88_mixed({.d = 1.5, .i = 2});
+    if m.d != 2 || m.i != 3 { return 2; }
+    Rgb c = cg88_rgb({.r = 1, .g = 2, .b = 3});
+    if c.r != 3 || c.g != 2 || c.b != 1 { return 3; }
+    Big b = {.v = [1, 2, 3, 4]};
+    if (cg88_big(b, 10).v[3] != 14) { return 4; }
+    if b.v[3] != 4 { return 5; }
+    Nested n = cg88_nested({.pos = {.x = 1, .y = 2}, .color = {.r = 1, .g = 2, .b = 3}});
+    if n.pos.x != 2 || n.pos.y != 1 || n.color.b != 6 { return 6; }
+    if cg88_num({.i = 20}).i != 21 { return 7; }
+    if (cg88_empty(Empty{}, 5) != 5) { return 8; }
+    if cg88_full(1, 2, 3, 4, 5, m, "abc", 6) != 27 { return 9; }
+    if cg88_sum(2, b, c, b, c) != 32 { return 10; }
+    if cg88_bear_vec2(v, 2).y != 12 { return 11; }
+    if cg88_callbacks() != 0 { return 12; }
+    return 42;
+}

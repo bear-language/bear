@@ -7,6 +7,7 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "compiler/codegen/llvm/exec.hpp"
+#include "compiler/codegen/llvm/c_abi.hpp"
 #include "compiler/codegen/llvm/codegen.hpp"
 #include "compiler/codegen/llvm/debug_info.hpp"
 #include "compiler/codegen/llvm/value.hpp"
@@ -607,6 +608,8 @@ std::optional<Place> lower_deref_place(CodeGen& cg, ExecId eid, const ExecDeref&
 
 llvm::GlobalVariable* global_for(CodeGen& cg, DefId did);
 
+llvm::Constant* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr);
+
 bool has_static_storage(CodeGen& cg, DefId did) {
     Context& ctx = cg.get_hir_context();
     const Def& def = ctx.def(did);
@@ -940,6 +943,27 @@ llvm::Value* lower_jump(CodeGen& cg, ExecId eid, const ExecJump& jump) {
     return nullptr;
 }
 
+llvm::Value* lower_c_return_value(CodeGen& cg, llvm::Value* value, const CAbiValue& c_ret) {
+    if (c_ret.how != CAbiValue::pass::direct) {
+        return nullptr;
+    }
+    if (c_ret.coerced == c_ret.type) {
+        return value;
+    }
+    auto& b = cg.get_builder();
+    llvm::Value* addr = is_mem_type(c_ret.type) ? value : materialize(cg, value, c_ret.type);
+    llvm::SmallVector<llvm::Value*, 2> parts{};
+    load_c_parts(cg, c_ret, addr, parts);
+    if (!c_ret.coerced->isStructTy()) {
+        return parts.front();
+    }
+    llvm::Value* result = llvm::PoisonValue::get(c_ret.coerced);
+    for (auto i = 0u; i < parts.size(); ++i) {
+        result = b.CreateInsertValue(result, parts[i], i);
+    }
+    return result;
+}
+
 llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
     auto& b = cg.get_builder();
     llvm::Value* value = nullptr;
@@ -954,6 +978,9 @@ llvm::Value* lower_return(CodeGen& cg, const ExecReturn& ret) {
                     Place{.addr = cg.get_fn_state().sret,
                           .type = mem_type_of(cg, ret.return_value.as_id())});
         value = nullptr;
+    }
+    if (const auto& c_ret = cg.get_fn_state().c_ret; value && c_ret.has_value()) {
+        value = lower_c_return_value(cg, value, c_ret.value());
     }
     if (!value && cg.get_fn_state().is_entry_main) {
         value = b.getInt32(0);
@@ -1080,6 +1107,15 @@ void set_linkage(CodeGen& cg, llvm::GlobalObject* object, llvm::GlobalValue::Lin
     }
 }
 
+bool crosses_in_memory(CodeGen& cg, const DefFunction& fn_def) {
+    Context& ctx = cg.get_hir_context();
+    return (fn_def.return_type.has_value()
+            && is_mem_type(lower_type(cg, fn_def.return_type.as_id())))
+           || llvm::any_of(fn_def.param_types, [&](const auto tidx) {
+                  return is_mem_type(lower_type(cg, ctx.type_id(tidx)));
+              });
+}
+
 llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     Context& ctx = cg.get_hir_context();
     auto& b = cg.get_builder();
@@ -1099,14 +1135,13 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         return nullptr;
     }
-    if (fn_def.body.empty()) {
-        bool crosses_c_abi = fn_def.return_type.has_value()
-                             && ctx.type(fn_def.return_type.as_id()).holds<TypeStruct>();
-        for (const auto tidx : fn_def.param_types) {
-            crosses_c_abi |= ctx.type(ctx.type_id(tidx)).holds<TypeStruct>();
-        }
-        if (crosses_c_abi) {
-            cg.report_unsupported_def(did, "structs crossing the C ABI");
+    std::optional<CSignature> c_sig{};
+    if (is_c_function(cg, did) && !is_entry_main) {
+        c_sig = c_signature_for(cg, did);
+        if (c_sig.has_value()) {
+            fn_ty = c_sig->fn_ty;
+        } else if (crosses_in_memory(cg, fn_def)) {
+            cg.report_unsupported_def(did, "C functions with these types");
             return nullptr;
         }
     }
@@ -1130,6 +1165,13 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     if (cg.get_args().opt_level == 0 && !fn_def.body.empty()) {
         fn->addFnAttr(llvm::Attribute::NoInline);
         fn->addFnAttr(llvm::Attribute::OptimizeNone);
+    }
+    if (c_sig.has_value()) {
+        fn->setAttributes(c_sig->attrs.addFnAttributes(
+            cg.get_llvm_context(),
+            llvm::AttrBuilder{cg.get_llvm_context(), fn->getAttributes().getFnAttrs()}));
+        cg.get_functions()[did.raw()] = fn;
+        return fn;
     }
     const llvm::DataLayout& dl = cg.get_llvm_mod().getDataLayout();
     const unsigned sret = fn_ty->getNumParams() - fn_def.params.len();
@@ -1314,15 +1356,7 @@ llvm::Constant* lower_constant(CodeGen& cg, ExecId eid) {
         return fit_struct_constant(cg, lowered->type, elems);
     }
     if (exec.holds<ExecFnPtr>()) {
-        llvm::Function* fn = function_for(cg, exec.as<ExecFnPtr>().func_def_id);
-        if (fn && fn->isVarArg()) {
-            cg.report_unsupported(eid, "pointers to variadic functions");
-            return nullptr;
-        }
-        if (!fn && !cg.failed()) {
-            cg.report_unsupported(eid, "references to this function");
-        }
-        return fn;
+        return lower_fn_ptr(cg, eid, exec.as<ExecFnPtr>());
     }
     cg.report_unsupported(eid, "constants of this kind");
     return nullptr;
@@ -1426,8 +1460,15 @@ llvm::GlobalVariable* global_for(CodeGen& cg, DefId did) {
     return global;
 }
 
-llvm::Value* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr) {
+llvm::Constant* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr) {
     llvm::Function* fn = function_for(cg, fn_ptr.func_def_id);
+    if (fn && is_c_function(cg, fn_ptr.func_def_id)) {
+        if (const auto c_sig = c_signature_for(cg, fn_ptr.func_def_id);
+            c_sig.has_value() && c_sig->has_aggregate) {
+            cg.report_unsupported(eid, "pointers to C functions that take or return structs");
+            return nullptr;
+        }
+    }
     if (!fn && !cg.failed()) {
         cg.report_unsupported(eid, "references to this function");
     }
@@ -1436,6 +1477,106 @@ llvm::Value* lower_fn_ptr(CodeGen& cg, ExecId eid, const ExecFnPtr& fn_ptr) {
         return nullptr;
     }
     return fn;
+}
+
+bool is_fresh_memory(CodeGen& cg, ExecId eid) {
+    const Exec& exec = cg.get_hir_context().exec(eid);
+    return exec.holds<ExecFnCall>()
+           || (exec.holds_any_of<ExecListLiteral, ExecArrayInit, ExecStructInit, ExecUnionInit>()
+               && !exec.compt);
+}
+
+struct CCallResult {
+    llvm::Value* result; // may be null
+};
+
+/// - returns none if the target's C ABI isn't supported
+std::optional<CCallResult> lower_c_call(CodeGen& cg, ExecId eid, const ExecFnCall& call,
+                                        DefId func_did, llvm::Function* fn) {
+    Context& ctx = cg.get_hir_context();
+    auto& b = cg.get_builder();
+    const HirSize param_cnt = ctx.def(func_did).as<DefFunction>().params.len();
+
+    llvm::SmallVector<TypeId, 4> variadic_tids{};
+    for (HirSize i = param_cnt; i < call.args.len(); ++i) {
+        const ExecId arg_eid = ctx.exec_id(call.args.get(i));
+        const auto maybe_tid = ctx.infer_type_from_exec(arg_eid);
+        if (maybe_tid.empty()) {
+            cg.report_unsupported(arg_eid, "arguments of this type");
+            return CCallResult{nullptr};
+        }
+        variadic_tids.push_back(maybe_tid.as_id());
+    }
+    const auto sig = c_signature_for(cg, func_did, variadic_tids);
+    if (!sig.has_value()) {
+        if (!variadic_tids.empty() && c_signature_for(cg, func_did).has_value()) {
+            cg.report_unsupported(eid, "variadic arguments of these types");
+            return CCallResult{nullptr};
+        }
+        return std::nullopt;
+    }
+    if (sig->params.size() != call.args.len()) {
+        cg.report_unsupported(eid, "calls with this many arguments");
+        return CCallResult{nullptr};
+    }
+
+    llvm::SmallVector<llvm::Value*, 8> args{};
+    if (sig->ret.how == CAbiValue::pass::indirect) {
+        args.push_back(materialize(cg, nullptr, sig->ret.type));
+    }
+    for (HirSize i = 0; i < call.args.len(); ++i) {
+        const ExecId arg_eid = ctx.exec_id(call.args.get(i));
+        const CAbiValue& param = sig->params[i];
+        llvm::Value* arg = lower_operand(cg, arg_eid);
+        if (!arg) {
+            return CCallResult{nullptr};
+        }
+        const bool in_mem = is_mem_type(param.type);
+        if (in_mem ? mem_type_of(cg, arg_eid) != param.type : arg->getType() != param.type) {
+            cg.report_unsupported(arg_eid, "arguments of this type");
+            return CCallResult{nullptr};
+        }
+        switch (param.how) {
+        case CAbiValue::pass::ignore:
+            break;
+        case CAbiValue::pass::indirect:
+            args.push_back(
+                in_mem && is_fresh_memory(cg, arg_eid) ? arg : materialize(cg, arg, param.type));
+            break;
+        case CAbiValue::pass::direct:
+            if (param.coerced == param.type && !param.type->isAggregateType()) {
+                args.push_back(arg);
+            } else {
+                load_c_parts(cg, param, in_mem ? arg : materialize(cg, arg, param.type), args);
+            }
+            break;
+        }
+    }
+
+    llvm::CallInst* result = b.CreateCall(sig->fn_ty, fn, args);
+    result->setAttributes(sig->attrs);
+    const CAbiValue& ret = sig->ret;
+    if (!ret.type) {
+        return CCallResult{nullptr};
+    }
+    if (ret.how == CAbiValue::pass::direct && ret.coerced == ret.type) {
+        return CCallResult{result};
+    }
+    llvm::Value* slot = ret.how == CAbiValue::pass::indirect
+                            ? args.front()
+                            : static_cast<llvm::Value*>(materialize(cg, nullptr, ret.type));
+    if (ret.how == CAbiValue::pass::direct) {
+        llvm::SmallVector<llvm::Value*, 2> parts{};
+        if (auto* struct_ty = llvm::dyn_cast<llvm::StructType>(ret.coerced)) {
+            for (auto i = 0u; i < struct_ty->getNumElements(); ++i) {
+                parts.push_back(b.CreateExtractValue(result, i));
+            }
+        } else {
+            parts.push_back(result);
+        }
+        store_c_parts(cg, ret, parts, slot);
+    }
+    return CCallResult{is_mem_type(ret.type) ? slot : b.CreateLoad(ret.type, slot)};
 }
 
 llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
@@ -1455,6 +1596,12 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
         }
         fn_ty = fn->getFunctionType();
         callee = fn;
+        if (is_c_function(cg, callee_exec.as<ExecFnPtr>().func_def_id)) {
+            if (const auto handled
+                = lower_c_call(cg, eid, call, callee_exec.as<ExecFnPtr>().func_def_id, fn)) {
+                return handled->result;
+            }
+        }
     } else if (const auto maybe_tid = ctx.infer_type_from_exec(call.callee);
                maybe_tid.has_value()) {
         if (const Type& ty = ctx.type(strip_deftypes(cg, maybe_tid.as_id()));
@@ -1492,13 +1639,8 @@ llvm::Value* lower_call(CodeGen& cg, ExecId eid, const ExecFnCall& call) {
             cg.report_unsupported(arg_eid, "arguments of this type");
             return nullptr;
         }
-        const Exec& arg_exec = ctx.exec(arg_eid);
-        const bool fresh
-            = arg_exec.holds<ExecFnCall>()
-              || (arg_exec
-                      .holds_any_of<ExecListLiteral, ExecArrayInit, ExecStructInit, ExecUnionInit>()
-                  && !arg_exec.compt);
-        args.push_back(mem_ty && !fresh ? materialize(cg, arg, mem_ty) : arg);
+        args.push_back(mem_ty && !is_fresh_memory(cg, arg_eid) ? materialize(cg, arg, mem_ty)
+                                                               : arg);
     }
     if (args.size() < fn_ty->getNumParams()) {
         cg.report_unsupported(eid, "calls with this many arguments");
@@ -2097,6 +2239,29 @@ void declare_function(CodeGen& cg, DefId did, bool is_entry_main) {
     }
 }
 
+static llvm::Value* lower_c_param(CodeGen& cg, const CAbiValue& param, llvm::Function* fn,
+                                  unsigned& arg_idx, llvm::StringRef name) {
+    if (param.how == CAbiValue::pass::indirect) {
+        llvm::Argument* arg = fn->getArg(arg_idx++);
+        arg->setName(name);
+        return arg;
+    }
+    auto& b = cg.get_builder();
+    llvm::AllocaInst* slot = b.CreateAlloca(param.type, nullptr, name + ".addr");
+    slot->setAlignment(storage_align(cg, param.type));
+    if (param.how == CAbiValue::pass::ignore) {
+        return slot;
+    }
+    llvm::SmallVector<llvm::Value*, 2> parts{};
+    for (const auto& part : param.parts(cg.get_llvm_mod().getDataLayout())) {
+        llvm::Argument* arg = fn->getArg(arg_idx++);
+        arg->setName(part.second == 0 ? name.str() : (name + "." + llvm::Twine{part.second}).str());
+        parts.push_back(arg);
+    }
+    store_c_parts(cg, param, parts, slot);
+    return slot;
+}
+
 void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
     Context& ctx = cg.get_hir_context();
     auto& b = cg.get_builder();
@@ -2119,8 +2284,21 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
 
     const unsigned sret = fn->hasStructRetAttr() ? 1 : 0;
     state.sret = sret ? fn->getArg(0) : nullptr;
+    const auto c_sig = is_c_function(cg, did) && !is_entry_main ? c_signature_for(cg, did)
+                                                                : std::optional<CSignature>{};
+    if (c_sig.has_value()) {
+        state.c_ret = c_sig->ret;
+    }
+    unsigned c_arg_idx = sret;
     for (auto i = 0u; i < fn_def.params.len(); ++i) {
         const DefId param_did = ctx.def_id(fn_def.params.get(i));
+        if (c_sig.has_value()) {
+            llvm::Value* slot = lower_c_param(cg, c_sig->params[i], fn, c_arg_idx,
+                                              cg.symbol_ref(ctx.def(param_did).name));
+            state.local_slots[param_did.raw()] = Place{.addr = slot, .type = c_sig->params[i].type};
+            declare_param_debug_info(cg, param_did, i + 1, slot);
+            continue;
+        }
         llvm::Argument* arg = fn->getArg(i + sret);
         arg->setName(cg.symbol_ref(ctx.def(param_did).name));
         llvm::Type* ty = lower_type(cg, ctx.def(param_did).as<DefVariable>().type_id);

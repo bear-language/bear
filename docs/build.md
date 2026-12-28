@@ -60,7 +60,7 @@ bearc -v                                                  # check to ensure it w
 ```bash
 # starting from project root dir
 cd bearc
-git clone --branch llvmorg-22.1.8 --depth 1 https://github.com/llvm/llvm-project.git
+git clone --branch llvmorg-23.1.8 --depth 1 https://github.com/llvm/llvm-project.git
 
 mkdir llvm-build
 cd llvm-build

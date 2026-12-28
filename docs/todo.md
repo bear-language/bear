@@ -18,7 +18,9 @@
 
 - [ ] LLVM 
     - [x] structs (named, anonymous, generic; in memory w/ caller-copy/sret like arrays)
-        - [ ] structs crossing the C ABI (SysV/Win64 classification)
+        - [x] structs crossing the C ABI: SysV x86-64
+        - [ ] structs crossing the C ABI: Win64, aarch64
+        - [ ] pointers to C functions that take or return structs
 
 - [ ] tackle the [release plan](rel-plan.md): static `bearc` binaries for linux / macos / windows
     - [ ] set up needed devcontainer stuff + ci/cd probably

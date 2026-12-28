@@ -72,7 +72,6 @@ static bool is_define(const char* arg) { return arg[0] == '-' && arg[1] == 'D'; 
 
 static const char LINK_ARG_FLAG[] = "--link-arg";
 
-/// `-L<dir>`, `-l<name>`, `--link-arg=<arg>`, or any of them with its value as the next arg
 static bool is_link_flag(const char* arg) {
     if (arg[0] == '-' && (arg[1] == 'L' || arg[1] == 'l')) {
         return true;
@@ -81,8 +80,6 @@ static bool is_link_flag(const char* arg) {
     return strncmp(arg, LINK_ARG_FLAG, len) == 0 && (arg[len] == '\0' || arg[len] == '=');
 }
 
-/// kind of linker input that `path` names, going by its extension
-/// - returns false if it's not one
 static bool link_input_kind(const char* path, cli_link_arg_kind_e* kind) {
     static const struct {
         const char* ext;
@@ -92,7 +89,7 @@ static bool link_input_kind(const char* path, cli_link_arg_kind_e* kind) {
                 {".so", CLI_LINK_ARG_LIBRARY},    {".dll", CLI_LINK_ARG_LIBRARY},
                 {".dylib", CLI_LINK_ARG_LIBRARY}, {".tbd", CLI_LINK_ARG_LIBRARY}};
 
-    // drop a version, like in `libfoo.so.1.2`
+    // like `libfoo.so.1.2`
     size_t len = strlen(path);
     size_t unversioned = len;
     while (unversioned > 0 && strchr(".0123456789", path[unversioned - 1])) {
@@ -161,7 +158,6 @@ static void do_link_flag(int argc, char** argv, bearc_args_t* args, int* count) 
     if (raw && *value == '=') {
         value++;
     } else if (*value == '\0' && *count + 1 < argc && (raw || !is_flag(argv[*count + 1]))) {
-        // a raw arg is probably a flag itself, so take it no matter what
         (*count)++;
         value = argv[*count];
     }

@@ -62,11 +62,11 @@ typedef enum cli_flag {
 } cli_flag_e;
 
 typedef enum cli_link_arg_kind {
-    CLI_LINK_ARG_OBJECT,  // path of a `.o`
-    CLI_LINK_ARG_LIBRARY, // path of a `.a`, `.so`, etc.
-    CLI_LINK_ARG_LIB_DIR, // `-L<dir>`
-    CLI_LINK_ARG_LIB,     // `-l<name>`
-    CLI_LINK_ARG_RAW,     // `--link-arg`, passed as is to the C compiler that links
+    CLI_LINK_ARG_OBJECT,
+    CLI_LINK_ARG_LIBRARY,
+    CLI_LINK_ARG_LIB_DIR, // -L
+    CLI_LINK_ARG_LIB,     // -l
+    CLI_LINK_ARG_RAW,     // --link-arg
 } cli_link_arg_kind_e;
 
 typedef struct cli_link_arg {
@@ -78,7 +78,6 @@ typedef struct bearc_args {
     char* import_paths[CLI_ARGS_MAX_IMPORT_PATH_COUNT];
     /// `NAME` or `NAME=value` of each `-D`, in order
     char* defines[CLI_ARGS_MAX_DEFINE_COUNT];
-    /// in order, since the order of libraries matters
     cli_link_arg_t link_args[CLI_ARGS_MAX_LINK_ARG_COUNT];
     bool flags[CLI_FLAG__NUM];
     char* input_file_name;

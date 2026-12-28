@@ -7,6 +7,7 @@
 // Licensed under the Apache License 2.0. See LICENSE for details.
 
 #include "cli/args.h"
+#include "compiler/codegen/llvm/c_abi.hpp"
 #include "compiler/hir/context.hpp"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
@@ -74,6 +75,7 @@ struct FnState {
     llvm::Function* fn{};
     llvm::BasicBlock* trap_bb{};
     llvm::Value* sret{};
+    std::optional<CAbiValue> c_ret;
     LocalSlotMap local_slots;
     llvm::SmallVector<LoopTargets> loops;
     llvm::SmallVector<MatchTargets*> matches;
@@ -84,6 +86,7 @@ struct FnState {
         fn = new_fn;
         trap_bb = nullptr;
         sret = nullptr;
+        c_ret = std::nullopt;
         is_entry_main = new_is_entry_main;
         local_slots.clear();
         local_slots.reserve(slot_cnt);

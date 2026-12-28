@@ -99,6 +99,7 @@ set(SRC
     src/compiler/hir/deduction.cpp
     src/compiler/codegen/llvm/codegen.cpp
     src/compiler/codegen/llvm/value.cpp
+    src/compiler/codegen/llvm/c_abi.cpp
     src/compiler/codegen/llvm/exec.cpp
     src/compiler/codegen/llvm/debug_info.cpp
 )
@@ -201,6 +202,10 @@ endif()
 
 find_package(LLVM REQUIRED CONFIG)
 
+if(LLVM_VERSION_MAJOR LESS 23)
+    message(FATAL_ERROR "bearc requires LLVM 23 or newer, but found ${LLVM_PACKAGE_VERSION}.")
+endif()
+
 message(STATUS "[INFO] found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "[INFO] using LLVMConfig.cmake in: ${LLVM_DIR}")
 
@@ -219,6 +224,7 @@ separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
 add_definitions(${LLVM_DEFINITIONS_LIST})
 
 llvm_map_components_to_libnames(LLVM_LIBS
+    ABI
     Core
     Support
     Option

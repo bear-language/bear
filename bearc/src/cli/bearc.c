@@ -31,7 +31,7 @@ void warn_invalid_define(void);
 void warn_too_many_defines(void);
 void warn_no_arg_for_link_flag(void);
 void warn_too_many_link_args(void);
-// returns true if the linker args can't be used
+// returns true on issue
 bool check_link_args(const bearc_args_t* args);
 // checks if the args are otherwise empty besides the specified flag
 bool cli_args_otherwise_empty(bearc_args_t* args, cli_flag_e flag);
@@ -304,7 +304,6 @@ void warn_too_many_link_args(void) {
 }
 
 bool check_link_args(const bearc_args_t* args) {
-    // these never link, but are handy to add onto a command that does
     if (args->link_arg_cnt == 0 || args->flags[CLI_FLAG_CHECK] || args->flags[CLI_FLAG_PARSE_ONLY]
         || args->flags[CLI_FLAG_EMIT_LLVM]) {
         return false;

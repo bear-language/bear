@@ -233,19 +233,16 @@ LINK_TESTS = [
     (["cg/81/main.br", "cg/81/lib.br"], 42),
 ]
 
-# main.br needs outer.c, which needs inner.c; both get built into {dir} for `bearc` to link
-C_LINK_DIR = "cg/86"
 C_LINK_TESTS = [
     ["{main}", "{dir}/outer.o", "{dir}/inner.o"],
     ["-I", ".", "{dir}/outer.o", "{dir}/inner.o", "{main}"],
     ["{main}", "{dir}/outer.o", "{dir}/libinner.a"],
-    # libraries still go after the objects
     ["-L{dir}", "-linner", "{dir}/outer.o", "{main}"],
     ["{dir}/libinner.a", "{main}", "{dir}/outer.o"],
     ["{main}", "-L", "{dir}", "-l", "outer", "-l", "inner"],
     ["{main}", "{dir}/outer.o", "--link-arg", "-L{dir}", "--link-arg=-linner"],
+    *([*opt, "cg/88/main.br", "{dir}/lib.o"] for opt in (*OPT_LEVELS, ["-g"])),
 ]
-# args that `bearc` should refuse
 BAD_LINK_TESTS = [
     ["{main}", "{dir}/missing.o"],
     ["{main}", "-L"],
@@ -255,7 +252,6 @@ BAD_LINK_TESTS = [
     ["{main}", "--lib", "{dir}/outer.o"],
     ["{main}", "--emit-obj", "-linner"],
     ["{dir}/outer.o"],
-    # not enough to link
     ["{main}", "{dir}/outer.o"],
 ]
 
@@ -395,21 +391,21 @@ def run_linked(index, opt, files, as_archive, by_bearc, expected, tmp):
 
 def build_c_objects(c_dir):
     c_dir.mkdir()
-    for name in ("outer", "inner"):
-        src, obj = TEST_ROOT / C_LINK_DIR / f"{name}.c", c_dir / f"{name}.o"
+    for file in ("cg/86/outer.c", "cg/86/inner.c", "cg/88/lib.c"):
+        name = Path(file).stem
+        src, obj = TEST_ROOT / file, c_dir / f"{name}.o"
         subprocess.run([CC, "-c", src, "-o", obj], check=True)
         subprocess.run(["ar", "rcs", c_dir / f"lib{name}.a", obj], check=True)
 
 
 def run_c_linked(index, args, expected, c_dir, tmp):
     name = " ".join(args)
-    args = [a.format(main=f"{C_LINK_DIR}/main.br", dir=c_dir) for a in args]
+    args = [a.format(main="cg/86/main.br", dir=c_dir) for a in args]
     exe = Path(tmp) / f"c-linked-{index}"
     res = step([BEARC, "-o", exe, *args], cwd=TEST_ROOT)
     if res is None:
         return f"{name}: bearc timed out"
     if expected is None:
-        # and not from a crash
         refused = res.returncode > 0 and not exe.exists()
         return None if refused else f"{name}: expected an error, got {res.returncode}"
     if res.returncode != 0:
