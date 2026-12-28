@@ -1,0 +1,22 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/ctypes_windows.br
+
+deftype CLong = i32;
+deftype CULong = u32;
+deftype CTime = i64;
+deftype CClock = i32;
+deftype CSSize = i64;
+deftype CPthread = u64;
+deftype COff = i64;
+deftype CDev = u32;
+deftype CIno = u16;
+deftype CNlink = i16;
+deftype CBlksize = i64;
+deftype CBlkcnt = i64;

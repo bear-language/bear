@@ -1,0 +1,23 @@
+// the c bindings that depend on the target's arch
+
+import "std/c/posix/stat.br";
+import "std/c/posix/fcntl.br";
+import "std/c/posix/dirent.br";
+
+compt bool LINUX_ARM = std..target..OS is Linux && std..target..ARCH is Arm64;
+compt bool LINUX_X64 = std..target..OS is Linux && std..target..ARCH is X86_64;
+compt bool LINUX_X86 = std..target..OS is Linux && std..target..ARCH is X86;
+
+var _0 = @static_assert(!LINUX_ARM || (@sizeof(CStat) == 128 && O_DIRECTORY == 16384 && O_NOFOLLOW == 32768));
+var _2 = @static_assert(!LINUX_X86 || (@sizeof(CStat) == 88 && O_DIRECTORY == 65536 && O_NOFOLLOW == 131072));
+var _1 = @static_assert(!LINUX_X64 || (@sizeof(CStat) == 144 && O_DIRECTORY == 65536 && O_NOFOLLOW == 131072));
+
+fn main() -> i32 {
+    mut CStat st = CStat..default();
+    if stat(".", ^mut st) != 0 || !S_ISDIR(st.st_mode) { return 1; }
+    *mut DIR dir = opendir(".");
+    if dir == null || readdir(dir) == null { return 2; }
+    closedir(dir);
+    i32 fd = open(".", O_RDONLY | O_DIRECTORY);
+    return 42 if fd >= 0 else 3;
+}

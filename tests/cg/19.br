@@ -18,7 +18,7 @@ fn main() -> i32 {
     if snprintf(null, 0, "%d|%d|%d|%d", 42, small, neg, yes) != 11 { errs += 2; }
     if snprintf(null, 0, "%s|%c", name, 'x') != 6 { errs += 4; }
     if snprintf(null, 0, "%.2f|%.1f", quarter, 1.5) != 8 { errs += 8; }
-    if snprintf(null, 0, "%ld", 1234567890123) != 13 { errs += 16; }
+    if snprintf(null, 0, "%lld", 1234567890123) != 13 { errs += 16; }
     if len_of_formatted_u8(200) != 3 { errs += 32; }
     return errs;
 }

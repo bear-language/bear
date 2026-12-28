@@ -9,6 +9,7 @@
 #include "bearc.h"
 #include "cli/args.h"
 #include "cli/import_path.h"
+#include "cli/target.h"
 #include "cli/versioning.h"
 #include "compiler/compile.h"
 #include "compiler/token.h"
@@ -31,6 +32,8 @@ void warn_invalid_define(void);
 void warn_too_many_defines(void);
 void warn_no_arg_for_link_flag(void);
 void warn_too_many_link_args(void);
+void warn_no_arg_for_target(void);
+void warn_unknown_target(const char* target);
 // returns true on issue
 bool check_link_args(const bearc_args_t* args);
 // checks if the args are otherwise empty besides the specified flag
@@ -87,6 +90,16 @@ int bearc_compile_from_args(int argc, char** argv) {
 
     if (args.flags[CLI_FLAG_ERR_TOO_MANY_LINK_ARGS]) {
         warn_too_many_link_args();
+        err = true;
+    }
+
+    if (args.flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_TARGET]) {
+        warn_no_arg_for_target();
+        err = true;
+    }
+
+    if (args.target && !is_known_target(args.target)) {
+        warn_unknown_target(args.target);
         err = true;
     }
 
@@ -198,6 +211,8 @@ void cli_help(void) {
         = "        --import-path, -I <import_dirs...>  supply import paths\n"
           "        --compile, -c     <root_file>       compile from a root file\n"
           "        --output, -o      <output_file>     specify an output file\n"
+          "        --target <triple>                   compile for another platform, like "
+          "aarch64-linux-gnu\n"
           "        -D<name>[=<value>]                  provide `std..env..<name>` as a str\n"
           "        <file.o | file.a | file.so>...      link these into the executable\n"
           "        -L<dir>                             search for libraries in a directory\n"
@@ -263,7 +278,7 @@ void do_cli_announce_incompatible_flags(void) {
 }
 
 bool cli_args_otherwise_empty(bearc_args_t* args, cli_flag_e flag) {
-    if (args->input_file_name != NULL || args->link_arg_cnt != 0) {
+    if (args->input_file_name != NULL || args->link_arg_cnt != 0 || args->target != NULL) {
         return false;
     }
     for (size_t i = 0; i < CLI_FLAG__NUM; i++) {
@@ -301,6 +316,15 @@ void warn_no_arg_for_link_flag(void) {
 void warn_too_many_link_args(void) {
     printf("%s(bearc)%s too many linker inputs and flags provided, the most is %d\n", ansi_bold(),
            ansi_reset(), CLI_ARGS_MAX_LINK_ARG_COUNT);
+}
+
+void warn_no_arg_for_target(void) {
+    printf("%s(bearc)%s no argument provided for --target\n", ansi_bold(), ansi_reset());
+}
+
+void warn_unknown_target(const char* target) {
+    printf("%s(bearc)%s unknown target: '%s', expected a triple like x86_64-linux-gnu\n",
+           ansi_bold(), ansi_reset(), target);
 }
 
 bool check_link_args(const bearc_args_t* args) {

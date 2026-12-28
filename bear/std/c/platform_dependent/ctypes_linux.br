@@ -1,0 +1,16 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/ctypes_linux.br
+
+import "std/c/platform_dependent/ctypes_linux_x86_64.br" if std..target..ARCH is X86_64
+    else "std/c/platform_dependent/ctypes_linux_64.br" if std..target..ARCH is Arm64
+                                                        || std..target..ARCH is RiscV64
+    else "std/c/platform_dependent/ctypes_linux_32.br" if std..target..ARCH is X86
+                                                        || std..target..ARCH is Arm
+    else "" if @static_assert(false, "std/ctypes.br: unsupported arch") else "";

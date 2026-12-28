@@ -26,7 +26,7 @@ struct CStat has Default {
     CTimespec st_birthtim;
     COff st_size;
     CBlkcnt st_blocks;
-    i32 st_blksize;
+    CBlksize st_blksize;
     u32 st_flags;
     u64 st_gen;
     [10]u64 _reserved;

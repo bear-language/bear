@@ -16,6 +16,7 @@
 #include "llvm/ABI/IRTypeMapper.h"
 #include "llvm/ABI/TargetInfo.h"
 #include "llvm/ABI/Types.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Allocator.h"
 
 namespace codegen {
@@ -150,6 +151,17 @@ CAbiValue::parts(const llvm::DataLayout& dl) const {
 
 bool is_c_function(CodeGen& cg, hir::DefId did) {
     return cg.get_hir_context().def(did).abi == hir::abi_lang::c;
+}
+
+std::string c_symbol_name(CodeGen& cg, llvm::StringRef name) {
+    const llvm::Triple& triple = cg.get_llvm_mod().getTargetTriple();
+    // the unsuffixed ones use the old 32-bit inode structs
+    static const llvm::StringSet<> inode64{
+        "alphasort",  "fdopendir", "fstat",   "fstatat", "fstatfs", "getfsstat",
+        "getmntinfo", "glob",      "lstat",   "opendir", "readdir", "readdir_r",
+        "rewinddir",  "scandir",   "seekdir", "stat",    "statfs",  "telldir"};
+    const bool suffixed = triple.isMacOSX() && triple.isX86_64() && inode64.contains(name);
+    return suffixed ? (name + "$INODE64").str() : name.str();
 }
 
 std::optional<CSignature> c_signature_for(CodeGen& cg, hir::DefId did,

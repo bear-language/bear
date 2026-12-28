@@ -51,10 +51,10 @@ struct Aligned {
 }
 
 fn sizes_ok() -> bool
-    => @sizeof(Empty) == 1 && @sizeof(Plain) == 16 && @sizeof(Holder<Empty>) == 8
-       && @sizeof(Holder<Byte>) == 16 && @sizeof(Nested) == 1 && @sizeof(Holder<Nested>) == 8
+    => @sizeof(Empty) == 1 && @sizeof(Plain) == 8 + @alignof(i64) && @sizeof(Holder<Empty>) == 8
+       && @sizeof(Holder<Byte>) == 8 + @alignof(i64) && @sizeof(Nested) == 1 && @sizeof(Holder<Nested>) == 8
        && @sizeof(Holder<struct()>) == 8 && @sizeof(Tail) == 2 && @sizeof(Either<false>) == 4
-       && @sizeof(Either<true>) == 16 && @sizeof(Aligned) == 32 && @alignof(Aligned) == 32
+       && @sizeof(Either<true>) == 8 + @alignof(i64) && @sizeof(Aligned) == 32 && @alignof(Aligned) == 32
 
 fn overwrite(&mut Empty e) {
     e = Empty{};

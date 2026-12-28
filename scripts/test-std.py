@@ -68,6 +68,7 @@ RUN_TESTS = [
     (["std/rw_cg.br", "-g"], 42),
     (["std/io_cg.br"], 42),
     (["std/io_cg.br", "-g"], 42),
+    (["std/target_cg.br"], 42),
 ]
 
 DIAG_TESTS = [
@@ -82,7 +83,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def check_diags(path, expected):
-    res = cg.step([cg.BEARC, path, "-I", "lib", "--check", "--lib"], cwd=cg.TEST_ROOT)
+    res = cg.step([*cg.BEARC, path, "-I", "lib", "--check", "--lib"], cwd=cg.TEST_ROOT)
     if res is None:
         return f"{path}: bearc timed out"
     if res.returncode < 0:
@@ -95,6 +96,7 @@ def check_diags(path, expected):
 
 
 def main():
+    cg.parse_args()
     cg.build()
 
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cg.WORKERS) as pool:

@@ -376,7 +376,7 @@ struct String has Default + Destruct + Clone + Equal
         mut u64 v = val;
         while i == NUM_BUF_LEN * 2 || v != 0 {
             --i;
-            digits[i] = digit_chars[v % radix];
+            digits[i] = digit_chars[(v % radix) as usize];
             v /= radix;
         }
         self.push_slice(digits[i...NUM_BUF_LEN * 2]);

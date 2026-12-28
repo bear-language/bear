@@ -65,11 +65,11 @@ LayoutId find_or_calculate_layout_for_type(Context& context, TypeId tid) {
                 return Layout::same_align_width(4);
             case builtin_type::u64:
             case builtin_type::i64:
-                return Layout::same_align_width(8);
+                return Layout{.width = 8, .alignment = context.align_of_64_bit_types()};
             case builtin_type::f32:
                 return Layout::same_align_width(4);
             case builtin_type::f64:
-                return Layout::same_align_width(8);
+                return Layout{.width = 8, .alignment = context.align_of_64_bit_types()};
             case builtin_type::voidd:
                 return Layout::same_align_width(1); // hm
             case builtin_type::str:

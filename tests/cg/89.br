@@ -1,0 +1,43 @@
+// --target
+
+import "std/ctypes.br";
+import "std/limits.br";
+
+struct Mixed { u8 a; i64 b; *u8 c; }
+
+compt bool IS_64_BIT = std..target..ARCH is X86_64 || std..target..ARCH is Arm64;
+
+var _0 = @static_assert(@sizeof(usize) == (8 if IS_64_BIT else 4));
+var _1 = @static_assert(@sizeof(*u8) == @sizeof(usize));
+var _2 = @static_assert(@sizeof(str) == 2 * @sizeof(usize));
+var _3 = @static_assert(!IS_64_BIT || @sizeof(Mixed) == 24);
+
+var _9 = @static_assert(@alignof(i64) == (4 if std..target..ARCH is X86 && std..target..OS is Linux else 8));
+
+compt bool LONG_IS_32_BIT = !IS_64_BIT || std..target..OS is Windows;
+var _4 = @static_assert(@sizeof(CLong) == (4 if LONG_IS_32_BIT else 8));
+var _5 = @static_assert(@sizeof(CSSize) == @sizeof(usize));
+var _6 = @static_assert(std..target..OS is Windows || @sizeof(CTimespec) == 2 * @sizeof(usize));
+
+compt usize SIZE = @sizeof(Mixed) + @alignof(Mixed) + "abc".len;
+var _7 = @static_assert(std..ISIZE_MIN < 0 && std..ISIZE_MAX as usize == std..USIZE_MAX / 2);
+
+compt fn three() -> usize => 3
+compt fn mid(str s) -> str => s[1...three()]
+var _8 = @static_assert(mid("abcd") == "bc" && "abcd"[three()] == 'd');
+
+fn sum([&]i64 xs) -> i64 {
+    mut i64 total = 0;
+    for var i in 0...xs.len { total += xs[i]; }
+    return total;
+}
+
+fn main() -> i32 {
+    Mixed m = {.a = 1, .b = 39, .c = null};
+    [2]i32 arr = [5, 1];
+    mut *i32 p = ^arr[0];
+    ++p;
+    [three()]u8 bytes = [0; @sizeof(u16) + 1];
+    if bytes.len != 3 { return 1; }
+    return (m.a as i64 + m.b + sum([1])) as i32 + p.*;
+}

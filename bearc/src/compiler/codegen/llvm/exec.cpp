@@ -1147,6 +1147,8 @@ llvm::Function* create_function(CodeGen& cg, DefId did, bool is_entry_main) {
     }
     const bool args_main = is_entry_main && fn_def.params.len();
     const std::string name = args_main ? std::string{"bear.main"}
+                             : def.abi == abi_lang::c && fn_def.body.empty()
+                                 ? c_symbol_name(cg, cg.symbol_ref(def.name))
                              : (is_entry_main || def.abi == abi_lang::c)
                                  ? std::string{cg.symbol_ref(def.name)}
                                  : symbol_name(cg, did);

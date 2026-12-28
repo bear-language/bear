@@ -37,7 +37,9 @@
 #include "utils/stack.hpp"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSet.h"
-#include "llvm/TargetParser/Host.h"
+#include "llvm/IR/DataLayout.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Type.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
 #include <array>
@@ -203,6 +205,14 @@ Context::Context(const bearc_args_t& args, instances instances,
       is_debug_build_{args.flags[CLI_FLAG_DEBUG]} {
 
     one_instance_status = false; // we exist now
+
+    {
+        llvm::LLVMContext llvm_ctx;
+        const llvm::DataLayout dl{target().computeDataLayout()};
+        pointer_size_bytes_ = dl.getPointerSize();
+        register_size_bytes_ = pointer_size_bytes_;
+        align_of_64_bit_types_ = dl.getABITypeAlign(llvm::Type::getInt64Ty(llvm_ctx)).value();
+    }
 
     for (size_t i = 0; i < BUILTIN_TYPE_COUNT; ++i) {
         builtin_tids[i] = emplace_type(TypeBuiltin{.type = static_cast<builtin_type>(i)},
@@ -1016,14 +1026,26 @@ extern "C" char** environ; // NOLINT
 #endif
 
 /// the `TargetOS` field for the target
-static std::string_view target_os_name() {
-    const llvm::Triple triple{llvm::sys::getDefaultTargetTriple()};
+static std::string_view target_os_name(const llvm::Triple& triple) {
     return triple.isOSLinux()                          ? "Linux"
            : triple.isMacOSX()                         ? "MacOS"
            : triple.isOSWindows()                      ? "Windows"
            : triple.isOSFreeBSD()                      ? "FreeBSD"
            : triple.getOS() == llvm::Triple::UnknownOS ? "None"
                                                        : "Other";
+}
+
+/// the `TargetArch` field for the target
+static std::string_view target_arch_name(const llvm::Triple& triple) {
+    return triple.isX86_32()                          ? "X86"
+           : triple.isX86_64()                        ? "X86_64"
+           : triple.isARM() || triple.isThumb()       ? "Arm"
+           : triple.isAArch64()                       ? "Arm64"
+           : triple.isRISCV32()                       ? "RiscV32"
+           : triple.isRISCV64()                       ? "RiscV64"
+           : triple.getArch() == llvm::Triple::wasm32 ? "Wasm32"
+           : triple.getArch() == llvm::Triple::wasm64 ? "Wasm64"
+                                                      : "Other";
 }
 
 void Context::register_intrinsic_files() {
@@ -1124,8 +1146,6 @@ use drop;
 use Copy;
 }
 
-deftype usize = u64;
-deftype isize = i64;
 mod std {
 use usize;
 use isize;
@@ -1201,7 +1221,11 @@ mod std {
 }
         )";
     file_intrinsic(symbol_id<"intrinsic">(), intrinsic_src);
-    const SymbolId target_src = symbol_id(std::format(R"(
+    const SymbolId target_src = symbol_id(std::format(
+        R"(
+deftype usize = {};
+deftype isize = {};
+
 mod std {{
 mod target {{
     variant TargetOS {{
@@ -1216,12 +1240,28 @@ mod target {{
     }}
     /// the os being compiled for
     compt TargetOS OS = TargetOS..{};
+
+    variant TargetArch {{
+        X86,
+        X86_64,
+        Arm,
+        Arm64,
+        RiscV32,
+        RiscV64,
+        Wasm32,
+        Wasm64,
+        /// an arch not listed here
+        Other,
+    }}
+    /// the arch being compiled for
+    compt TargetArch ARCH = TargetArch..{};
 }}
 /// from `-D` and `--forward-env`
 mod env {{}}
 }}
         )",
-                                                      target_os_name()));
+        builtin_type_to_cstr(builtin_usize_type()), builtin_type_to_cstr(builtin_isize_type()),
+        target_os_name(target()), target_arch_name(target())));
     file_intrinsic(symbol_id<"intrinsic_target">(), symbol_id_to_cstr(target_src));
 
     if (has_flag(CLI_FLAG_PARSE_ONLY)) {
@@ -6647,6 +6687,11 @@ std::string Context::pretty_preview_for_def(DefId did, string_preview_mode previ
 builtin_type Context::builtin_usize_type() const {
     assert(pointer_size_bytes() == 8 || pointer_size_bytes() == 4);
     return pointer_size_bytes() == 8 ? builtin_type::u64 : builtin_type::u32;
+}
+
+ConstantValue Context::usize_value(uint64_t value) const {
+    return pointer_size_bytes() == 8 ? ConstantValue{value}
+                                     : ConstantValue{static_cast<uint32_t>(value)};
 }
 
 TypeId Context::usize_type() const { return type_for_builtin(builtin_usize_type()); }

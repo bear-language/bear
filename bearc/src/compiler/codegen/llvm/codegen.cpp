@@ -37,13 +37,13 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/FileUtilities.h"
 #include "llvm/Support/MemoryBufferRef.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/thread.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
-#include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/SplitModule.h"
 #include <algorithm>
@@ -62,19 +62,32 @@ CodeGen::CodeGen(hir::Context& ctx, const bearc_args_t& args)
     : ctx{ctx}, args{args}, mod{std::make_unique<llvm::Module>("bear", llvm_ctx)},
       builder{llvm_ctx} {
     llvm_ctx.setDiscardValueNames(!args.flags[CLI_FLAG_EMIT_LLVM]);
-    mod->setTargetTriple(llvm::Triple{llvm::sys::getDefaultTargetTriple()});
+    mod->setTargetTriple(ctx.target());
 }
 
 bool CodeGen::init_target() {
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
+#ifdef BEARC_TARGET_X86
+    LLVMInitializeX86TargetInfo();
+    LLVMInitializeX86Target();
+    LLVMInitializeX86TargetMC();
+    LLVMInitializeX86AsmPrinter();
+#endif
+#ifdef BEARC_TARGET_AARCH64
+    LLVMInitializeAArch64TargetInfo();
+    LLVMInitializeAArch64Target();
+    LLVMInitializeAArch64TargetMC();
+    LLVMInitializeAArch64AsmPrinter();
+#endif
 
     const llvm::Triple& triple = mod->getTargetTriple();
 
     std::string err;
     target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (!target) {
-        llvm::errs() << "error: " << err << "\n";
+        llvm::errs() << "error: bearc wasn't built with support for " << triple.getArchName()
+                     << " (target: " << triple.str() << ")\n";
         return true;
     }
     target_machine = make_target_machine();
@@ -280,6 +293,21 @@ static bool ensure_parent_dirs(llvm::StringRef path) {
     return false;
 }
 
+static bool is_clang(llvm::StringRef driver) {
+    return llvm::sys::path::filename(driver).contains("clang");
+}
+
+static std::optional<std::string> find_cross_linker_driver(const std::string& target) {
+    for (const std::string& name : {target + "-gcc", target + "-clang", std::string{"clang"}}) {
+        if (auto found = llvm::sys::findProgramByName(name)) {
+            return *found;
+        }
+    }
+    llvm::errs() << "error: could not find a C compiler to link for " << target << " with (tried "
+                 << target << "-gcc, " << target << "-clang, clang)\n";
+    return std::nullopt;
+}
+
 static std::optional<std::string> find_linker_driver() {
     if (const char* cc = std::getenv("CC"); cc && *cc) {
         if (auto found = llvm::sys::findProgramByName(cc)) {
@@ -325,7 +353,10 @@ static void append_link_args(llvm::SmallVectorImpl<std::string>& out, const bear
 
 bool CodeGen::link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_path,
                    bool relocatable) const {
-    const auto driver = find_linker_driver();
+    const bool cross = args.target && is_cross_target(mod->getTargetTriple());
+    const char* cc = std::getenv("CC");
+    const auto driver
+        = cross && !(cc && *cc) ? find_cross_linker_driver(args.target) : find_linker_driver();
     if (!driver) {
         return true;
     }
@@ -334,6 +365,10 @@ bool CodeGen::link(llvm::ArrayRef<std::string> obj_paths, llvm::StringRef out_pa
     }
 
     llvm::SmallVector<llvm::StringRef, 8> argv{*driver};
+    const std::string target_arg = "--target=" + mod->getTargetTriple().str();
+    if (cross && is_clang(*driver)) {
+        argv.push_back(target_arg);
+    }
     if (relocatable) {
         argv.append({"-r", "-nostdlib"});
     }

@@ -11,20 +11,20 @@
 import "std/ctypes.br";
 
 struct CStat has Default {
-    i32 st_dev;
+    CDev st_dev;
     u16 st_mode;
-    u16 st_nlink;
+    CNlink st_nlink;
     CIno st_ino;
     CUid st_uid;
     CGid st_gid;
-    i32 st_rdev;
+    CDev st_rdev;
     CTimespec st_atim;
     CTimespec st_mtim;
     CTimespec st_ctim;
     CTimespec st_birthtim;
     COff st_size;
     CBlkcnt st_blocks;
-    i32 st_blksize;
+    CBlksize st_blksize;
     u32 st_flags;
     u32 st_gen;
     i32 _pad0;

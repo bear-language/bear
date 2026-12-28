@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import os
 import shutil
 import signal
@@ -12,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEST_ROOT = ROOT / "tests"
 BUILD_DIR = ROOT / "build-test"
-BEARC = BUILD_DIR / "bearc" / "bearc"
-CC = os.environ.get("CC", "cc")
+BEARC = [BUILD_DIR / "bearc" / "bearc"]
+CC = [os.environ.get("CC", "cc")]
 os.environ["BEAR_TEST_FORWARDED"] = "1"  # for `--forward-env`
 
 TIMEOUT_S = 10
@@ -202,6 +203,8 @@ TESTS = [
     (["cg/85.br", "-g"], 42),
     (["cg/87.br"], 42),
     (["cg/87.br", "-g"], 42),
+    (["cg/89.br"], 42),
+    (["cg/89.br", "-g"], 42),
     (["cg/83.br"], 42),
     (["cg/83.br", "-g"], 42),
     (["cg/84.br", "-g"], PANIC, ("slice range 1...5 is invalid for len 4", "cg/84.br:5:36")),
@@ -249,6 +252,9 @@ BAD_LINK_TESTS = [
     ["{main}", "-l"],
     ["{main}", "--link-arg"],
     ["{main}", "--link-arg="],
+    ["{main}", "--target"],
+    ["{main}", "--target=nope"],
+    ["{main}", "--target=sparc-linux-gnu"],
     ["{main}", "--lib", "{dir}/outer.o"],
     ["{main}", "--emit-obj", "-linner"],
     ["{dir}/outer.o"],
@@ -306,6 +312,23 @@ def step(cmd, **kwargs):
         return None
 
 
+# where an object file says what it's for
+TARGETS = {
+    "x86_64-linux-gnu": (18, b"\x3e\0"),
+    "aarch64-linux-gnu": (18, b"\xb7\0"),
+    "i686-linux-gnu": (18, b"\x03\0"),
+    "x86_64-apple-macos": (4, b"\x07\0\0\x01"),
+    "arm64-apple-macos": (4, b"\x0c\0\0\x01"),
+    "x86_64-w64-mingw32": (0, b"\x64\x86"),
+    "aarch64-w64-mingw32": (0, b"\x64\xaa"),
+}
+TARGET_TESTS = [(triple, "cg/89.br", magic) for triple, magic in TARGETS.items()] + [
+    (triple, "std/target_cg.br", magic)
+    for triple, magic in TARGETS.items()
+    if "linux-gnu" in triple or "macos" in triple
+]
+
+
 def run(index, args, expected, tmp, expected_stdout=None):
     name = " ".join(args)
     exe_args = []
@@ -316,14 +339,14 @@ def run(index, args, expected, tmp, expected_stdout=None):
 
     emit_obj = "--emit-obj" in args
 
-    res = step([BEARC, *args, "-o", obj if emit_obj else exe], cwd=TEST_ROOT)
+    res = step([*BEARC, *args, "-o", obj if emit_obj else exe], cwd=TEST_ROOT)
     if res is None:
         return f"{name}: bearc timed out"
     if res.returncode != 0:
         return f"{name}: bearc exited with {res.returncode}\n{res.stderr}"
 
     if emit_obj:
-        res = step([CC, obj, "-o", exe])
+        res = step([*CC, obj, "-o", exe])
         if res is None:
             return f"{name}: link timed out"
         if res.returncode != 0:
@@ -369,16 +392,16 @@ def run_linked(index, opt, files, as_archive, by_bearc, expected, tmp):
         ext = "a" if lib_args == ["--lib"] else "o"
         out = Path(tmp) / f"linked-{index}-{i}.{ext}"
         res = step(
-            [BEARC, file, *opt, *(lib_args or ["--emit-obj"]), "-o", out], cwd=TEST_ROOT
+            [*BEARC, file, *opt, *(lib_args or ["--emit-obj"]), "-o", out], cwd=TEST_ROOT
         )
         if res is None or res.returncode != 0:
             return f"{name}: bearc failed on {file}\n{res.stderr if res else 'timed out'}"
         outs.append(out)
     exe = Path(tmp) / f"linked-{index}"
     if by_bearc:
-        res = step([BEARC, files[0], *opt, *outs[1:], "-o", exe], cwd=TEST_ROOT)
+        res = step([*BEARC, files[0], *opt, *outs[1:], "-o", exe], cwd=TEST_ROOT)
     else:
-        res = step([CC, *outs, "-o", exe])
+        res = step([*CC, *outs, "-o", exe])
     if res is None or res.returncode != 0:
         return f"{name}: link failed\n{res.stderr if res else 'timed out'}"
     res = step([exe])
@@ -389,12 +412,25 @@ def run_linked(index, opt, files, as_archive, by_bearc, expected, tmp):
     return None
 
 
+def run_target(index, triple, file, magic, tmp):
+    name = f"{file} --target={triple}"
+    obj = Path(tmp) / f"target-{index}.o"
+    res = step(
+        [*BEARC, file, "--target", triple, "--emit-obj", "-o", obj], cwd=TEST_ROOT
+    )
+    if res is None or res.returncode != 0:
+        return f"{name}: bearc failed\n{res.stdout + res.stderr if res else 'timed out'}"
+    offset, expected = magic
+    got = obj.read_bytes()[offset : offset + len(expected)]
+    return None if got == expected else f"{name}: wrong kind of object: {got.hex()}"
+
+
 def build_c_objects(c_dir):
     c_dir.mkdir()
     for file in ("cg/86/outer.c", "cg/86/inner.c", "cg/88/lib.c"):
         name = Path(file).stem
         src, obj = TEST_ROOT / file, c_dir / f"{name}.o"
-        subprocess.run([CC, "-c", src, "-o", obj], check=True)
+        subprocess.run([*CC, "-c", src, "-o", obj], check=True)
         subprocess.run(["ar", "rcs", c_dir / f"lib{name}.a", obj], check=True)
 
 
@@ -402,7 +438,7 @@ def run_c_linked(index, args, expected, c_dir, tmp):
     name = " ".join(args)
     args = [a.format(main="cg/86/main.br", dir=c_dir) for a in args]
     exe = Path(tmp) / f"c-linked-{index}"
-    res = step([BEARC, "-o", exe, *args], cwd=TEST_ROOT)
+    res = step([*BEARC, "-o", exe, *args], cwd=TEST_ROOT)
     if res is None:
         return f"{name}: bearc timed out"
     if expected is None:
@@ -418,7 +454,16 @@ def run_c_linked(index, args, expected, c_dir, tmp):
     return None
 
 
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--target", help="triple to test, which this machine must be able to run")
+    if target := parser.parse_args().target:
+        BEARC.extend(["--target", target])
+        CC[:] = ["clang", f"--target={target}"]
+
+
 def main():
+    parse_args()
     build()
 
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
@@ -449,6 +494,9 @@ def main():
         jobs += [
             pool.submit(run_c_linked, i, args, expected, c_dir, tmp)
             for i, (args, expected) in enumerate(c_linked)
+        ]
+        jobs += [
+            pool.submit(run_target, i, *case, tmp) for i, case in enumerate(TARGET_TESTS)
         ]
         failures = collect("cg tests", jobs)
 

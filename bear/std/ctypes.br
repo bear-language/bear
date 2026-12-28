@@ -8,26 +8,20 @@
 
 // std/ctypes.br
 
+import "std/c/platform_dependent/ctypes_linux.br" if std..target..OS is Linux
+    else "std/c/platform_dependent/ctypes_macos.br" if std..target..OS is MacOS
+    else "std/c/platform_dependent/ctypes_freebsd.br" if std..target..OS is FreeBSD
+    else "std/c/platform_dependent/ctypes_windows.br" if std..target..OS is Windows
+    else "" if @static_assert(false, "std/ctypes.br: unsupported os") else "";
+
 struct FILE;
 
-deftype CLong = i64;
-deftype CULong = u64;
-deftype CTime = i64;
-deftype CClock = i64;
-deftype CSSize = i64;
 deftype CStr = *char;
-deftype CPthread = u64;
 deftype CPid = i32;
-deftype COff = i64;
 deftype CUid = u32;
 deftype CGid = u32;
 deftype CUSeconds = u32;
 deftype CMode = u32;
-deftype CDev = u64;
-deftype CIno = u64;
-deftype CNlink = u64;
-deftype CBlksize = i64;
-deftype CBlkcnt = i64;
 
 struct CTimespec has Default {
     CTime tv_sec;

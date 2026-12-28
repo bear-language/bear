@@ -71,13 +71,19 @@ static bool is_opt_level_flag(const char* arg) {
 static bool is_define(const char* arg) { return arg[0] == '-' && arg[1] == 'D'; }
 
 static const char LINK_ARG_FLAG[] = "--link-arg";
+static const char TARGET_FLAG[] = "--target";
+
+// `<flag>` or `<flag>=<value>`
+static bool is_flag_with_value(const char* arg, const char* flag) {
+    const size_t len = strlen(flag);
+    return strncmp(arg, flag, len) == 0 && (arg[len] == '\0' || arg[len] == '=');
+}
 
 static bool is_link_flag(const char* arg) {
     if (arg[0] == '-' && (arg[1] == 'L' || arg[1] == 'l')) {
         return true;
     }
-    const size_t len = sizeof LINK_ARG_FLAG - 1;
-    return strncmp(arg, LINK_ARG_FLAG, len) == 0 && (arg[len] == '\0' || arg[len] == '=');
+    return is_flag_with_value(arg, LINK_ARG_FLAG);
 }
 
 static bool link_input_kind(const char* path, cli_link_arg_kind_e* kind) {
@@ -117,7 +123,7 @@ static bool is_link_input(const char* arg) {
 
 static bool is_flag(const char* arg) {
     return is_valid_cli_flag_long(arg) || is_valid_cli_flag_short(arg) || is_opt_level_flag(arg)
-           || is_define(arg) || is_link_flag(arg);
+           || is_define(arg) || is_link_flag(arg) || is_flag_with_value(arg, TARGET_FLAG);
 }
 
 bool is_valid_define_name(const char* name, size_t len) {
@@ -168,6 +174,21 @@ static void do_link_flag(int argc, char** argv, bearc_args_t* args, int* count) 
     add_link_arg(args, kind, value);
 }
 
+static void do_target(int argc, char** argv, bearc_args_t* args, int* count) {
+    char* value = argv[*count] + sizeof TARGET_FLAG - 1;
+    if (*value == '=') {
+        value++;
+    } else if (*count + 1 < argc && !is_flag(argv[*count + 1])) {
+        (*count)++;
+        value = argv[*count];
+    }
+    if (*value == '\0') {
+        args->flags[CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_TARGET] = true;
+        return;
+    }
+    args->target = value;
+}
+
 static void do_import_path(int argc, char** argv, bearc_args_t* args, int* count) {
     int start = *count;
     (*count)++;
@@ -201,6 +222,7 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
     bearc_args_t args = {.flags = {0},
                          .input_file_name = NULL,
                          .output_file_name = NULL,
+                         .target = NULL,
                          .import_paths = {0},
                          .import_path_cnt = 0,
                          .defines = {0},
@@ -217,6 +239,8 @@ bearc_args_t parse_cli_args(int argc, char** argv) {
             do_define(argv[count] + 2, &args);
         } else if (is_link_flag(argv[count])) {
             do_link_flag(argc, argv, &args, &count);
+        } else if (is_flag_with_value(argv[count], TARGET_FLAG)) {
+            do_target(argc, argv, &args, &count);
         }
         // attempt to extract the char from a -<something> flag
         else if (is_valid_cli_flag_short(argv[count])) {

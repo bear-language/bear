@@ -1,0 +1,22 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/c/platform_dependent/ctypes_linux_32.br
+
+deftype CLong = i32;
+deftype CULong = u32;
+deftype CTime = i32;
+deftype CClock = i32;
+deftype CSSize = i32;
+deftype CPthread = u32;
+deftype COff = i32;
+deftype CDev = u64;
+deftype CIno = u32;
+deftype CNlink = u32;
+deftype CBlksize = i32;
+deftype CBlkcnt = i32;

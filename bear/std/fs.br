@@ -135,7 +135,7 @@ struct File has io..Write + io..Read + Destruct {
         if (..fstat(self.fd.raw(), ^mut st) == -1) {
             return Err(BasicError{.what = "std..fs..File: length failed"});
         }
-        return Ok(st.st_size);
+        return Ok(st.st_size as i64);
     }
 }
 

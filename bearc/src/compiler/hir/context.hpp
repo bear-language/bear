@@ -10,6 +10,7 @@
 #define COMPILER_HIR_TABLES_HPP
 
 #include "cli/args.h"
+#include "cli/target.h"
 #include "compiler/ast/expr.h"
 #include "compiler/ast/stmt.h"
 #include "compiler/hir/deduction.hpp"
@@ -37,6 +38,7 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/TargetParser/Triple.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -120,11 +122,15 @@ class Context {
     [[nodiscard]] HirSize register_size_bytes() const noexcept { return register_size_bytes_; }
     /// gets the pointer size in bytes for the context
     [[nodiscard]] HirSize pointer_size_bytes() const noexcept { return pointer_size_bytes_; }
+    /// 4 on some 32-bit targets
+    [[nodiscard]] HirSize align_of_64_bit_types() const noexcept { return align_of_64_bit_types_; }
+    [[nodiscard]] llvm::Triple target() const { return target_triple(args); }
 
     [[nodiscard]] builtin_type builtin_usize_type() const;
 
     [[nodiscard]] TypeId usize_type() const;
     [[nodiscard]] builtin_type builtin_isize_type() const;
+    [[nodiscard]] ConstantValue usize_value(uint64_t value) const;
     [[nodiscard]] TypeId isize_type() const;
 
     [[nodiscard]] TypeId type_for_builtin(builtin_type type) const;
@@ -1548,9 +1554,9 @@ class Context {
     llvm::DenseMap<const ast_expr_t*, std::string> prefetched_import_paths;
 
     // for abi styuff, these are usually the same:
-    // TODO: actually set these based on target arch
-    HirSize pointer_size_bytes_{8};
-    HirSize register_size_bytes_{8};
+    HirSize pointer_size_bytes_;
+    HirSize register_size_bytes_;
+    HirSize align_of_64_bit_types_;
 
     // error tracking ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     NodeVector<Diagnostic> diagnostics;

@@ -58,6 +58,7 @@ typedef enum cli_flag {
     CLI_FLAG_ERR_TOO_MANY_DEFINES,
     CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_LINK_FLAG,
     CLI_FLAG_ERR_TOO_MANY_LINK_ARGS,
+    CLI_FLAG_ERR_NO_ARGUMENT_PROVIDED_TO_TARGET,
     CLI_FLAG__NUM,
 } cli_flag_e;
 
@@ -82,6 +83,7 @@ typedef struct bearc_args {
     bool flags[CLI_FLAG__NUM];
     char* input_file_name;
     char* output_file_name;
+    char* target; // null for the host
     uint16_t import_path_cnt;
     uint16_t define_cnt;
     uint16_t link_arg_cnt;

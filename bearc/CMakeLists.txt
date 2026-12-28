@@ -75,6 +75,7 @@ set(SRC
     src/cli/bearc.c
     src/cli/args.c
     src/cli/import_path.cpp
+    src/cli/target.cpp
 
     src/utils/data_arena.cpp
 
@@ -223,6 +224,14 @@ include_directories(${LLVM_INCLUDE_DIRS})
 separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
 add_definitions(${LLVM_DEFINITIONS_LIST})
 
+foreach(LLVM_ARCH IN ITEMS X86 AArch64)
+    if(LLVM_ARCH IN_LIST LLVM_TARGETS_TO_BUILD)
+        list(APPEND BEARC_LLVM_TARGETS ${LLVM_ARCH})
+        string(TOUPPER ${LLVM_ARCH} LLVM_ARCH_UPPER)
+        target_compile_definitions(${BEARC_CORE} PRIVATE BEARC_TARGET_${LLVM_ARCH_UPPER})
+    endif()
+endforeach()
+
 llvm_map_components_to_libnames(LLVM_LIBS
     ABI
     Core
@@ -239,6 +248,7 @@ llvm_map_components_to_libnames(LLVM_LIBS
     BitWriter
     TransformUtils
     native
+    ${BEARC_LLVM_TARGETS}
 )
 
 target_link_libraries(${BEARC_CORE} PUBLIC ${LLVM_LIBS})

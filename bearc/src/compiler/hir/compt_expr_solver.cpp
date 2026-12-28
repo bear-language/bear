@@ -1953,17 +1953,18 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_array_len(FileId fid, ScopeId scope,
                                                              const ast_expr_t* expr) {
-    const auto maybe_eid = solve_builtin_compt_expr(fid, scope, expr, builtin_type::u64);
+    const auto maybe_eid = solve_builtin_compt_expr(fid, scope, expr, context.builtin_usize_type());
     if (maybe_eid.empty()) {
         return {};
     }
     const Exec& len = context.exec(maybe_eid.as_id());
-    if (len.as<ExecConst>().as<uint64_t>() == 0) {
+    const uint64_t value = compt_subscript_idx(context, maybe_eid.as_id());
+    if (value == 0) {
         context.emplace_diagnostic(len.span, diag_code::array_cannot_have_size_zero,
                                    diag_type::error);
         return {};
     }
-    return maybe_eid;
+    return context.emplace_compt_exec(ExecConst{value}, len.span);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_list_literal(FileId fid, ScopeId scope,
@@ -2457,7 +2458,7 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
                 DiagnosticTypeAfterMessage{.tid = maybe_tid.as_id()}));
             return std::nullopt;
         }
-        const TypeId idx_tid = context.type_for_builtin(builtin_type::u64);
+        const TypeId idx_tid = context.usize_type();
         const OptId<ExecId> maybe_start
             = solve_expr(fid, scope, range_expr->expr.binary.lhs, idx_tid);
         const OptId<ExecId> maybe_end
@@ -2486,8 +2487,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
     const Exec& ordered_exec = context.exec(maybe_lhs_eid.as_id());
 
     if (ordered_exec.is_list()) {
-        OptId<ExecId> maybe_idx = solve_expr(fid, scope, expr->expr.subscript.subexpr,
-                                             context.type_for_builtin(builtin_type::u64));
+        OptId<ExecId> maybe_idx
+            = solve_expr(fid, scope, expr->expr.subscript.subexpr, context.usize_type());
         if (maybe_idx.empty()) {
             return std::nullopt; // poisoned
         }
@@ -2496,8 +2497,8 @@ ComptExprSolver::handle_any_id(FileId fid, ScopeId scope, token_ptr_slice_t id_s
                                          Span{context, fid, expr});
     }
     if (ordered_exec.holds<ExecConst>() && ordered_exec.as<ExecConst>().holds<SymbolId>()) {
-        OptId<ExecId> maybe_idx = solve_expr(fid, scope, expr->expr.subscript.subexpr,
-                                             context.type_for_builtin(builtin_type::u64));
+        OptId<ExecId> maybe_idx
+            = solve_expr(fid, scope, expr->expr.subscript.subexpr, context.usize_type());
         if (maybe_idx.empty()) {
             return std::nullopt; // poisoned
         }
@@ -3291,9 +3292,8 @@ bool ComptExprSolver::layout_is_known(TypeId tid) {
 
     Layout lay = context.layout_for_type(maybe_tid.as_id());
 
-    return context.emplace_compt_exec(
-        ExecConst{static_cast<size_t>(lay.width)}, // ensure this is size
-        Span{context, fid, expr});
+    return context.emplace_compt_exec(ExecConst{context.usize_value(lay.width)},
+                                      Span{context, fid, expr});
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_alignof(FileId fid, ScopeId scope,
@@ -3309,9 +3309,8 @@ bool ComptExprSolver::layout_is_known(TypeId tid) {
 
     Layout lay = context.layout_for_type(maybe_tid.as_id());
 
-    return context.emplace_compt_exec(
-        ExecConst{static_cast<size_t>(lay.alignment)}, // ensure this is size
-        Span{context, fid, expr});
+    return context.emplace_compt_exec(ExecConst{context.usize_value(lay.alignment)},
+                                      Span{context, fid, expr});
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::solve_closure(FileId fid, ScopeId scope,

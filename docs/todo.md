@@ -107,12 +107,6 @@
 
 #### misc. backend
 
-- [ ] get `--target=foo-foo-foo` or whatever working 
-- [ ] `std..target..ARCH`: handle the target arch properly, akin to `std..target..OS`
-    - [ ] linux arm64 needs a different `CStat` layout, `O_DIRECTORY`, and `O_NOFOLLOW` in `std/c/platform_dependent/`; for now they're x86-64 only 
-    - [ ] if i feel like it: intel macs need annoying `$INODE64` symbols for `stat`/`fstat`/`lstat`
-    - [ ] set pointer_size_bytes / register_size_bytes properly in `hir::Context` once target is impl'd
-
 - [ ] linker driver invocation improvements
     - [ ] symbol exports: imported definitions are merged across bear objects (`weak_odr`)
         - [ ] objects built w/ different `-D`s/flags can disagree on a merged function; `--build` should keep them consistent

@@ -3280,13 +3280,9 @@ OptId<ExecId> RuntimeSolver::handle_inc_dec(FileId fid, LexicalCtx lctx, const a
                                       && pointee.as<TypeBuiltin>().type == builtin_type::voidd;
             if (!void_pointee) {
                 // increment by the pointed to type's width
-                maybe_one = ConstantValue{
-                    context.pointer_size_bytes() == 8
-                        // try_inner safe here cuz TypePtr
-                        ? static_cast<uint64_t>(
-                              context.layout_for_type(ty.try_inner().as_id()).width)
-                        : static_cast<uint32_t>(
-                              context.layout_for_type(ty.try_inner().as_id()).width)};
+                // try_inner safe here cuz TypePtr
+                maybe_one
+                    = context.usize_value(context.layout_for_type(ty.try_inner().as_id()).width);
             }
         }
     }
@@ -3932,7 +3928,8 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
         if (lhs_exec.holds<ExecConst>() && lhs_exec.as<ExecConst>().holds<SymbolId>()
             && rhs_expr->type == AST_EXPR_ID && matches_len_builtin(rhs_expr->expr.id.slice)) {
             return context.emplace_compt_exec(
-                ExecConst{context.symbol(lhs_exec.as<ExecConst>().as<SymbolId>()).size()},
+                ExecConst{context.usize_value(
+                    context.symbol(lhs_exec.as<ExecConst>().as<SymbolId>()).size())},
                 Span{context, fid, expr});
         }
 
@@ -4025,11 +4022,8 @@ OptId<ExecId> RuntimeSolver::handle_access(FileId fid, LexicalCtx lctx, const as
         && matches_len_builtin(rhs_expr->expr.id.slice)) {
         if (lhs_ty.holds<TypeArr>()) {
             const size_t size = lhs_ty.as<TypeArr>().canonical_size;
-            return context.emplace_compt_exec(
-                ExecConst{context.pointer_size_bytes() == 8
-                              ? ConstantValue{static_cast<uint64_t>(size)}
-                              : ConstantValue{static_cast<uint32_t>(size)}},
-                Span{context, fid, expr});
+            return context.emplace_compt_exec(ExecConst{context.usize_value(size)},
+                                              Span{context, fid, expr});
         }
         return context.emplace_exec(ExecBuiltinAccess{.from = lhs_eid,
                                                       .kind = lhs_ty.holds<TypeSlice>()
@@ -4244,10 +4238,8 @@ OptId<ExecId> RuntimeSolver::scale_ptr_offset(TypeId ptr_tid, ExecId offset_eid)
         return offset_eid;
     }
     const Span span = context.exec(offset_eid).span;
-    const ExecId width_eid = context.emplace_compt_exec(
-        ExecConst{context.pointer_size_bytes() == 8 ? ConstantValue{static_cast<uint64_t>(width)}
-                                                    : ConstantValue{static_cast<uint32_t>(width)}},
-        span);
+    const ExecId width_eid
+        = context.emplace_compt_exec(ExecConst{context.usize_value(width)}, span);
     if (context.exec(offset_eid).compt) {
         return ComptExprSolver{def_visitor}.solve_binary_compt_exec(offset_eid, binary_op::multiply,
                                                                     width_eid, span);

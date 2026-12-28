@@ -40,7 +40,7 @@ fn mixed_b(usize i) -> u8 => MIXED[i].b
 fn tagged_b(&Tagged t) -> u8 => t.bits.b
 
 fn main() -> i32 {
-    var _size = @static_assert @sizeof(Wide) == 8 && @alignof(Wide) == 8;
+    var _size = @static_assert @sizeof(Wide) == 8 && @alignof(Wide) == @alignof(i64);
     var one = ONE;
     if as_bits(1.0) != 0x3F800000 || one.u != 0x3F800000 {
         return 1;

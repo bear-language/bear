@@ -12,13 +12,13 @@ import "std/ctypes.br";
 
 /// `struct _stat64`
 struct CStat has Default {
-    u32 st_dev;
-    u16 st_ino;
+    CDev st_dev;
+    CIno st_ino;
     u16 st_mode;
-    i16 st_nlink;
+    CNlink st_nlink;
     i16 st_uid;
     i16 st_gid;
-    u32 st_rdev;
+    CDev st_rdev;
     COff st_size;
     CTime st_atime;
     CTime st_mtime;

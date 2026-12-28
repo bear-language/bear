@@ -48,6 +48,9 @@ struct CSignature {
 
 [[nodiscard]] bool is_c_function(CodeGen& cg, hir::DefId did);
 
+/// the symbol that C headers give an extern function
+[[nodiscard]] std::string c_symbol_name(CodeGen& cg, llvm::StringRef name);
+
 /// - none if the target or one of the types isn't supported
 [[nodiscard]] std::optional<CSignature>
 c_signature_for(CodeGen& cg, hir::DefId did, llvm::ArrayRef<hir::TypeId> variadic_args = {});

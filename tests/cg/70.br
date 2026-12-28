@@ -15,7 +15,7 @@ struct Box<T> {
 fn next(*Late p) -> usize => (p + 1) as usize - p as usize
 
 fn main() -> i32 {
-    if Layout..SIZE::<Late> != 24 || Layout..ALIGN::<Late> != 8 {
+    if Layout..SIZE::<Late> != 24 || Layout..ALIGN::<Late> != @alignof(i64) {
         return 1;
     }
     if Layout..SIZE::<Box<LateToo>> != 16 {
