@@ -8,8 +8,8 @@ fn main() {
 }
 
 fn oops_bindings() { 
-    var _ = &compt [1, 2, 3]; // oops 
-    var _ = &[1, 2, 3]; // oops 
+    var _ = &compt [1, 2, 3]; // fine, binds a reference
+    var _ = &[1, 2, 3]; // fine, binds a reference
     mut var _ = &[1, 2, 3]; // oops 
     mut var arr = [1, 2, 3];
     mut var _ = &mut arr; // oops

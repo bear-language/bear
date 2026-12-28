@@ -1162,6 +1162,12 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
         return {};
     }
 
+    if (storage == storage::statik && compt != compt::compt) {
+        maybe_written_tid
+            = context.var_type_for_init(maybe_written_tid.as_id(), stmt->stmt.var_init_decl.rhs);
+    }
+
+    bool var_binds_ref = false;
     TypeId fall_back_tid_which_may_contain_var = maybe_written_tid.as_id();
     const size_t temps_depth = stmt_temps.size();
 
@@ -1173,14 +1179,24 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
             fid, lctx.scope, stmt->stmt.var_init_decl.rhs, maybe_written_tid));
         if (TypeTransformer<TypeContainsVar>{context}(maybe_written_tid.as_id())
             && maybe_compt_eid.has_value()) {
+            const Type written_ty = context.type(maybe_written_tid.as_id());
             maybe_written_tid = infer_type_from_exec(maybe_compt_eid.as_id());
+            if (compt != compt::compt && written_ty.holds<TypeRef>()
+                && maybe_written_tid.has_value()) {
+                maybe_written_tid
+                    = context.emplace_ref(maybe_written_tid.as_id(), false, written_ty.span);
+            }
         }
     } else {
         maybe_runtime_eid = solve_expr(fid, lctx, stmt->stmt.var_init_decl.rhs, maybe_written_tid);
         if (TypeTransformer<TypeContainsVar>{context}(maybe_written_tid.as_id())
             && maybe_runtime_eid.has_value()) {
             const auto maybe_inferred_tid = infer_type_from_exec(maybe_runtime_eid.as_id());
-            if (maybe_inferred_tid.has_value()) {
+            if (maybe_inferred_tid.has_value()
+                && context.var_binds_ref(maybe_written_tid.as_id(), maybe_inferred_tid.as_id())) {
+                var_binds_ref = true;
+                maybe_written_tid = maybe_inferred_tid;
+            } else if (maybe_inferred_tid.has_value()) {
                 // this handles diagnostics, but continue onward regardless as to reduce cascades
                 context.guard_non_assignable_inferred_type(
                     maybe_inferred_tid.as_id(), maybe_written_tid.as_id(),
@@ -1197,6 +1213,7 @@ OptId<ExecId> RuntimeSolver::handle_var_init_decl(FileId fid, LexicalCtx lctx,
             .type_id
             = maybe_written_tid ? maybe_written_tid.as_id() : fall_back_tid_which_may_contain_var,
             .compt_value = maybe_compt_eid,
+            .allow_needless_mut = var_binds_ref,
         },
         {});
 
@@ -2819,8 +2836,10 @@ bool RuntimeSolver::decompose_variant(FileId fid, LexicalCtx branch_lctx, InProg
         } else if (!context.type_is_copyable(member_tid)) {
             moves_variant = true;
         }
-        const DefId did = context.register_def(name, false, false, 0, span, nullptr,
-                                               DefVariable{.type_id = tid});
+        const DefId did = context.register_def(
+            name, false, false, 0, span, nullptr,
+            DefVariable{.type_id = tid,
+                        .allow_needless_mut = context.var_binds_ref(written_tid, member_tid)});
         context.insert_variable(branch_lctx.scope, name, did);
         push_local(block, did);
         locals.push_back(did);
@@ -4862,6 +4881,8 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
                         && context.assignable_and_inferable_from_type_to(
                             elem_tid, written_ty.as<TypeRef>().decayed);
 
+    const bool var_binds_ref = context.var_binds_ref(written_tid, elem_tid);
+
     TypeId tid = written_tid;
     OptId<ExecId> maybe_rhs_eid{};
     bool ok = true;
@@ -4877,7 +4898,8 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
             }
             tid = maybe_inferred_tid.as_id();
         }
-    } else if (context.assignable_and_inferable_from_type_to(elem_tid, written_tid)) {
+    } else if (var_binds_ref
+               || context.assignable_and_inferable_from_type_to(elem_tid, written_tid)) {
         maybe_rhs_eid = elem_eid;
     } else {
         DiagLinker dl{context};
@@ -4915,7 +4937,8 @@ bool RuntimeSolver::bind_for_each_var(FileId fid, LexicalCtx body_lctx, InProgre
     }
 
     const DefId did
-        = context.register_def(name, false, false, 0, span, nullptr, DefVariable{.type_id = tid});
+        = context.register_def(name, false, false, 0, span, nullptr,
+                               DefVariable{.type_id = tid, .allow_needless_mut = var_binds_ref});
     context.insert_variable(body_lctx.scope, name, did);
     push_local(prelude, did);
     locals.push_back(did);

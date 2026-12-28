@@ -3537,6 +3537,22 @@ bool Context::is_byte_slice_type(TypeId tid, bool allow_mut) const {
            && (allow_mut || !inner.mut);
 }
 
+bool Context::var_binds_ref(TypeId written_tid, TypeId inferred_tid) const {
+    const Type& written = type(written_tid);
+    return written.holds<TypeVar>() && !written.mut && type(inferred_tid).holds<TypeRef>();
+}
+
+TypeId Context::var_type_for_init(TypeId written_tid, const ast_expr_t* rhs) {
+    while (rhs->type == AST_EXPR_GROUPING) {
+        rhs = rhs->expr.grouping.expr;
+    }
+    const Type written = type(written_tid);
+    if (!written.holds<TypeVar>() || written.mut || rhs->type != AST_EXPR_BORROW) {
+        return written_tid;
+    }
+    return emplace_ref(written_tid, rhs->expr.borrow.mut != nullptr, written.span);
+}
+
 bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span from_span) {
     if (!assignable_and_inferable_from_type_to(from, to)) {
         const auto d0 = emplace_diagnostic_with_message_value(
@@ -3544,12 +3560,15 @@ bool Context::guard_non_assignable_inferred_type(TypeId from, TypeId to, Span fr
             DiagnosticTypeToType{.from = from, .to = to});
         if (type(from).holds<TypeRef>()
             && assignable_and_inferable_from_type_to(type(from).as<TypeRef>().decayed, to)) {
-            const Type& to_ty = type(to);
+            const Type to_ty = type(to);
+            if (to_ty.holds<TypeVar>()) {
+                link_diagnostic(d0, emplace_diagnostic_with_message_value(
+                                        to_ty.span, diag_code::replace_with, diag_type::help,
+                                        DiagnosticTypeAfterMessage{.tid = type_for_var(false)}));
+                return true;
+            }
             const auto inner_replacement_tid
-                = to_ty.mut ? (to_ty.holds<TypeVar>()
-                                   ? type_for_var(false)
-                                   : emplace_type(to_ty.value, Span::generated(), false))
-                            : to;
+                = to_ty.mut ? emplace_type(to_ty.value, Span::generated(), false) : to;
             const TypeId replacement_tid
                 = emplace_ref(inner_replacement_tid, ref_is_mut(type(from)), Span::generated());
             const auto d1 = emplace_diagnostic(

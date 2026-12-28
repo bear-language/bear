@@ -756,6 +756,11 @@ class Context {
     [[nodiscard]] bool is_str_type(TypeId tid) const;
     [[nodiscard]] bool is_byte_slice_type(TypeId tid, bool allow_mut) const;
 
+    /// whether a decl written as `var` takes on `inferred_tid` as is, because it's a reference
+    [[nodiscard]] bool var_binds_ref(TypeId written_tid, TypeId inferred_tid) const;
+
+    [[nodiscard]] TypeId var_type_for_init(TypeId written_tid, const ast_expr_t* rhs);
+
     /// returns true on mismatch, else false
     /// - emplaces appropriate diagnostics, including help messages
     bool guard_non_assignable_inferred_type(TypeId from, TypeId to, Span from_span);

@@ -2,8 +2,6 @@
 
 #### priority
 
-- [ ] axe the `&var` / `&mut var` requirement for reference-typed decls; instead just allow `var` (no special handling for references)
-
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
         - [ ] targets: root file, exe/lib, import paths, defines, flags, output name

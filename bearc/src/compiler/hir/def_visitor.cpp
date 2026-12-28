@@ -306,6 +306,9 @@ DefId DefVisitor::resolve_def(DefId did) {
         if (!maybe_tid.has_value()) {
             goto cleanup; // maybe set a special value to indicate error differently
         }
+        if (!context.def(did).compt) {
+            maybe_tid = context.var_type_for_init(maybe_tid.as_id(), var_init_decl.rhs);
+        }
         const bool type_contains_var = TypeTransformer<TypeContainsVar>{context}(maybe_tid.as_id());
 
         // compt =/= mut guard

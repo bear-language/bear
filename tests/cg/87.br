@@ -1,0 +1,71 @@
+// tests/cg/87.br
+
+// plain `var` binds references too, no `&var` / `&mut var` needed
+
+struct Tracked has Destruct {
+    i32 id;
+    mt mut destruct() { self.id = 0; }
+}
+
+variant Holder {
+    Ref(&i32 r),
+    Mut(&mut i32 m),
+}
+
+struct Refs<i32 MAX> has Iterator<&i32> {
+    i32 curr = 0;
+    mt mut next() -> Opt<&i32> {
+        if self.curr >= MAX {
+            return Opt..None::<&i32>;
+        }
+        return Opt..Some::<&i32>(&++self.curr);
+    }
+}
+
+var g_ref = &5;
+
+fn pick(&mut i32 a) -> &mut i32 { return &mut a; }
+
+fn use_holder(Holder h) -> i32 => match (h) {
+    Ref(var x) => x,
+    Mut(var x) => { x += 1; yield x; },
+}
+
+fn main() -> i32 {
+    var _t = @static_assert @type_to_str(typeof g_ref) == "&i32";
+    if g_ref != 5 { return 1; }
+    static var s_ref = &6;
+    if s_ref != 6 { return 2; }
+
+    mut i32 a = 1;
+    var m = &mut a;
+    m += 1;
+    if a != 2 { return 3; }
+    var r = &a;
+    m += 1;
+    if r != 3 { return 4; }
+    // like variables, calls are read thru unless borrowed
+    var p = &mut pick(&mut a);
+    p += 1;
+    if a != 4 { return 5; }
+
+    // using a reference still reads thru it, so this is a copy
+    var copy = m;
+    m += 1;
+    if copy != 4 || a != 5 { return 6; }
+
+    // borrowed, so it isn't moved
+    Tracked res = {.id = 7};
+    var res_ref = &res;
+    if res_ref.id != 7 || res.id != 7 { return 7; }
+
+    if use_holder(Holder..Ref(&a)) != 5 { return 8; }
+    if use_holder(Holder..Mut(&mut a)) != 6 { return 9; }
+    if a != 6 { return 11; }
+
+    mut i32 sum = 0;
+    mut var refs = Refs::<4>{};
+    for var x in refs { sum += x; }
+    if sum != 10 { return 12; }
+    return 42;
+}

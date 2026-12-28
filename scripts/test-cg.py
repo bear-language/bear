@@ -200,6 +200,8 @@ TESTS = [
     (["cg/82.br", "-g"], 42),
     (["cg/85.br"], 42),
     (["cg/85.br", "-g"], 42),
+    (["cg/87.br"], 42),
+    (["cg/87.br", "-g"], 42),
     (["cg/83.br"], 42),
     (["cg/83.br", "-g"], 42),
     (["cg/84.br", "-g"], PANIC, ("slice range 1...5 is invalid for len 4", "cg/84.br:5:36")),

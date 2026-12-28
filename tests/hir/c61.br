@@ -1,0 +1,15 @@
+// tests/hir/c61.br
+
+// `var` binding references
+
+fn main() {
+    mut i32 a = 1;
+    var m = &mut a;
+    m = 2;
+    var r = &a;
+    r = 3; // oops, not a mutable reference
+    var _unmutated = &mut a; // fine, `mut` isn't written on the decl
+    mut var _ = &mut a; // oops, replace with `var`
+    &mut var _ = &a; // oops
+    &var _ = &mut a; // fine, still allowed
+}
