@@ -1,0 +1,164 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/hash.br
+
+mod std;
+
+contract DefaultHash {
+    /// folds `self` into `state`
+    mt default_hash(usize state) -> usize;
+}
+
+hid compt bool HASH_IS_64 = @sizeof(usize) == 8;
+
+compt usize HASH_INIT = (0x9e3779b97f4a7c15 as u64 if HASH_IS_64 else 0x9e3779b9 as u64) as usize;
+
+// murmur3's finalizer for the word size
+hid compt usize HASH_MIX_A = (0xff51afd7ed558ccd as u64 if HASH_IS_64 else 0x85ebca6b as u64) as usize;
+hid compt usize HASH_MIX_B = (0xc4ceb9fe1a85ec53 as u64 if HASH_IS_64 else 0xc2b2ae35 as u64) as usize;
+hid compt usize HASH_SHIFT_A = 33 if HASH_IS_64 else 16;
+hid compt usize HASH_SHIFT_B = 33 if HASH_IS_64 else 13;
+
+// murmur2's step for the word size
+hid compt usize HASH_STR_MUL = (0xc6a4a7935bd1e995 as u64 if HASH_IS_64 else 0x5bd1e995 as u64) as usize;
+hid compt usize HASH_STR_SHIFT = 47 if HASH_IS_64 else 24;
+
+hid union HashF32Bits { f32 f; u32 u; }
+hid union HashF64Bits { f64 f; u64 u; }
+
+fn hash_usize(usize state, usize val) -> usize {
+    mut usize x = state ^ val;
+    x ^= x >> HASH_SHIFT_A;
+    x *= HASH_MIX_A;
+    x ^= x >> HASH_SHIFT_B;
+    x *= HASH_MIX_B;
+    x ^= x >> HASH_SHIFT_A;
+    return x;
+}
+fn hash_u64(usize state, u64 val) -> usize {
+    if compt HASH_IS_64 {
+        return hash_usize(state, val as usize);
+    } else {
+        return hash_usize(hash_usize(state, val as usize), (val >> 32) as usize);
+    }
+}
+
+// -0.0 == 0.0, so they must hash the same
+fn hash_f32(usize state, f32 val) -> usize {
+    if val == 0.0 {
+        return hash_usize(state, 0);
+    }
+    var bits = HashF32Bits{.f = val};
+    return hash_usize(state, bits.u as usize);
+}
+fn hash_f64(usize state, f64 val) -> usize {
+    if val == 0.0 {
+        return hash_u64(state, 0);
+    }
+    var bits = HashF64Bits{.f = val};
+    return hash_u64(state, bits.u);
+}
+
+hid fn hash_byte(*u8 p, usize i) -> usize => (p + i).* as usize
+
+// bytewise, so alignment and endianness don't matter
+hid fn hash_read32(*u8 p, usize i) -> usize {
+    return hash_byte(p, i)
+         | (hash_byte(p, i + 1) << 8)
+         | (hash_byte(p, i + 2) << 16)
+         | (hash_byte(p, i + 3) << 24);
+}
+hid fn hash_read_word(*u8 p, usize i) -> usize {
+    if compt HASH_IS_64 {
+        return hash_read32(p, i) | (hash_read32(p, i + 4) << 32);
+    } else {
+        return hash_read32(p, i);
+    }
+}
+
+hid fn hash_absorb(usize h, usize word) -> usize {
+    mut usize k = word * HASH_STR_MUL;
+    k ^= k >> HASH_STR_SHIFT;
+    k *= HASH_STR_MUL;
+    return (h ^ k) * HASH_STR_MUL;
+}
+
+// the last 1 to `@sizeof(usize)` bytes; may overlap the word before them
+hid fn hash_tail(*u8 p, usize len) -> usize {
+    if len >= @sizeof(usize) {
+        return hash_read_word(p, len - @sizeof(usize));
+    }
+    if compt HASH_IS_64 {
+        if len >= 4 {
+            return hash_read32(p, 0) | (hash_read32(p, len - 4) << 32);
+        }
+    }
+    return hash_byte(p, 0)
+         | (hash_byte(p, len / 2) << 8)
+         | (hash_byte(p, len - 1) << 16);
+}
+
+fn hash_str(usize state, str s) -> usize {
+    usize len = s.len;
+    if len == 0 {
+        return hash_usize(state, HASH_STR_MUL);
+    }
+    *u8 p = ^s[0];
+    mut usize h = state ^ (len * HASH_STR_MUL);
+    mut usize i = 0;
+    while len - i > @sizeof(usize) {
+        h = hash_absorb(h, hash_read_word(p, i));
+        i += @sizeof(usize);
+    }
+    return hash_usize(hash_absorb(h, hash_tail(p, len)), 0);
+}
+
+contract DefaultHash for u8 { mt default_hash(usize state) -> usize => hash_usize(state, self as usize) }
+contract DefaultHash for i8 { mt default_hash(usize state) -> usize => hash_usize(state, self as isize as usize) }
+contract DefaultHash for u16 { mt default_hash(usize state) -> usize => hash_usize(state, self as usize) }
+contract DefaultHash for i16 { mt default_hash(usize state) -> usize => hash_usize(state, self as isize as usize) }
+contract DefaultHash for u32 { mt default_hash(usize state) -> usize => hash_usize(state, self as usize) }
+contract DefaultHash for i32 { mt default_hash(usize state) -> usize => hash_usize(state, self as isize as usize) }
+contract DefaultHash for u64 { mt default_hash(usize state) -> usize => hash_u64(state, self) }
+contract DefaultHash for i64 { mt default_hash(usize state) -> usize => hash_u64(state, self as u64) }
+contract DefaultHash for f32 { mt default_hash(usize state) -> usize => hash_f32(state, self) }
+contract DefaultHash for f64 { mt default_hash(usize state) -> usize => hash_f64(state, self) }
+contract DefaultHash for bool { mt default_hash(usize state) -> usize => hash_usize(state, 1 if self else 0) }
+contract DefaultHash for str { mt default_hash(usize state) -> usize => hash_str(state, self) }
+
+contract Hasher<T> {
+    /// folds `val` into `state`
+    mt mut hash(usize state, T val) -> usize;
+}
+
+struct DefaultHasher has Hasher<u8> + Hasher<u16> + Hasher<u32> + Hasher<u64>
+                       + Hasher<i8> + Hasher<i16> + Hasher<i32> + Hasher<i64>
+                       + Hasher<f32> + Hasher<f64> + Hasher<bool> + Hasher<str> {
+    mt mut hash<T>(usize state, T val) -> usize {
+        &var _ = &self;
+        if compt @same_type(T, u8) || @same_type(T, u16) || @same_type(T, u32) {
+            return hash_usize(state, val as usize);
+        } else if compt @same_type(T, i8) || @same_type(T, i16) || @same_type(T, i32) {
+            return hash_usize(state, val as isize as usize);
+        } else if compt @same_type(T, u64) || @same_type(T, i64) {
+            return hash_u64(state, val as u64);
+        } else if compt @same_type(T, f32) {
+            return hash_f32(state, val);
+        } else if compt @same_type(T, f64) {
+            return hash_f64(state, val);
+        } else if compt @same_type(T, bool) {
+            return hash_usize(state, 1 if val else 0);
+        } else if compt @same_type(T, str) {
+            return hash_str(state, val);
+        } else {
+            compt var _ = @err(true, "`DefaultHasher` cannot hash `" + @type_to_str(decay T) + "`");
+            @panic;
+        }
+    }
+}

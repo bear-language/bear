@@ -51,8 +51,6 @@
 
 - [ ] `std..HashMap`
     - [ ] key equality thru `Equal`
-    - [ ] `DefaultHash` contract: builtins have it intrinsically, other types can just impl it themselves 
-    - [ ] `Hasher` contract: only needs to know how to hash builtins; arrays/slices/structs/variants are walked generically
     - [ ] `std..Map` contract 
     - [ ] look up `String` keys with a `str`, so lookups don't allocate
     - [ ] later: `std..FlatMap`, `std..SmallMap<K, V, N>`
