@@ -9,14 +9,57 @@
 // std/hashmap.br
 
 import "std/memory.br";
+import "std/hash.br";
 
 mod std; 
 
-struct HashMap<K, V, A = GlobalAllocator> {
-    *mut*mut V buckets;
-    maybe_zero_sized A allocator;
+struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = GlobalAllocator> 
+        requires @has_contract(H, Hasher<K>) {
+    hid *mut*mut V buckets;
+    hid usize bucket_count;
+    hid usize elem_count;
+    hid maybe_zero_sized H hasher;
+    hid maybe_zero_sized A allocator;
     
     compt usize DEFAULT_BUCKET_CNT = 13;
+    compt usize GROWTH_FACTOR = 2;
+    compt f32 LOAD_FACTOR = 0.75;
 
-    fn new() -> Self => @todo
+    fn new() -> Self requires @has_contract(A, Default) && @has_contract(H, Default) => {
+        .buckets = null,
+        .bucket_count = DEFAULT_BUCKET_CNT,
+        .elem_count = 0,
+        .hasher = H..default(),
+        .allocator = A..default(),
+    }
+
+    fn new_with_allocator(A allocator) -> Self requires @has_contract(H, Default) => {
+        .buckets = null,
+        .bucket_count = DEFAULT_BUCKET_CNT,
+        .elem_count = 0,
+        .hasher = H..default(),
+        .allocator = @forward(allocator), 
+    }
+
+    hid mt mut try_init() {
+        if self.buckets == null {
+            self.buckets = self.allocator.alloc_bytes(self.bucket_count * @sizeof(*V)) as *mut *mut i32;
+            
+            for usize i in 0...self.bucket_count {
+                self.buckets[i] = null;
+            }
+        }
+    }
+
+    hid mt mut bucket_idx_for(K key) -> usize =>
+        self.hasher.hash(0, key) % self.bucket_count
+    
+
+    mt at(K key) -> Opt<&mut V> => @todo
+
+    mt mut take(K key) -> Opt<V> => @todo
+
+    mt mut insert(K key, V val) => @todo
 }
+
+deftype _TODO = HashMap<i32, i32,>;

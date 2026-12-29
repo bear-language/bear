@@ -139,7 +139,8 @@ contract Hasher<T> {
 
 struct DefaultHasher has Hasher<u8> + Hasher<u16> + Hasher<u32> + Hasher<u64>
                        + Hasher<i8> + Hasher<i16> + Hasher<i32> + Hasher<i64>
-                       + Hasher<f32> + Hasher<f64> + Hasher<bool> + Hasher<str> {
+                       + Hasher<f32> + Hasher<f64> + Hasher<bool> + Hasher<str>
+                       + Default {
     mt mut hash<T>(usize state, T val) -> usize {
         &var _ = &self;
         if compt @same_type(T, u8) || @same_type(T, u16) || @same_type(T, u32) {
