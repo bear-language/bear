@@ -51,8 +51,7 @@
 
 - [ ] `std..HashMap`
     - [ ] key equality thru `Equal`
-    - [ ] `Hash` contract: builtins have it intrinsically, other types gain it thru `@all_members_have_contract(Self, Hash)`
-        - [ ] a type can customize it by returning a tuple of what to hash, where each element has `Hash`
+    - [ ] `DefaultHash` contract: builtins have it intrinsically, other types can just impl it themselves 
     - [ ] `Hasher` contract: only needs to know how to hash builtins; arrays/slices/structs/variants are walked generically
     - [ ] `std..Map` contract 
     - [ ] look up `String` keys with a `str`, so lookups don't allocate
@@ -96,6 +95,10 @@
     - note: this disambiguates `foo::<BAR>();` expr statements
 
 - [ ] `expr while(cond);` stmts 
+
+- [ ] `add lines` diagnostics 
+    - [ ] help for missing variations when matching variants 
+    - [ ] help for missing contract functions for an inline `has`
 
 #### docs 
 - [ ] write the language reference
