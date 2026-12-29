@@ -1,6 +1,6 @@
 ### todos
 
-#### priority
+#### priority / builds
 
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
@@ -65,6 +65,7 @@
     - [ ] `std/parse` w/ compt based config
 
 - [ ] `std..spawn` / `std..Future` take any `Callable`, not just function pointers
+    - [ ] use `implicit` on a variant to cleanly take either w/o needing to explicitly write function ptrs 
 
 - [ ] std on windows
     - [ ] `Fd`: win CRT `write` returns `int`, so `-> CSSize` misreads `-1`; use `_write`/`i32`, chunks < 2 GiB
@@ -134,6 +135,8 @@
 - [ ] C header parsing -> extern functions
 
 #### tools 
+- [ ] ast-based formatter baked into `bearc` 
+
 - [ ] cave package-manager
     - run, init, build, check, and other nice-to-haves
 
@@ -150,6 +153,7 @@
 
 #### chores
 - [ ] fix highlighting of "\\\\" in bear.nvim
+- [ ] figure out why `struct String<A=GlobalAllocator>` triggers a circular instantiation
 
 #### lexer & parser
 - [ ] improve numerical literal handling 

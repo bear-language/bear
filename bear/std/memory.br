@@ -274,8 +274,11 @@ struct Rc<T> has Destruct + Clone {
     /// gets a reference to the shared value
     mt get() -> &T => &self.inner->value
 
+    /// gets a mutable reference to the shared value
+    mt get_mut() -> &mut T => &mut self.inner->value
+
     /// gets a pointer to the value if this is the only `Rc` and no `Weak` exists, else null
-    mt mut get_mut() -> *mut T {
+    mt mut get_ptr_exclusive() -> *mut T {
         if self.inner->strong != 1 || self.inner->weak != 1 {
             return null;
         }
