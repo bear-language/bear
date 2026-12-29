@@ -1,0 +1,81 @@
+// tests/std/hashmap_cg.br
+
+import "std/hashmap.br";
+
+struct Des has Destruct {
+    *mut i32 drops;
+    mt mut destruct() { ++self.drops.*; }
+}
+
+// move-only values are destructed exactly once
+fn check_move_only() {
+    mut i32 drops = 0;
+    {
+        mut std..HashMap<i32, Des> m;
+        m.insert(1, Des{.drops = ^mut drops});
+        m.insert_all((2, Des{.drops = ^mut drops}), (3, Des{.drops = ^mut drops}));
+        @assert(m.size() == 3);
+        @assert(drops == 0);
+        m.insert_all((2, Des{.drops = ^mut drops}));
+        @assert(drops == 1);
+    }
+    @assert(drops == 4);
+}
+
+// keys and values are widened to the map's types
+fn check_widening() {
+    mut std..HashMap<i64, f64> m;
+    m.insert_all((1, 1), (-2, 2.5), (3 as i64, 4 as u8));
+    @assert(m.size() == 3);
+    @assert(m.at(1).force() == 1.0);
+    @assert(m.at(-2).force() == 2.5);
+    @assert(m.at(3).force() == 4.0);
+}
+
+fn check_basic() {
+    use std..HashMap;
+    mut HashMap<i32, i32> m;
+    m.insert(12, 12);
+    @assert(m.at(12).force() == 12);
+    
+    m.remove(12);
+    @assert(m.size() == 0);
+
+    m.insert_all((1, 1), (2, 2));
+    @assert(m.size() == 2);
+    @assert(m.at(1).force() == 1);
+    @assert(m.at(2).force() == 2);
+
+    var filled = HashMap..new_with_pairs::<i32, i32>((1,1), (2, 2));
+    @assert(filled.size() == 2);
+    @assert(filled.at(1).force() == 1);
+    @assert(filled.at(1).force() == 1);
+}
+
+fn check_edge() {
+    mut std..HashMap<str,i32> m;
+    // rehash on an empty map
+    m.rehash(312);
+    m.insert("1",2);
+    m.remove("1");
+    @assert(m.size() == 0);
+}
+
+std..HashMap<i32, i32> EMPTY = std..HashMap..new();
+
+// looking up in an immutable map mustn't write to it
+fn check_immut_lookup(&std..HashMap<i32, i32> empty) {
+    if empty.at(5) is Some(&i32 _) {
+        @panic;
+    }
+}
+
+fn main() -> i32 {
+    check_basic();    
+    check_move_only();
+    check_widening();
+    check_immut_lookup(&EMPTY);
+    check_edge();
+
+    return 42;
+}

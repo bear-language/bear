@@ -13,9 +13,12 @@ import "std/hash.br";
 import "std/map.br";
 import "std/c/string.br";
 import "std/string.br";
+import "std/type.br";
 
 mod std; 
 
+/// basic bucket-chain-based hashmap with stable references
+/// - a bit slow with the default allocator (GlobalAllocator)
 struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = GlobalAllocator> 
         has Map<K, V> + Destruct + Default
         requires @has_contract(H, Hasher<K>) {
@@ -35,7 +38,10 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     compt usize DEFAULT_BUCKET_CNT = 13;
     compt usize MIN_BUCKET_CNT = 3;
     compt usize GROWTH_FACTOR = 2;
-    compt typeof (0.0 as f64 if compt @sizeof(usize) == 8 else 0.0 as f32) LOAD_FACTOR = 0.75;
+    /// max load num(erator)
+    compt usize MAX_LOAD_NUM = 3;
+    /// max load den(omerator)
+    compt usize MAX_LOAD_DEN = 4;
 
     fn new() -> Self requires @has_contract(A, Default) && @has_contract(H, Default) => {
         .buckets = null,
@@ -45,7 +51,25 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         .allocator = A..default(),
     }
 
+    fn new_with_pairs::<T>(T ... pairs) -> Self requires @has_contract(A, Default) && @has_contract(H, Default) {
+        mut Self m = {
+            .buckets = null,
+            .bucket_count = DEFAULT_BUCKET_CNT,
+            .elem_count = 0,
+            .hasher = H..default(),
+            .allocator = A..default(),
+        };
+
+        m.insert_all(pairs...);
+
+        return m;
+    }
+
     fn default() -> Self => new()
+
+    mt bucket_cnt() -> usize => self.bucket_count
+
+    mt size() -> usize => self.elem_count 
 
     fn new_with_allocator(A allocator) -> Self requires @has_contract(H, Default) => {
         .buckets = null,
@@ -105,30 +129,41 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         }
     } 
 
-    mt mut at_mut(K key) -> Opt<&mut V> {
-        self.try_init();
+    /// null if there's no such key
+    hid mt find(K key) -> *mut Node {
+        if self.buckets == null {
+            return null;
+        }
 
         var hash = self.hasher.hash(0, key);
         var buck = hash % self.bucket_count;
 
         mut *mut Node curr_node = self.buckets[buck];
-        
-        while(curr_node != null) {
+
+        while (curr_node != null) {
             if (curr_node->hash == hash && curr_node->key.equals(&key)) {
-                return Some(&mut curr_node->val);
+                return curr_node;
             }
             curr_node = curr_node->next;
         }
-    
-        return None; 
+
+        return null;
     }
 
-    mt mut at(K key) -> Opt<&V> {
-        Opt<&mut V> maybe = self.at_mut(key);
-        if maybe is Some(&V val) {
-            return Some(&val);
+    mt mut at_mut(K key) -> Opt<&mut V> {
+        var node = self.find(key);
+        if node == null {
+            return None;
         }
-        return None;
+        return Some(&mut node->val);
+    }
+
+    mt at(K key) -> Opt<&V> {
+        var node = self.find(key);
+        if node == null {
+            return None;
+        }
+        return Some(&node->val);
     }
 
     hid fn put_new_head_on_chain(*mut*mut Node chain, *mut Node new_entry) {
@@ -142,6 +177,12 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         if new_capacity <= self.bucket_count {
             return;
         }
+
+        if self.buckets == null {
+            self.bucket_count = new_capacity;
+            return;
+        }
+
         var new_buckets = self.allocator.alloc_bytes(@sizeof(*Node) * new_capacity) as *mut *mut Node;
 
         ..memset(new_buckets as *mut void, 0, new_capacity * @sizeof(*Node));
@@ -160,29 +201,67 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         self.buckets = new_buckets; 
     }
 
+    hid fn max_load(usize buckets) -> usize
+        // divides first so that it can't overflow
+        => buckets / MAX_LOAD_DEN * MAX_LOAD_NUM + buckets % MAX_LOAD_DEN * MAX_LOAD_NUM / MAX_LOAD_DEN
+
     mt mut insert(K key, V val) {
+        self.try_init();
+
         Opt<&mut V> maybe = self.at_mut(key);
         if maybe is Some(&mut V held) {
             held = val;
             return;
         }
-        if (self.elem_count >= (self.bucket_count as f64 * LOAD_FACTOR) as usize) {
+        if (self.elem_count >= max_load(self.bucket_count)) {
             self.rehash(self.bucket_count * GROWTH_FACTOR);
         }
         var hash = self.hasher.hash(0, key);
         var buck = hash % self.bucket_count;
         var node = self.allocator.alloc_bytes(@sizeof(Node)) as *mut Node;
-        node.* = Node{
+        // not `node.* =`, which would destruct the uninitialized node
+        @ptr_write(node, Node{
             .next = self.buckets[buck],
             .key = key,
             .val = val,
             .hash = hash,
-        };
+        });
         self.buckets[buck] = node; // put new head on chain
         ++self.elem_count;
     }
 
-    mt mut remove(K key) -> Opt<V> {
+    /// whether `P` is a tuple whose members can be inserted without losing their values
+    hid fn is_pair::<P>() -> bool
+        => false if compt !@is_struct(P)
+            else false if compt @members_of(P).len != 2
+            else false if compt !@same_type(P, struct(typeof((null as *P)->(0)), typeof((null as *P)->(1))))
+            else losslessly_castable::<typeof((null as *P)->(0)), K>()
+                && losslessly_castable::<typeof((null as *P)->(1)), V>()
+
+    hid fn cast_to::<To, From>(From val) -> To {
+        if compt @same_type(From, To) {
+            return @forward(val);
+        } else {
+            return val as To;
+        }
+    }
+
+    mt mut insert_all<T>(T... pairs) {
+        for compt var i in 0...@members_of(T).len {
+            if compt !is_pair::<typeof(pairs.(i))>() {
+                var _ = @err "expected argument #" + (i+1) as str + " to be a tuple of type `" + @type_to_str(struct(decay K, decay V)) 
+                        + "` but got `" + @type_to_str(typeof(pairs.(i))) + "`"; 
+                var _ = &self;
+                @panic;
+            } else {
+                self.insert(cast_to::<K>(@ptr_read(^@forward(pairs.(i).0))),
+                            cast_to::<V>(@ptr_read(^@forward(pairs.(i).1))));
+            }
+        }
+        @forget(pairs); // its members were moved into the map
+    }
+
+    mt mut remove(K key) ~> Opt<V> {
         self.try_init();
 
         var hash = self.hasher.hash(0, key);
@@ -195,10 +274,13 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
             if (curr_node->hash == hash && curr_node->key.equals(&key)) {
                 if prev != null {
                     prev->next = curr_node->next;
+                } else {
+                    self.buckets[buck] = curr_node->next;
                 }
                 var s = Some(@ptr_read(^curr_node->val));
                 drop(@ptr_read(^curr_node->key));
                 self.allocator.dealloc_bytes(curr_node as *mut u8);
+                --self.elem_count;
                 return s;
             }
             prev = curr_node;
@@ -209,6 +291,9 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     }
 
     mt mut destruct() {
+        if (self.buckets == null) {
+            return;
+        }
         for var i in 0...self.bucket_count {
             mut*mut Node curr = self.buckets[i];
             while (curr != null) {

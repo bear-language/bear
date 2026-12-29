@@ -2,6 +2,11 @@
 
 #### priority / builds
 
+- [ ] finish `std..HashMap`
+    - [ ] `.pairs()`
+    - [ ] `.keys()`
+    - [ ] `.values()`
+
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
         - [ ] targets: root file, exe/lib, import paths, defines, flags, output name
@@ -49,11 +54,9 @@
 
 #### std
 
-- [ ] `std..HashMap`
-    - [ ] key equality thru `Equal`
-    - [ ] `std..Map` contract 
-    - [ ] look up `String` keys with a `str`, so lookups don't allocate
-    - [ ] later: `std..FlatMap`, `std..SmallMap<K, V, N>`
+- [ ] `std..FlatMap` (like `llvm::DenseMap`)
+
+- [ ] `std..SmallMap<K, V, N>` (like the InlineIdMaps)
 
 - [ ] std..SmallArrList
 

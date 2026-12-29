@@ -58,6 +58,37 @@ fn is_float::<T>() -> bool => match(@type_id(T)) {
     else => false,
 }
 
+fn is_signed_integral::<T>() -> bool => match(@type_id(T)) {
+    @type_id(i8)   |
+    @type_id(i16)  |
+    @type_id(i32)  |
+    @type_id(i64)  => true,
+    else => false,
+}
+
+fn is_unsigned_integral::<T>() -> bool => match(@type_id(T)) {
+    @type_id(u8)   |
+    @type_id(u16)  |
+    @type_id(u32)  |
+    @type_id(u64)  => true,
+    else => false,
+}
+
+/// how many bits of magnitude a numeric `T` holds
+hid fn bits_of_magnitude::<T>() -> usize => match(@type_id(T)) {
+    @type_id(f32) => 24,
+    @type_id(f64) => 53,
+    else => @sizeof(T) * 8 - 1 if compt is_signed_integral::<T>() else @sizeof(T) * 8,
+}
+
+/// whether every `From` keeps its value when cast to `To`: the same type, or a widening numeric cast
+fn losslessly_castable::<From, To>() -> bool
+    => true if compt @same_type(From, To)
+        else false if compt !is_numeric::<From>() || !is_numeric::<To>()
+        else false if compt is_float::<From>() && !is_float::<To>()
+        else false if compt is_signed_integral::<From>() && !is_signed_integral::<To>() && !is_float::<To>()
+        else bits_of_magnitude::<From>() <= bits_of_magnitude::<To>()
+
 /// `&` or `&mut`
 fn is_ref::<T>() -> bool => !@same_type(T, decay T)
 
@@ -80,3 +111,8 @@ fn is_variant::<T>() -> bool => @is_variant(T)
 
 /// `*fn(...)`
 fn is_fn_ptr::<T>() -> bool => @is_fn_ptr(T)
+
+/// with greater power comes great responsibility
+/// - only safe it the data referenced is truly mutable 
+/// - tip: wrap in `@forward` or be just be sure to reborrow with `&mut`
+fn mutify_ref::<T>(&T r) -> &mut decay T => &mut (^r as *mut T).*

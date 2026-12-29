@@ -49,8 +49,9 @@ struct ArrList<T, A has Allocator = GlobalAllocator>
         compt var N = @members_of(P).len;
         self.grow_for(N);
         for compt var i in 0...N {
-            self.push(@forward(args.(i)));
+            self.push(@ptr_read(^@forward(args.(i))));
         }
+        @forget(args); // its members were moved into the list
     }
 
     fn from<P>(P val) -> Self requires DEFAULTABLE {

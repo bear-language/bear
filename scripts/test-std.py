@@ -69,6 +69,7 @@ RUN_TESTS = [
     (["std/io_cg.br"], 42),
     (["std/io_cg.br", "-g"], 42),
     (["std/target_cg.br"], 42),
+    (["std/hashmap_cg.br"], 42),
 ]
 
 DIAG_TESTS = [
@@ -76,6 +77,7 @@ DIAG_TESTS = [
     ("std/sync_hir.br", 13),
     ("std/function_hir.br", 6),
     ("std/functional_hir.br", 16),
+    ("std/hashmap_hir.br", 8),
 ]
 
 SUMMARY = re.compile(r"^(\d+) (?:error|warning|note|tip)s? generated\.$", re.MULTILINE)
