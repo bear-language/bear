@@ -1,0 +1,23 @@
+// tests/hir/c62.br
+
+// contracts of a struct that's used before it's declared
+
+deftype _A = Bare<i32,>;
+deftype _B = Exact<Bar>;
+deftype _C = Bare<i32, Baz>; // oops
+deftype _D = Exact<Baz>; // oops
+
+struct Bare<K, H has Foo = Bar> { H h; K k; }
+struct Exact<H has Foo<i32>> { H h; }
+
+contract Foo<T> { mt foo(T val) -> i32; }
+
+struct Bar has Foo<i32> + Foo<u32> {
+    mt foo<T>(T val) -> i32 {
+        &var _ = &self;
+        var _ = val;
+        return 0;
+    }
+}
+
+struct Baz {}

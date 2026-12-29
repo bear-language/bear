@@ -5332,6 +5332,9 @@ Context::try_deduction_step_thru_bounds(ast_slice_of_params_t params, SymbolId s
     (void)resolve_pending_impls_of(def_visitor, generic_contract_did);
     const TypeId canon_tid = try_decay(tid);
     const auto maybe_nominal_did = try_nominal_def_for_type(canon_tid);
+    if (maybe_nominal_did.has_value()) {
+        def_visitor.visit_and_resolve_if_needed(maybe_nominal_did.as_id());
+    }
     const auto maybe_set_id = maybe_nominal_did.has_value()
                                   ? struct_did_to_contract_set_id.at(maybe_nominal_did.as_id())
                                   : canon_tid_to_contract_set_id.at(type(canon_tid).canonical);

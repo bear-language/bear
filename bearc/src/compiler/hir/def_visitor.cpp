@@ -1608,6 +1608,9 @@ bool DefVisitor::type_has_or_gains_contract(TypeId tid, DefId contract_did, bool
     const auto maybe_nominal_did = context.try_nominal_def_for_type(self_tid);
     if (maybe_nominal_did.has_value()) {
         visit_and_resolve_if_needed(maybe_nominal_did.as_id());
+        if (context.type_has_contract(*this, tid, contract_did)) {
+            return true;
+        }
     }
     auto [contract_set, method_scope]
         = context.contract_set_and_method_scope_for_type(self_tid, context.type(self_tid).span);
