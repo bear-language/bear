@@ -11,7 +11,8 @@
 mod std;
 
 contract Map<K, V> {
-    mt at(K key) -> Opt<&mut V>;
-    mt mut take(K key) -> Opt<V>;
+    mt mut at(K key) -> Opt<&V>;
+    mt mut at_mut(K key) -> Opt<&mut V>;
     mt mut insert(K key, V val);
+    mt mut remove(K key) -> Opt<V>;
 }

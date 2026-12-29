@@ -11,21 +11,31 @@
 import "std/memory.br";
 import "std/hash.br";
 import "std/map.br";
+import "std/c/string.br";
+import "std/string.br";
 
 mod std; 
 
 struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = GlobalAllocator> 
-        has Map<K, V>
+        has Map<K, V> + Destruct + Default
         requires @has_contract(H, Hasher<K>) {
-    hid *mut*mut V buckets;
+    hid *mut*mut Node buckets;
     hid usize bucket_count;
     hid usize elem_count;
     hid maybe_zero_sized H hasher;
     hid maybe_zero_sized A allocator;
+
+    struct Node {
+        *mut Node next = null;
+        usize hash;
+        K key;
+        V val;
+    }
     
     compt usize DEFAULT_BUCKET_CNT = 13;
+    compt usize MIN_BUCKET_CNT = 3;
     compt usize GROWTH_FACTOR = 2;
-    compt f32 LOAD_FACTOR = 0.75;
+    compt typeof (0.0 as f64 if compt @sizeof(usize) == 8 else 0.0 as f32) LOAD_FACTOR = 0.75;
 
     fn new() -> Self requires @has_contract(A, Default) && @has_contract(H, Default) => {
         .buckets = null,
@@ -35,6 +45,8 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         .allocator = A..default(),
     }
 
+    fn default() -> Self => new()
+
     fn new_with_allocator(A allocator) -> Self requires @has_contract(H, Default) => {
         .buckets = null,
         .bucket_count = DEFAULT_BUCKET_CNT,
@@ -43,25 +55,172 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         .allocator = @forward(allocator), 
     }
 
+    fn new_with_bucket_cnt(usize cnt) -> Self requires @has_contract(A, Default) && @has_contract(H, Default) => {
+        .buckets = null,
+        .bucket_count = std..max(cnt, MIN_BUCKET_CNT),
+        .elem_count = 0,
+        .hasher = H..default(),
+        .allocator = A..default(),
+    }
+
+    fn new_with_hasher(H hasher) -> Self requires @has_contract(A, Default) => {
+        .buckets = null,
+        .bucket_count = DEFAULT_BUCKET_CNT,
+        .elem_count = 0,
+        .hasher = @forward(hasher), 
+        .allocator = A..default(),
+    }
+
+    fn new_with_hasher_and_bucket_cnt(H hasher, usize cnt) -> Self requires @has_contract(A, Default) => {
+        .buckets = null,
+        .bucket_count = std..max(MIN_BUCKET_CNT, cnt),
+        .elem_count = 0,
+        .hasher = @forward(hasher), 
+        .allocator = A..default(),
+    }
+
+    fn new_with_bucket_cnt_and_allocator(usize cnt, A allocator) -> Self requires @has_contract(H, Default) => {
+        .buckets = null,
+        .bucket_count = std..max(cnt, MIN_BUCKET_CNT),
+        .elem_count = 0,
+        .hasher = H..default(),
+        .allocator = @forward(allocator), 
+    }
+
+    fn new_with_hasher_bucket_cnt_and_allocator(H hasher, usize cnt, A allocator) -> Self => {
+        .buckets = null,
+        .bucket_count = std..max(cnt, MIN_BUCKET_CNT),
+        .elem_count = 0,
+        .hasher = @forward(hasher),
+        .allocator = @forward(allocator), 
+    }
+
     hid mt mut try_init() {
         if self.buckets == null {
-            self.buckets = self.allocator.alloc_bytes(self.bucket_count * @sizeof(*V)) as *mut *mut i32;
+            self.buckets = self.allocator.alloc_bytes(self.bucket_count * @sizeof(*Node)) as *mut *mut Node;
             
             for usize i in 0...self.bucket_count {
                 self.buckets[i] = null;
             }
         }
+    } 
+
+    mt mut at_mut(K key) -> Opt<&mut V> {
+        self.try_init();
+
+        var hash = self.hasher.hash(0, key);
+        var buck = hash % self.bucket_count;
+
+        mut *mut Node curr_node = self.buckets[buck];
+        
+        while(curr_node != null) {
+            if (curr_node->hash == hash && curr_node->key.equals(&key)) {
+                return Some(&mut curr_node->val);
+            }
+            curr_node = curr_node->next;
+        }
+    
+        return None; 
     }
 
-    hid mt mut bucket_idx_for(K key) -> usize =>
-        self.hasher.hash(0, key) % self.bucket_count
+    mt mut at(K key) -> Opt<&V> {
+        Opt<&mut V> maybe = self.at_mut(key);
+        if maybe is Some(&V val) {
+            return Some(&val);
+        }
+        return None;
+    }
+
+    hid fn put_new_head_on_chain(*mut*mut Node chain, *mut Node new_entry) {
+        @assert(chain != null);
+        new_entry->next = chain.*;
+        chain.* = new_entry;
+    }
+
+    // no-op if new capacity < old capacity
+    mt mut rehash(usize new_capacity) {
+        if new_capacity <= self.bucket_count {
+            return;
+        }
+        var new_buckets = self.allocator.alloc_bytes(@sizeof(*Node) * new_capacity) as *mut *mut Node;
+
+        ..memset(new_buckets as *mut void, 0, new_capacity * @sizeof(*Node));
+
+        for var i in 0...self.bucket_count {
+            mut*mut Node curr = self.buckets[i];
+            while (curr != null) {
+                *mut Node next = curr->next;
+                // just move curr into the new chain
+                put_new_head_on_chain(new_buckets + self.hasher.hash(0, curr->key) % new_capacity, curr);
+                curr = next;
+            }
+        }
+        self.bucket_count = new_capacity;
+        self.allocator.dealloc_bytes(self.buckets as *mut u8);
+        self.buckets = new_buckets; 
+    }
+
+    mt mut insert(K key, V val) {
+        Opt<&mut V> maybe = self.at_mut(key);
+        if maybe is Some(&mut V held) {
+            held = val;
+            return;
+        }
+        if (self.elem_count >= (self.bucket_count as f64 * LOAD_FACTOR) as usize) {
+            self.rehash(self.bucket_count * GROWTH_FACTOR);
+        }
+        var hash = self.hasher.hash(0, key);
+        var buck = hash % self.bucket_count;
+        var node = self.allocator.alloc_bytes(@sizeof(Node)) as *mut Node;
+        node.* = Node{
+            .next = self.buckets[buck],
+            .key = key,
+            .val = val,
+            .hash = hash,
+        };
+        self.buckets[buck] = node; // put new head on chain
+        ++self.elem_count;
+    }
+
+    mt mut remove(K key) -> Opt<V> {
+        self.try_init();
+
+        var hash = self.hasher.hash(0, key);
+        var buck = hash % self.bucket_count;
+
+        mut *mut Node curr_node = self.buckets[buck];
+        mut *mut Node prev = null;
+        
+        while(curr_node != null) {
+            if (curr_node->hash == hash && curr_node->key.equals(&key)) {
+                if prev != null {
+                    prev->next = curr_node->next;
+                }
+                var s = Some(@ptr_read(^curr_node->val));
+                drop(@ptr_read(^curr_node->key));
+                self.allocator.dealloc_bytes(curr_node as *mut u8);
+                return s;
+            }
+            prev = curr_node;
+            curr_node = curr_node->next;
+        }
     
+        return None; 
+    }
 
-    mt at(K key) -> Opt<&mut V> => @todo
-
-    mt mut take(K key) -> Opt<V> => @todo
-
-    mt mut insert(K key, V val) => @todo
+    mt mut destruct() {
+        for var i in 0...self.bucket_count {
+            mut*mut Node curr = self.buckets[i];
+            while (curr != null) {
+                *mut Node next = curr->next;
+                drop(@ptr_read(^curr->key));
+                drop(@ptr_read(^curr->val));
+                self.allocator.dealloc(curr);
+                curr = next;
+            }
+        }
+        self.allocator.dealloc_bytes(self.buckets as *mut u8);
+    }
 }
 
-deftype _TODO = HashMap<i32, i32,>; // TODO: remove
+deftype _TODO = HashMap<i32, String>; // TODO: remove
