@@ -1,0 +1,22 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/hashmap.br
+
+import "std/memory.br";
+
+mod std; 
+
+struct HashMap<K, V, A = GlobalAllocator> {
+    *mut*mut V buckets;
+    maybe_zero_sized A allocator;
+    
+    compt usize DEFAULT_BUCKET_CNT = 13;
+
+    fn new() -> Self => @todo
+}
