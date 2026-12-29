@@ -166,6 +166,8 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         return Some(&node->val);
     }
 
+    mt contains(K key) -> bool => self.at(key) is Some
+
     hid fn put_new_head_on_chain(*mut*mut Node chain, *mut Node new_entry) {
         @assert(chain != null);
         new_entry->next = chain.*;

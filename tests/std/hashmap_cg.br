@@ -50,6 +50,9 @@ fn check_basic() {
     @assert(filled.size() == 2);
     @assert(filled.at(1).force() == 1);
     @assert(filled.at(1).force() == 1);
+    
+    m.insert(1000, 1);
+    @assert(m.contains(1000));
 }
 
 fn check_edge() {

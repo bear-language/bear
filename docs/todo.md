@@ -3,9 +3,9 @@
 #### priority / builds
 
 - [ ] finish `std..HashMap`
-    - [ ] `.pairs()`
-    - [ ] `.keys()`
-    - [ ] `.values()`
+    - [ ] `.pairs()` /  `into_pairs`
+    - [ ] `.keys()` / `into_keys`
+    - [ ] `.values()` / `into_values`
 
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
