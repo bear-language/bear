@@ -1,0 +1,69 @@
+// tests/cg/91.br
+
+// testing that `is` and `match` bind payloads of fields and elements by ref in place w/o moving them
+
+struct Des has Destruct {
+    *mut i32 drops;
+    i32 v;
+    mt mut destruct() { ++self.drops.*; }
+}
+
+variant E { A(Des), B(i32), C }
+variant P { X(i32), Y }
+
+struct S { i32 pad; E e; P p; }
+
+fn mk(*mut i32 d, i32 v) -> E => E..A(Des{.drops = d, .v = v})
+
+fn next(*mut usize n) -> usize { ++n.*; return n.* - 1; }
+
+fn peek(&S s) -> i32 {
+    if s.e is E..A(&var x) { return x.v; }
+    return -1;
+}
+
+fn main() -> i32 {
+    mut i32 d = 0;
+    {
+        mut S s = {.pad = 1, .e = mk(^mut d, 7), .p = P..X(3)};
+        if s.e is E..A(&var x) { if x.v != 7 { return 1; } } else { return 2; }
+        if match (s.e) { E..A(&var x) => x.v, else => 0 } != 7 { return 3; }
+        if s.e is E..B(var n) { return 4; }
+        if match (&s.e) { E..A(&var x) => x.v, else => 0 } != 7 { return 14; }
+        if peek(&s) != 7 || d != 0 { return 5; }
+
+        // writes to the field itself
+        if s.e is E..A(&mut var x) { x.v = 8; }
+        if peek(&s) != 8 { return 6; }
+        if s.p is P..X(&mut var n) { n = 4; }
+        if match (s.p) { P..X(var n) => n, P..Y => 0 } != 4 { return 7; }
+
+        *mut S ptr = ^mut s;
+        if ptr->e is E..A(&var x) { if x.v != 8 { return 8; } } else { return 9; }
+
+        // replacing the field drops what it held
+        s.e = E..B(5);
+        if d != 1 { return 10; }
+        if s.e is E..B(var n) { if n != 5 { return 11; } } else { return 12; }
+        s.e = mk(^mut d, 9);
+    }
+    if d != 2 { return 13; }
+
+    // place is evaluated once
+    d = 0;
+    {
+        mut [3]mut E arr = [mk(^mut d, 10), mk(^mut d, 11), E..C];
+        mut usize n = 0;
+        if arr[next(^mut n)] is E..A(&var x) { if x.v != 10 { return 20; } } else { return 21; }
+        if n != 1 { return 22; }
+        if match (arr[next(^mut n)]) { E..A(&var x) => x.v, else => 0 } != 11 || n != 2 { return 23; }
+        if arr[next(^mut n)] is E..A(&var x) { return 24; }
+        if n != 3 || d != 0 { return 25; }
+        for usize i in 0...3 {
+            if arr[i] is E..A(&mut var x) { x.v += i as i32; }
+        }
+        if match (arr[1]) { E..A(&var x) => x.v, else => 0 } != 12 { return 26; }
+    }
+    if d != 2 { return 27; }
+    return 42;
+}

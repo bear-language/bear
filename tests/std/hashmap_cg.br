@@ -1,6 +1,9 @@
 // tests/std/hashmap_cg.br
 
 import "std/hashmap.br";
+import "std/print.br";
+import "std/functional.br";
+import "std/arrlist.br";
 
 struct Des has Destruct {
     *mut i32 drops;
@@ -65,7 +68,57 @@ fn check_edge() {
 }
 
 fn check_iter() {
-    // TODO: test iters
+    use std..HashMap;
+    mut var m = HashMap..new_with_pairs::<i32, i32>(
+        (1, 1 * 2),
+        (2, 2 * 2),
+        (3, 3 * 2),
+        (4, 4 * 2),
+        (5, 5 * 2)
+    );
+    for var pair in m.pairs() {
+        @assert(pair.0 * 2 == pair.1);
+    }
+    m.clear();
+    for var pair in m.pairs() {
+        @panic;
+    }
+    @assert(m.size() == 0);
+    var m = HashMap..new::<i32, i32>();
+    mut var m = HashMap..new_with_pairs::<i32, i32>(
+        (1, 1 * 2),
+        (2, 2 * 2),
+        (3, 3 * 2),
+        (4, 4 * 2),
+        (5, 5 * 2)
+    );
+
+    @assert(m.pairs().map(|struct(&i32, &i32) p| => p.0).sum() == 15); 
+    var _ = m.pairs_mut().map(|struct(&i32, &mut i32) p| => p.1 = 0);
+    
+    var _ = m.pairs_mut().map(|HashMap..PairMut<i32, i32> p| => p.1 = 0); // does nothing cuz lazy
+
+    for var p in m.pairs_mut() {
+        p.1 = 0;
+    }
+
+    var total = m.pairs().map(|HashMap..Pair<i32, i32> p| => p.1).sum();
+    @assert(total == 0);
+}
+
+fn check_iter_stays_done() {
+    mut var m = std..HashMap..new_with_bucket_cnt::<i32, i32>(3);
+    for var i in 0...20 {
+        m.insert(i, i);
+    }
+    mut var it = m.pairs();
+    mut i32 seen = 0;
+    for var _ in 0...100 {
+        if it.next() is Some {
+            ++seen;
+        }
+    }
+    @assert(seen == 20);
 }
 
 std..HashMap<i32, i32> EMPTY = std..HashMap..new();
@@ -77,12 +130,79 @@ fn check_immut_lookup(&std..HashMap<i32, i32> empty) {
     }
 }
 
+fn check_iter_kv() {
+    use std..HashMap;
+    use std..ArrList;
+    mut var m = HashMap..new_with_pairs::<i32, i32>(
+        (1, 1 * 2),
+        (2, 2 * 2),
+        (3, 3 * 2),
+        (4, 4 * 2),
+        (5, 5 * 2)
+    );
+    ArrList::&i32 ks = m.keys().collect();
+    ArrList::&i32 vs = m.values().collect();
+    mut ArrList::&mut i32 vs_mut = m.values_mut().collect();
+
+    @assert(ks.iter().sum() == 15);
+    @assert(vs.iter().sum() == 30);
+    @assert(vs_mut.iter().sum() == 30);
+
+    for &mut var v in &mut vs_mut {
+        v = 0;
+    }
+
+    @assert(vs_mut.iter().sum() == 0);
+
+    for &mut var v in &mut vs_mut {
+        v = 10;
+    }
+
+    @assert(vs_mut.iter().sum() == 50); 
+    @assert(m.pairs().map(|HashMap..Pair<i32, i32> p| => p.1).sum() == 50);
+}
+
+fn check_owned_pairs() {
+    mut i32 drops = 0;
+    {
+        mut std..HashMap<i32, Des, std..DefaultHasher, std..CheckedHeapAllocator> m;
+        for var i in 0...20 {
+            m.insert(i, Des{.drops = ^mut drops});
+        }
+        mut var it = m.into_owned_pairs();
+        for var i in 0...5 {
+            if it.next() is Some(var pair) {
+                @assert(pair.0 >= 0 && pair.0 < 20);
+            } else {
+                @panic;
+            }
+            @assert(drops == i + 1);
+        }
+    }
+    @assert(drops == 20);
+
+    mut i32 sum = 0;
+    for var pair in std..HashMap..new_with_pairs::<i32, i32>((1, 2), (2, 4), (3, 6)).into_owned_pairs() {
+        sum += pair.0 * pair.1;
+    }
+    @assert(sum == 28);
+
+    std..HashMap<i32, i32> empty;
+    for var _ in empty.into_owned_pairs() {
+        @panic;
+    }
+}
+
 fn main() -> i32 {
     check_basic();    
     check_move_only();
     check_widening();
     check_immut_lookup(&EMPTY);
     check_edge();
+    check_iter();
+    check_iter_stays_done();
+    check_iter_kv();
+    check_owned_pairs();
 
     return 42;
 }

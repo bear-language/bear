@@ -115,7 +115,6 @@ class RuntimeSolver {
 
     struct IsDecompTarget {
         LexicalCtx then_lctx;
-        InProgressBlock& outer_block;
         InProgressBlock& then_block;
     };
 
@@ -417,9 +416,14 @@ class RuntimeSolver {
         ExecId place;
         OptId<DefId> tmp;
     };
-    /// puts what's being matched in a temporary if its payload gets bound and it isn't a variable
+    /// the most that a pattern does with the payload, in increasing order
+    enum class payload_use : uint8_t { none, borrow, borrow_mut, move };
+    /// copying a payload only counts as borrowing it
+    [[nodiscard]] payload_use payload_use_of(const ast_expr_t* pattern, DefId field_did) const;
+    /// puts what's being matched in a temporary if its payload gets bound and it isn't a variable,
+    /// or a reference to it if it's a place that nothing gets moved out of
     [[nodiscard]] std::optional<Scrutinee> hold_scrutinee(LexicalCtx lctx, ExecId eid,
-                                                          bool binds_payload, Span span);
+                                                          payload_use use, Span span);
 
     void deduce_return_type(ExecId value_eid);
     [[nodiscard]] OptId<ExecId> handle_closure(FileId fid, LexicalCtx lctx, const ast_expr_t* expr);

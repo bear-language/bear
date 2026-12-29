@@ -20,7 +20,7 @@ mod std;
 /// basic bucket-chain-based hashmap with stable references
 /// - a bit slow with the default allocator (GlobalAllocator)
 struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = GlobalAllocator> 
-        has Map<K, V> + Destruct + Default
+        has Map<K, V> + Destruct + Default 
         requires @has_contract(H, Hasher<K>) {
     hid *mut*mut Node buckets;
     hid usize bucket_count;
@@ -29,6 +29,10 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     hid maybe_zero_sized A allocator;
 
     hid deftype MapTy = Self;
+
+    deftype Pair = struct(&K, &V);
+    deftype PairMut = struct(&K, &mut V);
+    deftype OwnedPair = struct(K, V);
 
     struct Node {
         *mut Node next = null;
@@ -72,6 +76,8 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     mt bucket_cnt() -> usize => self.bucket_count
 
     mt size() -> usize => self.elem_count 
+
+    mt is_empty() -> bool => self.elem_count == 0
 
     fn new_with_allocator(A allocator) -> Self requires @has_contract(H, Default) => {
         .buckets = null,
@@ -251,6 +257,7 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     }
 
     mt mut insert_all<T>(T... pairs) {
+        var _ = &self; // supress unused warning when pairs empty
         for compt var i in 0...@members_of(T).len {
             if compt !is_pair::<typeof(pairs.(i))>() {
                 var _ = @err "expected argument #" + (i+1) as str + " to be a tuple of type `" + @type_to_str(struct(decay K, decay V)) 
@@ -311,7 +318,25 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         self.allocator.dealloc_bytes(self.buckets as *mut u8);
     }
 
-    struct Iter has std..Iterator<struct(&K, &V)> {
+    mt mut clear() {
+        if (self.buckets == null) {
+            return;
+        }
+        for var i in 0...self.bucket_count {
+            mut*mut Node curr = self.buckets[i];
+            while (curr != null) {
+                *mut Node next = curr->next;
+                drop(@ptr_read(^curr->key));
+                drop(@ptr_read(^curr->val));
+                self.allocator.dealloc(curr);
+                curr = next;
+            }
+        }
+        self.elem_count = 0;
+        ..memset(self.buckets as *mut void, 0, self.bucket_count * @sizeof(*Node));
+    }
+
+    hid struct NodeIter has std..Iterator<*mut Node> {
         hid *mut*mut Node buckets;
         hid usize bucket_count;
         hid usize curr_bucket;
@@ -324,27 +349,132 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
             .curr_node = null,
         }
 
-        mt mut next() -> Opt<struct(&K, &V)> {
-            if (self.curr_node == null) {
-                self.curr_node = self.buckets[self.curr_bucket];
-            } else {
+        mt mut next() -> Opt::*mut Node {
+            if self.buckets == null {
+                return None;
+            }
+            if (self.curr_node != null) {
                 self.curr_node = self.curr_node->next;
             }
+            // `curr_bucket` is the next bucket to visit, so it stays past the end once finished
             while (self.curr_node == null) {
-                if (self.curr_bucket + 1 < self.bucket_count) {
-                    ++self.curr_bucket;
-                    self.curr_node = self.buckets[self.curr_bucket];
-                } else {
+                if (self.curr_bucket >= self.bucket_count) {
                     return None;
                 }
+                self.curr_node = self.buckets[self.curr_bucket];
+                ++self.curr_bucket;
             }
-            return Some((&self.curr_node->key, &self.curr_node->val));
+            return self.curr_node; 
         }
     }
 
-    mt iter() -> Self..Iter => Self..Iter..new(&self)
+    struct PairIter has std..Iterator<Pair> {
+        NodeIter it;
+        
+        fn new(&MapTy m) -> Self => {
+            .it = NodeIter..new(&m),
+        }
 
-    mt pairs() -> Self..Iter => self.iter() 
+        mt mut next() -> Opt<Pair> => match self.it.next() {
+            Some(var n) => (&n->key, &n->val),
+            None => None,
+        }
+    }
+
+    struct PairIterMut has std..Iterator<PairMut> {
+        NodeIter it;
+        
+        fn new(&mut MapTy m) -> Self => {
+            .it = NodeIter..new(&mut m),
+        }
+
+        mt mut next() -> Opt<PairMut> => match self.it.next() {
+            Some(var n) => (&n->key, &mut n->val),
+            None => None,
+        }
+    }
+
+    struct KeyIter has std..Iterator<&K> {
+        NodeIter it;
+        
+        fn new(&MapTy m) -> Self => {
+            .it = NodeIter..new(&m),
+        }
+
+        mt mut next() -> Opt<&K> => match self.it.next() {
+            Some(var n) => &n->key,
+            None => None,
+        }
+    }
+
+    struct ValueIter has std..Iterator<&V> {
+        NodeIter it;
+        
+        fn new(&MapTy m) -> Self => {
+            .it = NodeIter..new(&m),
+        }
+
+        mt mut next() -> Opt<&V> => match self.it.next() {
+            Some(var n) => &n->val,
+            None => None,
+        }
+    }
+
+    struct ValueIterMut has std..Iterator<&mut V> {
+        NodeIter it;
+        
+        fn new(&MapTy m) -> Self => {
+            .it = NodeIter..new(&m),
+        }
+
+        mt mut next() -> Opt<&mut V> => match self.it.next() {
+            Some(var n) => &mut n->val,
+            None => None,
+        }
+    }
+
+    /// owns the map, which drops leftover pairs
+    struct OwnedPairIter has std..Iterator<OwnedPair> {
+        hid MapTy map;
+        hid usize curr_bucket;
+        
+        fn new(MapTy m) -> Self => {
+            .map = m,
+            .curr_bucket = 0,
+        }
+
+        mt mut next() -> Opt<OwnedPair> {
+            if self.map.buckets == null {
+                return None;
+            }
+            while (self.curr_bucket < self.map.bucket_count) {
+                *mut Node node = self.map.buckets[self.curr_bucket];
+                if node == null {
+                    ++self.curr_bucket;
+                    continue;
+                }
+                // unlink the node, then move its pair out
+                self.map.buckets[self.curr_bucket] = node->next;
+                --self.map.elem_count;
+                OwnedPair pair = (@ptr_read(^node->key), @ptr_read(^node->val));
+                self.map.allocator.dealloc_bytes(node as *mut u8);
+                return Some(pair);
+            }
+            return None;
+        }
+    }
+
+    mt pairs() -> Self..PairIter => PairIter..new(&self)
+
+    mt mut pairs_mut() -> Self..PairIterMut => PairIterMut..new(&mut self)
+
+    mt keys() -> Self..KeyIter => KeyIter..new(&self)
+
+    mt values() -> Self..ValueIter => ValueIter..new(&self)
+
+    mt mut values_mut() -> Self..ValueIterMut => ValueIterMut..new(&self)
+
+    fn into_owned_pairs(Self self) -> Self..OwnedPairIter => OwnedPairIter..new(self)
 }
 
 deftype _TODO = HashMap<i32, String>; // TODO: remove

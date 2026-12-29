@@ -70,6 +70,7 @@ RUN_TESTS = [
     (["std/io_cg.br", "-g"], 42),
     (["std/target_cg.br"], 42),
     (["std/hashmap_cg.br"], 42),
+    (["std/hashmap_cg.br", "-g"], 42),
 ]
 
 DIAG_TESTS = [

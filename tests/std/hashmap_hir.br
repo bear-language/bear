@@ -10,4 +10,5 @@ fn main() {
     m.insert_all((1 as i64,2)); // oops
 
     var filled = HashMap..new_with_pairs::<i32, i32>((1,1), (2,2));
+    var emp = std..HashMap..new_with_pairs::<i32, i32>();
 }

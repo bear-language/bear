@@ -115,7 +115,7 @@ fn match_temporary() {
 
 fn oops_match_member(Holder h) {
     i32 _0 = match (h.m) { // oops, partial move
-        Some(&Res r) => 0,
+        Some(Res r) => 0,
         else => 1,
     };
 }

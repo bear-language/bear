@@ -1768,8 +1768,7 @@ OptId<ExecId> RuntimeSolver::handle_if(FileId fid, LexicalCtx lctx, InProgressBl
               && cond_expr->expr.binary.rhs->type == AST_EXPR_VARIANT_DECOMP
               && cond_expr->expr.binary.rhs->expr.variant_decomp.vars.len;
         if (is_decomp) {
-            IsDecompTarget decomp_target{
-                .then_lctx = then_lctx, .outer_block = block, .then_block = then_prelude};
+            IsDecompTarget decomp_target{.then_lctx = then_lctx, .then_block = then_prelude};
             maybe_cond_eid = handle_is(fid, lctx, cond_expr, &decomp_target);
         } else {
             maybe_cond_eid = solve_expr(fid, lctx, if_stmt.condition, bool_tid);
@@ -2112,26 +2111,79 @@ ExecId RuntimeSolver::emplace_discriminant(DefId variant_did, DefId field_did, S
         span);
 }
 
-std::optional<RuntimeSolver::Scrutinee>
-RuntimeSolver::hold_scrutinee(LexicalCtx lctx, ExecId eid, bool binds_payload, Span span) {
+RuntimeSolver::payload_use RuntimeSolver::payload_use_of(const ast_expr_t* pattern,
+                                                         DefId field_did) const {
+    if (pattern->type != AST_EXPR_VARIANT_DECOMP || !pattern->expr.variant_decomp.vars.len) {
+        return payload_use::none;
+    }
+    const auto field = context.def(field_did).try_as<DefVariantField>();
+    if (!field) {
+        return payload_use::move;
+    }
+    const ast_slice_of_params_t vars = pattern->expr.variant_decomp.vars;
+    payload_use use = payload_use::borrow;
+    for (size_t i = 0; i < vars.len && i < field->members.len(); ++i) {
+        const ast_param_t* var = vars.start[i];
+        if (!var->valid) {
+            continue;
+        }
+        if (var->type->tag == AST_TYPE_REF_PTR
+            && var->type->type.ptr_ref.modifier->type == TOK_AMPER) {
+            if (var->type->type.ptr_ref.mut) {
+                use = std::max(use, payload_use::borrow_mut);
+            }
+        } else if (const DefId member_did = context.def_id(field->members.get(i));
+                   !context.type_is_copyable(context.def(member_did).as<DefVariable>().type_id)) {
+            use = payload_use::move;
+        }
+    }
+    return use;
+}
+
+std::optional<RuntimeSolver::Scrutinee> RuntimeSolver::hold_scrutinee(LexicalCtx lctx, ExecId eid,
+                                                                      payload_use use, Span span) {
     const Exec& exec = context.exec(eid);
     const bool plain_variable
         = exec.holds<ExecVariable>()
           || (exec.holds<ExecDeref>()
               && context.exec(exec.as<ExecDeref>().dereferenced).holds<ExecVariable>());
     Scrutinee res{.value = eid, .place = eid, .tmp = {}};
-    if (binds_payload && !plain_variable) {
-        const auto maybe_consumed_eid = consume(lctx, eid);
-        if (maybe_consumed_eid.empty()) {
+    if (use != payload_use::none && !plain_variable) {
+        // the place is only evaluated once, even though its discriminant and payload are both read
+        const auto maybe_tid = infer_type_from_exec(eid);
+        if (maybe_tid.empty()) {
             return std::nullopt;
         }
-        const auto maybe_tmp_eid = materialize(maybe_consumed_eid.as_id(), false, true);
+        const bool by_ref = use != payload_use::move && !exec.compt && context.is_lvalue(eid)
+                            && !context.type(maybe_tid.as_id()).holds<TypeRef>();
+        const bool mut = use == payload_use::borrow_mut;
+        const auto maybe_held_eid
+            = by_ref ? try_checked_borrow(context, mut ? context.mark_as_mutated(eid) : eid, mut,
+                                          exec.span)
+                     : consume(lctx, eid);
+        if (maybe_held_eid.empty()) {
+            return std::nullopt;
+        }
+        const auto maybe_tmp_eid = materialize(maybe_held_eid.as_id(), false, true);
         if (maybe_tmp_eid.empty()) {
             return std::nullopt;
         }
         res.value = maybe_tmp_eid.as_id();
         res.place = context.exec(res.value).as<ExecAssignment>().lhs;
         res.tmp = context.exec(res.place).as<ExecVariable>().def_id;
+    } else if (use == payload_use::none) {
+        // a temporary that's only tested still needs to be dropped
+        const auto maybe_tid = infer_type_from_exec(eid);
+        if (maybe_tid.empty()) {
+            return std::nullopt;
+        }
+        if (!context.type_is_copyable(maybe_tid.as_id())) {
+            const auto maybe_tmp_eid = materialize(eid, false);
+            if (maybe_tmp_eid.empty()) {
+                return std::nullopt;
+            }
+            res.value = maybe_tmp_eid.as_id();
+        }
     }
     // match what a reference refers to, e.g. for `match (&v)`
     res.value = auto_deref_ref(context, res.value, span);
@@ -2196,17 +2248,26 @@ OptId<ExecId> RuntimeSolver::handle_match(FileId fid, LexicalCtx lctx, const ast
         return pattern->type == AST_EXPR_VARIANT_DECOMP && pattern->expr.variant_decomp.vars.len;
     };
 
-    bool any_decomp = false;
+    auto use = payload_use::none;
     for (size_t i = 0; i < branches.len; ++i) {
         const ast_expr_match_branch_t branch = branches.start[i]->expr.match_branch;
         if (check_for_multi_decomps_on_match_branch(context, fid, branch)) {
             return {};
         }
-        any_decomp |= std::any_of(branch.patterns.start,
-                                  branch.patterns.start + branch.patterns.len, decomposes);
+        for (size_t k = 0; k < branch.patterns.len; ++k) {
+            const ast_expr_t* pattern = branch.patterns.start[k];
+            if (!decomposes(pattern)) {
+                continue;
+            }
+            const auto maybe_field_did
+                = maybe_variant_did.has_value() ? field_for_pattern(pattern) : OptId<DefId>{};
+            use = std::max(use, maybe_field_did.has_value()
+                                    ? payload_use_of(pattern, maybe_field_did.as_id())
+                                    : payload_use::move);
+        }
     }
 
-    const auto maybe_scrutinee = hold_scrutinee(lctx, scrutinee_eid, any_decomp, span);
+    const auto maybe_scrutinee = hold_scrutinee(lctx, scrutinee_eid, use, span);
     if (!maybe_scrutinee) {
         return {};
     }
@@ -2484,7 +2545,8 @@ OptId<ExecId> RuntimeSolver::handle_try(FileId fid, LexicalCtx lctx, const ast_e
         return {};
     }
 
-    const auto scrutinee = hold_scrutinee(lctx, maybe_tried_eid.as_id(), true, tried_span);
+    const auto scrutinee
+        = hold_scrutinee(lctx, maybe_tried_eid.as_id(), payload_use::move, tried_span);
     if (!scrutinee) {
         return {};
     }
@@ -2584,6 +2646,29 @@ OptId<ExecId> RuntimeSolver::handle_closure(FileId fid, LexicalCtx lctx, const a
 
     const auto params_res = def_visitor.resolve_params(fid, lctx.scope, invoke_did, closure.params);
     if (params_res.poisoned) {
+        return {};
+    }
+    // the body can't be solved without knowing its params' types
+    bool params_have_var = false;
+    for (const auto param_didx : params_res.params) {
+        const Def& param = context.def(param_didx);
+        const TypeId param_tid = param.as<DefVariable>().type_id;
+        if (!TypeTransformer<TypeContainsVar>{context}(param_tid)) {
+            continue;
+        }
+        params_have_var = true;
+        DiagLinker dl{context};
+        dl.link(context.emplace_diagnostic(context.type(param_tid).span,
+                                           diag_code::type_deduction_not_legal_here,
+                                           diag_type::error));
+        dl.link(context.emplace_diagnostic(
+            param.span, diag_code::non_compt_function_params_must_have_explicit_types,
+            diag_type::note));
+    }
+    if (params_have_var) {
+        for (const auto param_didx : params_res.params) {
+            context.promote_mention_state_of(context.def_id(param_didx), Def::mention_state::used);
+        }
         return {};
     }
     // `self` stays out of scope, so the body's `self` is the enclosing method's
@@ -3616,41 +3701,24 @@ OptId<ExecId> RuntimeSolver::handle_is(FileId fid, LexicalCtx lctx, const ast_ex
     }
 
     const Span lhs_span = lhs_exec.span;
-    const TypeId lhs_tid = maybe_lhs_tid.as_id();
     const DefId lhs_variant_did = ty.as<TypeVariant>().def_id;
-    ExecId scrutinee_eid = maybe_lhs_eid.as_id();
-    if (decomposes && decomp_target) {
-        const Exec& scrutinee_exec = context.exec(scrutinee_eid);
-        const bool plain_variable = scrutinee_exec.holds<ExecVariable>()
-                                    || (scrutinee_exec.holds<ExecDeref>()
-                                        && context.exec(scrutinee_exec.as<ExecDeref>().dereferenced)
-                                               .holds<ExecVariable>());
-        if (!plain_variable) {
-            const auto maybe_consumed_eid = consume(lctx, scrutinee_eid);
-            if (maybe_consumed_eid.empty()) {
-                return {};
-            }
-            const DefId tmp_did
-                = context.register_def(context.symbol_id<"is scrutinee">(), false, false, 0,
-                                       lhs_span, nullptr, DefVariable{.type_id = lhs_tid});
-            context.promote_mention_state_of(tmp_did, Def::mention_state::used);
-            locals.push_back(tmp_did);
-            push_local(decomp_target->outer_block, tmp_did);
-            scrutinee_eid = context.emplace_exec(
-                ExecVariable{.def_id = tmp_did, .type_id = lhs_tid}, lhs_span);
-            decomp_target->outer_block.push_back_exec(
-                emplace_init(tmp_did, context.mark_as_mutated(scrutinee_eid),
-                             maybe_consumed_eid.as_id(), lhs_span));
-        }
-        if (!decompose_variant(fid, decomp_target->then_lctx, decomp_target->then_block,
-                               pattern_expr, hopefully_var_field, scrutinee_eid)) {
-            return {};
-        }
+    const auto maybe_scrutinee = hold_scrutinee(
+        lctx, maybe_lhs_eid.as_id(),
+        decomp_target ? payload_use_of(pattern_expr, hopefully_var_field) : payload_use::none,
+        lhs_span);
+    if (!maybe_scrutinee) {
+        return {};
+    }
+    if (decomposes && decomp_target
+        && !decompose_variant(fid, decomp_target->then_lctx, decomp_target->then_block,
+                              pattern_expr, hopefully_var_field, maybe_scrutinee->place)) {
+        return {};
     }
 
-    ExecId discrim_eid = context.emplace_exec(
-        ExecBuiltinAccess{.from = scrutinee_eid, .kind = builtin_access::variant_discriminant},
-        lhs_span);
+    ExecId discrim_eid
+        = context.emplace_exec(ExecBuiltinAccess{.from = maybe_scrutinee->value,
+                                                 .kind = builtin_access::variant_discriminant},
+                               lhs_span);
     const Def& variant_def = context.def(lhs_variant_did);
     ExecId field_value_eid = context.emplace_exec(
         ExecConst{context.def(hopefully_var_field).member_idx}

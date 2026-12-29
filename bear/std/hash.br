@@ -8,6 +8,8 @@
 
 // std/hash.br
 
+import "std/string.br";
+
 mod std;
 
 contract DefaultHash {
@@ -140,6 +142,7 @@ contract Hasher<T> {
 struct DefaultHasher has Hasher<u8> + Hasher<u16> + Hasher<u32> + Hasher<u64>
                        + Hasher<i8> + Hasher<i16> + Hasher<i32> + Hasher<i64>
                        + Hasher<f32> + Hasher<f64> + Hasher<bool> + Hasher<str>
+                       + Hasher<String>
                        + Default {
     mt hash<T>(usize state, T val) -> usize {
         &var _ = &self;
@@ -157,8 +160,10 @@ struct DefaultHasher has Hasher<u8> + Hasher<u16> + Hasher<u32> + Hasher<u64>
             return hash_usize(state, 1 if val else 0);
         } else if compt @same_type(T, str) {
             return hash_str(state, val);
+        } else if compt @same_type(T, String) {
+            return hash_str(state, val.as_str());
         } else {
-            compt var _ = @err(true, "`DefaultHasher` cannot hash `" + @type_to_str(decay T) + "`");
+            compt var _ = @err(true, "`std..DefaultHasher` cannot hash `" + @type_to_str(decay T) + "`");
             @panic;
         }
     }

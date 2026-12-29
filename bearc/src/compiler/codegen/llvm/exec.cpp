@@ -2328,7 +2328,9 @@ void lower_function(CodeGen& cg, DefId did, bool is_entry_main) {
         }
         llvm::Type* ty = lower_type(cg, local.as<DefVariable>().type_id);
         if (!ty) {
-            cg.report_unsupported_def(local_did, "locals of this type");
+            cg.report_unsupported_def(
+                local_did, "locals of this type: "
+                               + type_to_string_as_mentioned(ctx, local.as<DefVariable>().type_id));
             return;
         }
         if (!ty->isVoidTy()) {

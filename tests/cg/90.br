@@ -1,0 +1,122 @@
+// tests/cg/90.br
+
+// a temporary tested by `is` or `match` is dropped just once, however it's matched or exited
+
+struct Des has Destruct {
+    *mut i32 drops;
+    mt mut destruct() { ++self.drops.*; }
+}
+
+variant E { A(Des), B(Des), C }
+
+fn mk(*mut i32 d) -> E => E..A(Des{.drops = d})
+
+fn returns(*mut i32 d) -> i32 {
+    if mk(^mut d.*) is E..A { return d.*; }
+    return 100;
+}
+fn returns_ref(*mut i32 d) -> i32 {
+    if mk(^mut d.*) is E..A(&var x) { return x.drops.*; }
+    return 100;
+}
+fn returns_moved(*mut i32 d) -> i32 {
+    if mk(^mut d.*) is E..A(var x) { return x.drops.*; }
+    return 100;
+}
+fn yes(*mut i32 d) -> bool => mk(d) is E..A
+
+fn main() -> i32 {
+    mut i32 d = 0;
+
+    // nothing bound
+    if mk(^mut d) is E..A { if d != 0 { return 1; } } else { return 2; }
+    if d != 1 { return 3; }
+    if mk(^mut d) is E..C { return 4; }
+    if d != 2 { return 5; }
+    var b = mk(^mut d) is E..A;
+    if !b || d != 3 { return 6; }
+    if mk(^mut d) is E..C || !b { return 8; }
+    if d != 4 { return 7; }
+
+    // bound by reference, by value, and by value to the wrong variant
+    d = 0;
+    if mk(^mut d) is E..A(&var x) { if x.drops.* != 0 { return 10; } } else { return 11; }
+    if d != 1 { return 12; }
+    if mk(^mut d) is E..A(var x) { if x.drops.* != 1 { return 13; } } else { return 14; }
+    if d != 2 { return 15; }
+    if mk(^mut d) is E..B(var x) { return 16; }
+    if d != 3 { return 17; }
+    if mk(^mut d) is E..B(var x) { return 18; }
+    else if mk(^mut d) is E..A(var x) { if d > 4 { return 19; } }
+    else { return 20; }
+    if d != 5 { return 21; }
+
+    // match
+    d = 0;
+    if match (mk(^mut d)) { E..A => 1, else => 0 } != 1 { return 30; }
+    if d != 1 { return 31; }
+    if match (mk(^mut d)) { E..C => 1, else => 0 } != 0 { return 32; }
+    if d != 2 { return 33; }
+    if match (mk(^mut d)) { E..B(var x) => 1, else => 0 } != 0 { return 34; }
+    if d != 3 { return 35; }
+
+    // conditionally evaluated
+    d = 0;
+    mut bool on = false;
+    if on && mk(^mut d) is E..A { return 40; }
+    if d != 0 { return 41; }
+    on = true;
+    if on && mk(^mut d) is E..A { on = false; }
+    if d != 1 || on { return 42; }
+    if !on || mk(^mut d) is E..A { on = true; }
+    if d != 1 { return 43; }
+    var t = 1 if on && mk(^mut d) is E..C else 2;
+    if t != 2 || d != 2 { return 44; }
+
+    // loops
+    d = 0;
+    mut i32 n = 0;
+    while n < 3 && mk(^mut d) is E..A { ++n; if d != n { return 50; } }
+    if d != 3 { return 51; }
+    for var i in 0...6 {
+        if mk(^mut d) is E..A(&var x) {
+            if i == 4 { break; }
+            continue;
+        }
+    }
+    if d != 8 { return 52; }
+    for var i in 0...3 {
+        if mk(^mut d) is E..B(var x) { return 53; }
+        if d != 9 + i { return 54; }
+    }
+
+    // exits, where the result is read before the drop
+    d = 0;
+    if returns(^mut d) != 0 || d != 1 { return 60; }
+    if returns_ref(^mut d) != 1 || d != 2 { return 61; }
+    if returns_moved(^mut d) != 2 || d != 3 { return 62; }
+    if !yes(^mut d) || d != 4 { return 63; }
+
+    // a variable is only tested, so its scope still drops it
+    d = 0;
+    {
+        E e = mk(^mut d);
+        if e is E..A { if d != 0 { return 70; } }
+        if e is E..A(&var x) { if d != 0 { return 71; } }
+        if match (e) { E..A => 1, else => 0 } != 1 || d != 0 { return 72; }
+    }
+    if d != 1 { return 73; }
+    {
+        E e = mk(^mut d);
+        if e is E..B(var x) { return 74; }
+    }
+    if d != 2 { return 75; }
+    {
+        E e = mk(^mut d);
+        if e is E..A(var x) { if d != 2 { return 76; } }
+        if d != 3 { return 77; }
+    }
+    if d != 3 { return 78; }
+
+    return 42;
+}

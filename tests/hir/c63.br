@@ -1,0 +1,19 @@
+// tests/hir/c63.br
+
+// a runtime closure's params can't be `var`, while a compt closure's can
+
+fn id<F>(F f) -> i32 {
+    var _ = f;
+    return 3;
+}
+
+fn main() -> i32 {
+    compt var twice = |var x| => x + x;
+    var _ = @static_assert(twice(4) == 8);
+
+    var _ = id(|i32 p| => p);
+    var _ = |var p| => p;             // oops
+    var _ = id(|&var p, i32 q| => q); // oops
+    @assert(id(|var p| => p) == 3);   // oops
+    return id(|var p| -> i32 => p);   // oops
+}
