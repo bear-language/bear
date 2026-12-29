@@ -10,10 +10,12 @@
 
 import "std/memory.br";
 import "std/hash.br";
+import "std/map.br";
 
 mod std; 
 
 struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = GlobalAllocator> 
+        has Map<K, V>
         requires @has_contract(H, Hasher<K>) {
     hid *mut*mut V buckets;
     hid usize bucket_count;
