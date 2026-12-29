@@ -28,6 +28,8 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     hid maybe_zero_sized H hasher;
     hid maybe_zero_sized A allocator;
 
+    hid deftype MapTy = Self;
+
     struct Node {
         *mut Node next = null;
         usize hash;
@@ -308,6 +310,41 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         }
         self.allocator.dealloc_bytes(self.buckets as *mut u8);
     }
+
+    struct Iter has std..Iterator<struct(&K, &V)> {
+        hid *mut*mut Node buckets;
+        hid usize bucket_count;
+        hid usize curr_bucket;
+        hid *mut Node curr_node;
+        
+        fn new(&MapTy m) -> Self => {
+            .buckets = m.buckets,
+            .bucket_count = m.bucket_count,
+            .curr_bucket = 0,
+            .curr_node = null,
+        }
+
+        mt mut next() -> Opt<struct(&K, &V)> {
+            if (self.curr_node == null) {
+                self.curr_node = self.buckets[self.curr_bucket];
+            } else {
+                self.curr_node = self.curr_node->next;
+            }
+            while (self.curr_node == null) {
+                if (self.curr_bucket + 1 < self.bucket_count) {
+                    ++self.curr_bucket;
+                    self.curr_node = self.buckets[self.curr_bucket];
+                } else {
+                    return None;
+                }
+            }
+            return Some((&self.curr_node->key, &self.curr_node->val));
+        }
+    }
+
+    mt iter() -> Self..Iter => Self..Iter..new(&self)
+
+    mt pairs() -> Self..Iter => self.iter() 
 }
 
 deftype _TODO = HashMap<i32, String>; // TODO: remove

@@ -64,6 +64,10 @@ fn check_edge() {
     @assert(m.size() == 0);
 }
 
+fn check_iter() {
+    // TODO: test iters
+}
+
 std..HashMap<i32, i32> EMPTY = std..HashMap..new();
 
 // looking up in an immutable map mustn't write to it
