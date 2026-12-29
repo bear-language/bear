@@ -62,4 +62,4 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     mt mut insert(K key, V val) => @todo
 }
 
-deftype _TODO = HashMap<i32, i32,>;
+deftype _TODO = HashMap<i32, i32,>; // TODO: remove
