@@ -550,5 +550,3 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
 
     fn into_keys(Self self) -> Self..IntoKeyIter => IntoKeyIter..new(self)
 }
-
-deftype _TODO = HashMap<String, String>;
