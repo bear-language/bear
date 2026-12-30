@@ -1,0 +1,38 @@
+// tests/hir/c67.br
+
+// testing that variants can't cross the C ABI by value
+
+variant V { A(i32 x), B(f64 y), C }
+variant Fieldless { X, Y }
+deftype Alias = V;
+struct Holds { i32 n; Late late; }
+struct Late { [2]V vs; }
+union U { i32 n; V v; }
+struct Fine { *V v; &Holds h; [&]V vs; }
+
+extern C {
+    fn take(V v) ~> i32;          // oops
+    fn give() ~> V;               // oops
+    fn fieldless(Fieldless f);    // oops
+    fn opt(Opt<i32> o);           // oops
+    fn alias(Alias a);            // oops
+    fn holds(Holds h);            // oops, thru a member of a member
+    fn uni(U u);                  // oops
+    fn tup(struct(i32, V) t);     // oops
+
+    fn ptr(*V v, *mut V m, &V r, &mut V rm) ~> *V;
+    fn holds_ptr(*Holds h, Fine f, [&]V vs);
+    fn call(*fn(V) -> V f);
+}
+
+export C {
+    fn exp(V v) -> i32 => match v { A(var x) => x, else => 0 }  // oops
+    fn exp_give() -> V => V..C                                  // oops
+    fn exp_ptr(*V v) -> *V => v
+}
+
+fn bear(V v) -> V => v
+
+fn main() {
+    var _ = bear(V..C);
+}

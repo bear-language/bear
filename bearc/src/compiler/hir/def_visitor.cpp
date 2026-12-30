@@ -536,6 +536,10 @@ DefId DefVisitor::resolve_def(DefId did) {
     }
     case AST_STMT_FN_PROTOTYPE: {
         const ast_stmt_fn_decl fn_decl = *stmt->stmt.fn_prototype;
+        if (fn_decl.is_generic && context.def(did).abi == abi_lang::c) {
+            context.def(did).set_value(DefMalformed{}); // already diagnosed
+            break;
+        }
         const auto fid = context.def(did).span.file_id;
 
         OptId<TypeId> maybe_self_type = context.self_type_for_fn(scope, &fn_decl);
@@ -596,7 +600,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         if (return_tid.has_value() && !parent_is_contract(def)) {
             context.report_invalid_return_type(return_tid, !func_is_runtime);
             if (return_tid.has_value()) {
-                context.report_if_c_abi_array(did, return_tid.as_id());
+                context.report_if_invalid_in_c_abi(*this, did, return_tid.as_id());
             }
         } else if (return_tid.has_value() && context.type(return_tid.as_id()).holds<TypeBuiltin>()
                    && context.type(return_tid.as_id()).as<TypeBuiltin>().type
@@ -756,7 +760,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         if (return_tid.has_value()) {
             context.report_invalid_return_type(return_tid, !func_is_runtime);
             if (return_tid.has_value()) {
-                context.report_if_c_abi_array(did, return_tid.as_id());
+                context.report_if_invalid_in_c_abi(*this, did, return_tid.as_id());
             }
         }
 
@@ -1132,8 +1136,8 @@ DefVisitor::resolve_params(FileId fid, ScopeId scope, DefId func_def,
                 return freeze_params(true); // poisoned
             }
         }
-        context.report_if_c_abi_array(func_def,
-                                      context.def(maybe_param.as_id()).as<DefVariable>().type_id);
+        context.report_if_invalid_in_c_abi(
+            *this, func_def, context.def(maybe_param.as_id()).as<DefVariable>().type_id);
     }
 
     return freeze_params(false); // not poisoned

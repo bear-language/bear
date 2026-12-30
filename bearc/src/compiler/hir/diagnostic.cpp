@@ -719,6 +719,16 @@ const char* Diagnostic::message_for_code(enum diag_code c) {
         return "only bodiless `extern C` functions can be variadic";
     case diag_code::c_abi_functions_cannot_pass_arrays_by_value:
         return "C ABI functions cannot pass arrays by value";
+    case diag_code::c_abi_functions_cannot_pass_variants_by_value:
+        return "C ABI functions cannot pass variants by value";
+    case diag_code::pass_a_pointer_instead:
+        return "pass a pointer instead";
+    case diag_code::extern_c_functions_cannot_be_generic:
+        return "`extern C` functions cannot be generic";
+    case diag_code::export_c_functions_cannot_be_generic:
+        return "`export C` functions cannot be generic";
+    case diag_code::export_a_non_generic_wrapper_for_each_type_instead:
+        return "export a non-generic wrapper for each type instead";
     case diag_code::pass_a_pointer_to_the_first_element_instead:
         return "pass a pointer to the first element instead";
     case diag_code::compt_values_cannot_be_of_a_type_that_needs_destruction:

@@ -788,7 +788,10 @@ class Context {
 
     // returns true on an invalid return type
     bool report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool is_compt);
-    void report_if_c_abi_array(DefId fn_did, TypeId tid);
+    /// whether `tid` is or holds a variant, not thru a pointer; `via` is set to the member with it
+    [[nodiscard]] bool holds_variant_by_value(DefVisitor& def_visitor, TypeId tid,
+                                              OptId<DefId>& via);
+    void report_if_invalid_in_c_abi(DefVisitor& def_visitor, DefId fn_did, TypeId tid);
     void report_if_compt_needs_drop(DefId did, TypeId tid);
 
     DiagRange report_invalid_contract(DefId did, IdSlice<SymbolId> contract_sid,

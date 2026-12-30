@@ -2,8 +2,6 @@
 
 #### priority / builds
 
-- [ ] finish `std..HashMap`
-
 - [ ] `build.br` support: a `build.br` can compile multiple programs each w/ a `Context`
     - [ ] design `std..build..Scheme`: `compt` struct (its def should be intrinsic probably)
         - [ ] targets: root file, exe/lib, import paths, defines, flags, output name
@@ -40,10 +38,6 @@
 
 - [ ] better main 
     - [ ] windows: mingw `argv` is in the ANSI code page, use `GetCommandLineW` + convert to UTF-8
-
-- [ ] finalize `extern {}` and `extern C {}` semantics for cross-TU and FFI compilation respectively
-    - [ ] hand out errors for C-incompatible functions when under a C abi extern basically w/ generics, etc.
-    - [ ] `str` -> C string args (`*char`/`*u8` params) only guarantee a null-term for literals; runtime/sliced `str`s exist now, so restrict the implicit `.@ptr` to literals or add an explicit C string type
 
 - [ ] function purity recording, see TODO in `may_have_side_effects`
     - [ ] automatic detection 

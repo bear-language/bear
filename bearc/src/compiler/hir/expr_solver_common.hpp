@@ -2295,6 +2295,16 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
                     }
                 }
 
+                if (expr->expr.fn_call.is_generic) {
+                    const auto maybe_did
+                        = context.look_up_scoped_variable(scope, sid_slice, called_span);
+                    if (maybe_did.has_value()
+                        && context.def(def_visitor.visit_as_dependent(maybe_did.as_id()))
+                               .template holds<DefMalformed>()) {
+                        return {}; // poisoned
+                    }
+                }
+
                 // no corresponding variant either, so this is just the
                 // use_of_undeclared_identifier
                 if (prior_diag_cnt == context.diagnostic_count()) {
@@ -2329,6 +2339,9 @@ try_fn_look_up_from_expr_impl(Solver& solver, FileId fid, ScopeId scope,
 
         const Def& called_def = context.def(def_visitor.visit_as_dependent(maybe_func_did.as_id()));
         if (!called_def.holds<DefFunction>()) {
+            if (called_def.holds<DefMalformed>()) {
+                return {}; // poisoned
+            }
             if (called_def.holds<DefGenericFunction>()) {
                 needs_generic_deduction = true;
             } else if (!is_compt_eval && called_def.holds<DefVariable>()) {

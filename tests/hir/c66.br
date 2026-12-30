@@ -1,0 +1,28 @@
+// tests/hir/c66.br
+
+// testing that `extern C` and `export C` functions can't be generic
+
+extern C {
+    fn abs(i32 n) ~> i32;
+    fn ext<T>(T x) ~> i32;                   // oops
+    fn ext_unused_param<T, usize N>(i32 x);  // oops
+}
+
+export C {
+    fn plain(i32 x) -> i32 => x
+    fn exp<T>(T x) -> T => x                 // oops
+    fn exp_unused<T>(T x) -> T => x          // oops
+}
+
+fn generic<T>(T x) -> T => x
+
+fn main() -> i32 {
+    // no more errors from using them
+    ext(1);
+    var _ = ext::<i32>(1);
+    ext_unused_param(1);
+    var _ = ext_unused_param::<i32, 2>(1);
+    i32 a = exp(1) + exp::<i32>(2);
+    var _ = missing::<i32>(1); // oops, still undeclared
+    return a + abs(plain(generic(0)));
+}

@@ -3703,11 +3703,61 @@ bool Context::report_invalid_return_type(OptId<TypeId>& maybe_return_tid, bool i
     return false;
 }
 
-void Context::report_if_c_abi_array(DefId fn_did, TypeId tid) {
-    if (def(fn_did).abi != abi_lang::c || !type(try_decay(tid)).holds<TypeArr>()) {
+bool Context::holds_variant_by_value(DefVisitor& def_visitor, TypeId tid, OptId<DefId>& via) {
+    const Type ty = type(tid);
+    if (ty.holds<TypeVariant>()) {
+        return true;
+    }
+    if (ty.holds<TypeDeftype>()) {
+        return holds_variant_by_value(def_visitor, ty.as<TypeDeftype>().true_type, via);
+    }
+    if (ty.holds<TypeArr>()) {
+        return holds_variant_by_value(def_visitor, ty.as<TypeArr>().inner, via);
+    }
+    if (!ty.holds<TypeStruct>() && !ty.holds<TypeUnion>()) {
+        return false;
+    }
+    const DefId did = def_visitor.visit_and_resolve_if_needed(
+        ty.holds<TypeStruct>() ? ty.as<TypeStruct>().def_id : ty.as<TypeUnion>().def_id);
+    if (resol_state_of(did) != Def::resol_state::resolved || is_poisoned_aggregate(did)) {
+        return false;
+    }
+    for (const auto didx : ordered_defs_for(did)) {
+        const Def member = def(didx);
+        if (!member.statik && member.holds<DefVariable>()
+            && holds_variant_by_value(def_visitor, member.as<DefVariable>().type_id, via)) {
+            if (via.empty()) {
+                via = def_id(didx);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void Context::report_if_invalid_in_c_abi(DefVisitor& def_visitor, DefId fn_did, TypeId tid) {
+    if (def(fn_did).abi != abi_lang::c) {
         return;
     }
     DiagLinker dl{*this};
+    if (!type(try_decay(tid)).holds<TypeArr>()) {
+        OptId<DefId> via{};
+        if (!holds_variant_by_value(def_visitor, tid, via)) {
+            return;
+        }
+        const Span span = type(tid).span;
+        dl.link(emplace_diagnostic(span, diag_code::c_abi_functions_cannot_pass_variants_by_value,
+                                   diag_type::error));
+        if (via.has_value()) {
+            const Def& member = def(via.as_id());
+            dl.link(emplace_diagnostic_with_message_value(
+                member.span, diag_code::declared_here, diag_type::note,
+                DiagnosticSymbolBeforeMessage{.sid = member.name}));
+        }
+        dl.link(emplace_diagnostic(span, diag_code::pass_a_pointer_instead, diag_type::help,
+                                   DiagnosticInfoNoPreview{}));
+        return;
+    }
     dl.link(emplace_diagnostic(
         type(tid).span, diag_code::c_abi_functions_cannot_pass_arrays_by_value, diag_type::error));
     dl.link(emplace_diagnostic(type(tid).span,

@@ -40,6 +40,30 @@ void FileAstVisitor::register_top_level_declarations() {
                                           .vis_state = gen_visit_state::outside_generic});
 }
 
+static void report_if_generic_c_function(Context& context, FileId file_id,
+                                         const ast_stmt_t* stmt) {
+    const bool is_export = stmt->type == AST_STMT_FN_DECL;
+    if (!is_export && stmt->type != AST_STMT_FN_PROTOTYPE) {
+        return;
+    }
+    const ast_stmt_fn_decl_t& fn = is_export ? *stmt->stmt.fn_decl : *stmt->stmt.fn_prototype;
+    if (!fn.is_generic) {
+        return;
+    }
+    const ast_slice_of_generic_params_t params = fn.generic_params;
+    const Span span{context, file_id, params.start[0]->first, params.start[params.len - 1]->last};
+    DiagLinker dl{context};
+    dl.link(context.emplace_diagnostic(span,
+                                       is_export ? diag_code::export_c_functions_cannot_be_generic
+                                                 : diag_code::extern_c_functions_cannot_be_generic,
+                                       diag_type::error));
+    if (is_export) {
+        dl.link(context.emplace_diagnostic(
+            span, diag_code::export_a_non_generic_wrapper_for_each_type_instead, diag_type::help,
+            DiagnosticInfoNoPreview{}));
+    }
+}
+
 FileAstVisitor::RegisteredDefResult
 FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, OptId<DefId> parent,
                                         abi_lang abi, GenericState gen_state,
@@ -264,6 +288,9 @@ FileAstVisitor::register_top_level_stmt(ScopeId scope, const ast_stmt_t* stmt, O
             const OptId<DefId> block_parent = abi == abi_lang::bear ? parent : std::nullopt;
             const ast_slice_of_stmts_t decls = stmt->stmt.extern_export_block.decls;
             for (size_t i = 0; i < decls.len; ++i) {
+                if (abi == abi_lang::c) {
+                    report_if_generic_c_function(context, file_id, decls.start[i]);
+                }
                 const auto res = register_top_level_stmt(scope, decls.start[i], block_parent, abi,
                                                          gen_state, false);
                 if (stmt->type == AST_STMT_EXPORT_BLOCK && res.maybe_did.has_value()) {
