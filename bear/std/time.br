@@ -45,18 +45,20 @@ fn now() -> Instant => Instant..now()
 /// wall clock time since the unix epoch
 fn unix_ms() -> u64 => read_clock(CLOCK_REALTIME) / NS_PER_MS
 
-/// sleeps for at least `ms`
-fn sleep_ms(u64 ms) {
-    mut CTimespec left = CTimespec{
-        .tv_sec = (ms / 1000) as CTime,
-        .tv_nsec = (ms % 1000 * NS_PER_MS) as CLong,
-    };
+hid fn sleep_for(u64 secs, u64 ns) {
+    mut CTimespec left = CTimespec{.tv_sec = secs as CTime, .tv_nsec = ns as CLong};
     while nanosleep(^left, ^mut left) != 0 {
         if errno() != EINTR {
-            @panic("std..time..sleep_ms: cannot sleep");
+            @panic("std..time..sleep_for: cannot sleep");
         }
     }
 }
+
+/// sleeps for at least `ms`
+fn sleep_ms(u64 ms) => sleep_for(ms / 1000, ms % 1000 * NS_PER_MS)
+
+/// sleeps for at least `ns`
+fn sleep_ns(u64 ns) => sleep_for(ns / NS_PER_SEC, ns % NS_PER_SEC)
 
 } // mod time
 } // mod std

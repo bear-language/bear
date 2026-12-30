@@ -21,6 +21,17 @@ fn main() -> i32 {
         return 4;
     }
     std..time..sleep_ms(0);
+    var before_ns = std..time..now();
+    std..time..sleep_ns(1500000);
+    u64 ns = before_ns.elapsed_ns();
+    if ns < 1500000 || ns > 5000000000 {
+        return 6;
+    }
+    var before_carry = std..time..now();
+    std..time..sleep_ns(1010000000); // over a second
+    if before_carry.elapsed_ms() < 1010 {
+        return 7;
+    }
     if std..time..unix_ms() < wall {
         return 5;
     }
