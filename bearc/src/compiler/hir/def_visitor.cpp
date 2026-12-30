@@ -459,7 +459,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         // register contracts before members so they can rely on them
         const auto [contracts, contract_spans_begin]
             = supply_and_get_contracts_for_struct(structs_scope, did, strct.contracts);
-        check_requires(did, structs_scope, strct.requires_expr);
+        check_requires(did, structs_scope, strct.requires_clause);
 
         IdSlice<DefId> ordered_defs = context.ordered_defs_for(did);
         // visit each orderer member (variable), since the struct is actually dependent on those
@@ -762,7 +762,9 @@ DefId DefVisitor::resolve_def(DefId did) {
 
         const auto maybe_generic_args = context.search_for_gen_args_for_def(did);
 
-        const bool unmet = requires_unmet(fid, scope, fn_decl.requires_expr);
+        const bool unmet = requires_unmet(fid, scope, fn_decl.requires_clause.cond);
+        const auto unmet_msg
+            = unmet ? solve_requires_msg(fid, scope, fn_decl.requires_clause) : OptId<SymbolId>{};
 
         context.def(did).set_value(DefFunction{.params = params,
                                                .param_types = param_types,
@@ -773,7 +775,8 @@ DefId DefVisitor::resolve_def(DefId did) {
                                                .discardable = fn_decl.discardable,
                                                .takes_self = takes_self,
                                                .posioned = poisoned,
-                                               .requires_unmet = unmet});
+                                               .requires_unmet = unmet,
+                                               .requires_msg = unmet_msg});
 
         if (!def.compt || (def.compt && !fn_decl.only_expr)) {
             context.set_resol_state_of(did, Def::resol_state::resolved);
@@ -894,7 +897,7 @@ DefId DefVisitor::resolve_def(DefId did) {
         const Span name_span{context, context.def(did).span.file_id, stmt->stmt.variant_decl.name};
         context.register_generated_deftype(variants_scope, context.symbol_id<"Self">(), self_tid,
                                            did, name_span);
-        check_requires(did, variants_scope, stmt->stmt.variant_decl.requires_expr);
+        check_requires(did, variants_scope, stmt->stmt.variant_decl.requires_clause);
 
         auto members = context.ordered_defs_for(did);
         for (auto didx = members.begin(); didx != members.end(); didx++) {
@@ -1531,8 +1534,9 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
     }
 
     const ast_stmt_t* contract_node = context.def_ast_node(contract_did);
-    if (!cooked && contract_node && contract_node->stmt.contract_decl.requires_expr) {
-        const ast_expr_t* requires_expr = contract_node->stmt.contract_decl.requires_expr;
+    if (!cooked && contract_node && contract_node->stmt.contract_decl.requires_clause.cond) {
+        const ast_requires_clause_t& clause = contract_node->stmt.contract_decl.requires_clause;
+        const ast_expr_t* requires_expr = clause.cond;
         const FileId fid = contract_def.span.file_id;
         const Span requires_span{context, fid, requires_expr};
         const ScopeId requires_scope = context.make_small_scope(contract.scope, requires_span);
@@ -1550,11 +1554,15 @@ bool DefVisitor::try_satisfy_contract(DefId owner_did, ScopeId scope, TypeId sel
             if (!diag) {
                 return true;
             }
-            dlinker.link(context.emplace_diagnostic_with_message_value(
-                contract_request_span, diag_code::does_not_satisfy_requires_clause_of,
-                diag_type::error,
-                DiagnosticTypeBeforeMessageAndContractAfter{.tid = self_tid,
-                                                            .contract_did = contract_did}));
+            const auto maybe_msg = solve_requires_msg(fid, requires_scope, clause);
+            dlinker.link(
+                maybe_msg.has_value()
+                    ? context.emplace_custom_error(contract_request_span, maybe_msg.as_id())
+                    : context.emplace_diagnostic_with_message_value(
+                          contract_request_span, diag_code::does_not_satisfy_requires_clause_of,
+                          diag_type::error,
+                          DiagnosticTypeBeforeMessageAndContractAfter{
+                              .tid = self_tid, .contract_did = contract_did}));
             dlinker.link(context.emplace_diagnostic(
                 requires_span, diag_code::requires_clause_is_false, diag_type::note));
             for (const AssocBinding& b : bindings) {
@@ -1684,17 +1692,38 @@ bool DefVisitor::requires_unmet(FileId fid, ScopeId scope, const ast_expr_t* req
            || !context.exec(maybe_eid.as_id()).as<ExecConst>().as<bool>();
 }
 
-void DefVisitor::check_requires(DefId did, ScopeId scope, const ast_expr_t* requires_expr) {
+OptId<SymbolId> DefVisitor::solve_requires_msg(FileId fid, ScopeId scope,
+                                               const ast_requires_clause_t& clause) {
+    if (!clause.msg) {
+        return {};
+    }
+    const auto maybe_eid = ComptExprSolver{context, *this}.solve_builtin_compt_expr(
+        fid, scope, clause.msg, builtin_type::str);
+    if (maybe_eid.empty()) {
+        return {};
+    }
+    const auto str = context.exec(maybe_eid.as_id()).try_as<ExecConst>();
+    return str && str->holds<SymbolId>() ? str->as<SymbolId>() : OptId<SymbolId>{};
+}
+
+void DefVisitor::check_requires(DefId did, ScopeId scope, const ast_requires_clause_t& clause) {
     const FileId fid = context.def(did).span.file_id;
     const auto prior_error_cnt = context.error_count();
-    if (!requires_unmet(fid, scope, requires_expr)) {
+    if (!requires_unmet(fid, scope, clause.cond)) {
         return;
     }
     context.mark_requires_unmet(did);
     if (context.error_count() == prior_error_cnt) {
+        const Span span{context, fid, clause.cond};
+        const auto maybe_msg = solve_requires_msg(fid, scope, clause);
+        if (maybe_msg.has_value()) {
+            context.emplace_custom_error(
+                span, maybe_msg.as_id(),
+                DiagnosticSubCode{.sub_code = diag_code::requires_clause_is_false});
+            return;
+        }
         context.emplace_diagnostic_with_message_value(
-            Span{context, fid, requires_expr},
-            diag_code::is_unavailable_since_its_requires_clause_is_false, diag_type::error,
+            span, diag_code::is_unavailable_since_its_requires_clause_is_false, diag_type::error,
             DiagnosticSymbolBeforeMessage{.sid = context.def(did).name});
     }
 }

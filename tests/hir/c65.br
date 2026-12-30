@@ -1,0 +1,38 @@
+// tests/hir/c65.br
+
+// testing `struct_at(T, i)` where struct's `i`th member
+
+struct S { i32 x; str y; &i64 z; }
+
+compt fn name_at<T>(usize i) -> str => @type_to_str(struct_at(T, i))
+compt fn width<T>() -> usize => @sizeof(T)
+compt fn total<T>(usize i) -> usize
+    => 0 if i >= @members_of(T).len else width::<struct_at(T, i)>() + total::<T>(i + 1)
+compt fn first_or<T>() -> str => @type_to_str(struct_at(T, 0)) if @is_struct(T) else "none"
+
+var _0 = @static_assert(@same_type(struct_at(S, 0), i32) && @same_type(struct_at(S, 1), str));
+var _1 = @static_assert(@same_type(struct_at(S, 1 + 1), &i64));
+var _2 = @static_assert(name_at::<S>(1) == "str" && first_or::<S>() == "i32" && first_or::<i32>() == "none");
+var _3 = @static_assert(total::<struct(i32, i64, u8)>(0) == 13);
+
+struct Holds<T, usize I> { struct_at(T, I) v; }
+
+fn second(struct(i32, str) t) -> struct_at(struct(i32, str), 1) => t.(1)
+
+fn first_of<T>(T ... args) -> struct_at(T, 0) requires (@same_type(struct_at(T, 0), i32), "must start with an `i32`") {
+    struct_at(T, 0) res = args.(0);
+    return res;
+}
+
+fn main() -> i32 {
+    Holds<S, 0> h = {.v = 3};
+    var _ = second((1, "a"));
+    var _ = first_of("a", 1);  // oops
+    struct_at(S, 3) _a = 1;    // oops, only has 3
+    struct_at(i32, 0) _b = 1;  // oops, not a struct
+    struct_at(&S, 0) _c = 1;   // oops, a reference isn't either
+    struct_at(S, "a") _d = 1;  // oops
+    i32 n = 0;
+    struct_at(S, n) _e = 1;    // oops, `n` isn't compt
+    return h.v + first_of(1, "a");
+}

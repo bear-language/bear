@@ -290,6 +290,12 @@ static void print_type(ast_type_t* type) {
         print_closing_delim_from_type(TOK_RPAREN);
         print_closing_green_brace();
         break;
+    case AST_TYPE_STRUCT_AT:
+        print_title("struct_at");
+        print_type(type->type.struct_at.struct_type);
+        pretty_print_expr(type->type.struct_at.index);
+        print_closing_green_brace();
+        break;
     case AST_TYPE_ANON_STRUCT:
         print_title("anonymous struct");
         print_delineator_from_type(TOK_STRUCT);
@@ -896,6 +902,17 @@ void pretty_print_expr(const ast_expr_t* expression) {
     printer_deindent();
 }
 
+static void print_requires_clause(ast_requires_clause_t clause) {
+    if (!clause.cond) {
+        return;
+    }
+    print_delineator_from_type(TOK_REQUIRES);
+    pretty_print_expr(clause.cond);
+    if (clause.msg) {
+        pretty_print_expr(clause.msg);
+    }
+}
+
 void pretty_print_stmt(const ast_stmt_t* stmt) {
     printer_try_init();
     print_indent();
@@ -984,10 +1001,7 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
             printer_deindent();
             print_type(fn.return_type);
         }
-        if (fn.requires_expr) {
-            print_delineator_from_type(TOK_REQUIRES);
-            pretty_print_expr(fn.requires_expr);
-        }
+        print_requires_clause(fn.requires_clause);
         printer_do_indent();
         if (fn.only_expr) {
             print_op_from_type(TOK_EQ_ARROW);
@@ -1097,10 +1111,7 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         }
         printer_deindent();
         print_any_has_contracts_clause(st.contracts);
-        if (st.requires_expr) {
-            print_delineator_from_type(TOK_REQUIRES);
-            pretty_print_expr(st.requires_expr);
-        }
+        print_requires_clause(st.requires_clause);
         printer_do_indent();
         print_indent();
         printf("fields: %s{%s\n", ansi_bold_green(), ansi_reset());
@@ -1225,10 +1236,7 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         if (con.is_generic) {
             print_generic_params(con.generic_params);
         }
-        if (con.requires_expr) {
-            print_delineator_from_type(TOK_REQUIRES);
-            pretty_print_expr(con.requires_expr);
-        }
+        print_requires_clause(con.requires_clause);
         printer_deindent();
         printer_do_indent();
         print_indent();
@@ -1269,10 +1277,7 @@ void pretty_print_stmt(const ast_stmt_t* stmt) {
         if (vari.is_generic) {
             print_generic_params(vari.generic_params);
         }
-        if (vari.requires_expr) {
-            print_delineator_from_type(TOK_REQUIRES);
-            pretty_print_expr(vari.requires_expr);
-        }
+        print_requires_clause(vari.requires_clause);
         print_indent();
         print_title("fields");
         printer_do_indent();

@@ -1950,20 +1950,27 @@ ComptExprSolver::handle_binary_bool_conj_disj(const Exec& lhs, binary_op op, con
     return std::nullopt;
 }
 
-[[nodiscard]] OptId<ExecId> ComptExprSolver::solve_array_len(FileId fid, ScopeId scope,
-                                                             const ast_expr_t* expr) {
+[[nodiscard]] std::optional<uint64_t> ComptExprSolver::solve_usize(FileId fid, ScopeId scope,
+                                                                   const ast_expr_t* expr) {
     const auto maybe_eid = solve_builtin_compt_expr(fid, scope, expr, context.builtin_usize_type());
     if (maybe_eid.empty()) {
         return {};
     }
-    const Exec& len = context.exec(maybe_eid.as_id());
-    const uint64_t value = compt_subscript_idx(context, maybe_eid.as_id());
-    if (value == 0) {
-        context.emplace_diagnostic(len.span, diag_code::array_cannot_have_size_zero,
-                                   diag_type::error);
+    return compt_subscript_idx(context, maybe_eid.as_id());
+}
+
+[[nodiscard]] OptId<ExecId> ComptExprSolver::solve_array_len(FileId fid, ScopeId scope,
+                                                             const ast_expr_t* expr) {
+    const auto maybe_len = solve_usize(fid, scope, expr);
+    if (!maybe_len.has_value()) {
         return {};
     }
-    return context.emplace_compt_exec(ExecConst{value}, len.span);
+    const Span span{context, fid, expr};
+    if (maybe_len.value() == 0) {
+        context.emplace_diagnostic(span, diag_code::array_cannot_have_size_zero, diag_type::error);
+        return {};
+    }
+    return context.emplace_compt_exec(ExecConst{maybe_len.value()}, span);
 }
 
 [[nodiscard]] OptId<ExecId> ComptExprSolver::handle_list_literal(FileId fid, ScopeId scope,

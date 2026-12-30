@@ -82,6 +82,8 @@ class ComptExprSolver {
                                                          std::optional<builtin_type> into_builtin,
                                                          OptId<TypeId> into_tid = {});
 
+    [[nodiscard]] std::optional<uint64_t> solve_usize(FileId fid, ScopeId scope,
+                                                      const ast_expr_t* expr);
     /// solves to a non-zero u64
     [[nodiscard]] OptId<ExecId> solve_array_len(FileId fid, ScopeId scope, const ast_expr_t* expr);
 

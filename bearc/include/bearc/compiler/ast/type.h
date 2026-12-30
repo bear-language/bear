@@ -23,6 +23,7 @@ typedef enum ast_type_tag {
     AST_TYPE_FN_PTR,
     AST_TYPE_TYPEOF,
     AST_TYPE_DECAY,
+    AST_TYPE_STRUCT_AT,
     AST_TYPE_FN_PTR_PART,
     AST_TYPE_ANON_STRUCT,
     AST_TYPE_STRUCT_APPLY_GENERIC,
@@ -91,6 +92,11 @@ typedef struct ast_type_fn_ptr_part {
     ast_fn_ptr_part_e part;
 } ast_type_fn_ptr_part_t;
 
+typedef struct ast_type_struct_at {
+    ast_type_t* struct_type;
+    ast_expr_t* index;
+} ast_type_struct_at_t;
+
 typedef struct ast_type_anon_struct {
     ast_slice_of_types_t types;
     bool mut;
@@ -112,6 +118,7 @@ typedef union ast_type_u {
     ast_type_of_t type_of;
     ast_type_wrapped_t decay;
     ast_type_fn_ptr_part_t fn_ptr_part;
+    ast_type_struct_at_t struct_at;
     ast_type_anon_struct_t anon_struct;
     ast_type_struct_apply_generic_t struct_apply_generic;
 } ast_type_u;
@@ -143,6 +150,7 @@ static inline ast_type_t* type_try_inner(const ast_type_t* ty) {
     case AST_TYPE_TYPEOF:
     case AST_TYPE_DECAY:
     case AST_TYPE_FN_PTR_PART:
+    case AST_TYPE_STRUCT_AT:
     case AST_TYPE_INVALID:
     case AST_TYPE_BASE:
     case AST_TYPE_ANON_STRUCT:

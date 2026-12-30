@@ -75,7 +75,7 @@ ast_stmt_t* parser_alloc_stmt(parser_t* p) { return arena_alloc(p->arena, sizeof
 ast_stmt_fn_decl_t* parser_alloc_fn_stmt(parser_t* p) {
     ast_stmt_fn_decl_t* fn = arena_alloc(p->arena, sizeof(ast_stmt_fn_decl_t));
     fn->variadic = NULL;
-    fn->requires_expr = NULL;
+    fn->requires_clause = (ast_requires_clause_t){.cond = NULL, .msg = NULL};
     return fn;
 }
 
@@ -105,9 +105,21 @@ ast_stmt_t* parser_sync_stmt_call(parser_t* p, bool (*call)(token_type_e)) {
     return dummy_stmt;
 }
 
-/// NULL if there's no `requires` clause
-static ast_expr_t* parse_requires_clause(parser_t* p) {
-    return parser_match_token(p, TOK_REQUIRES) ? parse_expr_before_opening_brace(p) : NULL;
+static ast_requires_clause_t parse_requires_clause(parser_t* p) {
+    ast_requires_clause_t clause = {.cond = NULL, .msg = NULL};
+    if (!parser_match_token(p, TOK_REQUIRES)) {
+        return clause;
+    }
+    clause.cond = parse_expr_before_opening_brace(p);
+    // `(cond, msg)` parses as a tuple, unlike the parens of `(a) && b`
+    if (clause.cond->type == AST_EXPR_TUPLE_INIT && clause.cond->expr.tuple.exprs.len == 2) {
+        const ast_slice_of_exprs_t exprs = clause.cond->expr.tuple.exprs;
+        clause.cond = exprs.start[0];
+        clause.msg = exprs.start[1];
+    } else if (parser_match_token(p, TOK_COMMA)) {
+        clause.msg = parse_expr_before_opening_brace(p);
+    }
+    return clause;
 }
 
 ast_stmt_t* parse_stmt(parser_t* p) {
@@ -379,9 +391,10 @@ ast_stmt_t* parse_fn_decl(parser_t* p) {
         decl->stmt.fn_decl->ret_arrow = NULL;
         decl->stmt.fn_decl->return_type = NULL;
     }
-    ast_expr_t* requires_expr = parse_requires_clause(p);
-    cooked |= requires_expr && requires_expr->type == AST_EXPR_INVALID;
-    decl->stmt.fn_decl->requires_expr = requires_expr;
+    const ast_requires_clause_t requires_clause = parse_requires_clause(p);
+    cooked |= requires_clause.cond && requires_clause.cond->type == AST_EXPR_INVALID;
+    cooked |= requires_clause.msg && requires_clause.msg->type == AST_EXPR_INVALID;
+    decl->stmt.fn_decl->requires_clause = requires_clause;
     bool only_expr = parser_match_token(p, TOK_EQ_ARROW);
 
     // handle fn foo() -> i32 => expr or {expr}
@@ -1079,7 +1092,7 @@ ast_stmt_t* parse_stmt_struct_decl(parser_t* p) {
         struct_stmt->stmt.struct_decl.contracts.start = NULL;
         struct_stmt->stmt.struct_decl.contracts.len = 0;
     }
-    struct_stmt->stmt.struct_decl.requires_expr = parse_requires_clause(p);
+    struct_stmt->stmt.struct_decl.requires_clause = parse_requires_clause(p);
 
     if (parser_match_token(p, TOK_SEMICOLON)) {
         struct_stmt->stmt.struct_decl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
@@ -1272,7 +1285,7 @@ ast_stmt_t* parse_stmt_contract_decl(parser_t* p) {
         }
     }
 
-    stmt->stmt.contract_decl.requires_expr = parse_requires_clause(p);
+    stmt->stmt.contract_decl.requires_clause = parse_requires_clause(p);
 
     if (parser_match_token(p, TOK_SEMICOLON)) {
         stmt->stmt.contract_decl.fields = (ast_slice_of_stmts_t){.start = NULL, .len = 0};
@@ -1366,7 +1379,7 @@ ast_stmt_t* parse_stmt_variant_decl(parser_t* p) {
         s->stmt.variant_decl.is_generic = params.len;
         parser_expect_token(p, TOK_GT);
     }
-    s->stmt.variant_decl.requires_expr = parse_requires_clause(p);
+    s->stmt.variant_decl.requires_clause = parse_requires_clause(p);
     parser_expect_token(p, TOK_LBRACE);
     s->stmt.variant_decl.fields
         = parse_slice_of_stmts_call(p, TOK_RBRACE, &parse_stmt_inside_variant);

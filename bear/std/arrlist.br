@@ -17,8 +17,8 @@ mod std {
 struct ArrList<T, A has Allocator = GlobalAllocator>
         has Default + Destruct
             + std..Iter<T> + std..IterMut<T> + std..IntoIter<T>
-        requires !@err(is_ref::<A>() && !is_mut_ref::<A>(),
-                       "`ArrList` allocates thru `A`, so borrow it mutably: `&mut " + @type_to_str(decay A) + "`") {
+        requires (!is_ref::<A>() || is_mut_ref::<A>(),
+                  "`ArrList` allocates thru `A`, so borrow it mutably: `&mut " + @type_to_str(decay A) + "`") {
     hid *mut T elems;
     hid usize sz;
     hid usize cap;

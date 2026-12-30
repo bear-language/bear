@@ -2219,6 +2219,11 @@ DiagnosticId Context::emplace_diagnostic_with_message_value(Span span, diag_code
     return id;
 }
 
+DiagnosticId Context::emplace_custom_error(Span span, SymbolId msg, DiagnosticInfoValue info) {
+    return emplace_diagnostic(span, diag_code::only_message_value_is_meaningful, diag_type::error,
+                              DiagnosticMessageValue{DiagnosticCustomComptDiag{.sid = msg}}, info);
+}
+
 void Context::print_diagnostics_from(DiagnosticId start) {
     if (has_flag(CLI_FLAG_SILENT)) {
         return;
@@ -2962,13 +2967,17 @@ OptId<DefId> Context::look_up_scoped_namespace_bypassing_visibility(ScopeId scop
                            diag_type::error);
         return {};
     }
-    const auto idx = exec.as<ExecConst>().as<u32>();
+    return guard_member_index(struct_did, exec.as<ExecConst>().as<u32>(), exec.span);
+}
+
+[[nodiscard]] std::optional<HirSize> Context::guard_member_index(DefId struct_did, uint64_t idx,
+                                                                 Span span) {
     const Def& d = def(struct_did);
     assert(d.holds<DefStruct>());
     const auto ords = d.as<DefStruct>().ordered_members;
     if (idx >= ords.len()) {
         auto d0 = emplace_diagnostic_with_message_value(
-            exec.span, diag_code::requested_struct_member, diag_type::error,
+            span, diag_code::requested_struct_member, diag_type::error,
             DiagnosticIdxOutOfBounds{
                 .idx_sid = symbol_id(std::to_string(idx)),
                 .length_sid = symbol_id(std::to_string(ords.len())),
@@ -2981,7 +2990,7 @@ OptId<DefId> Context::look_up_scoped_namespace_bypassing_visibility(ScopeId scop
         }
         return {};
     }
-    return idx;
+    return static_cast<HirSize>(idx);
 }
 
 OptId<DefId>
@@ -5212,6 +5221,7 @@ Context::try_deduction_guide_for_type(const ast_type_t* type, IdSlice<GenericPar
     case AST_TYPE_TYPEOF:
     case AST_TYPE_DECAY:
     case AST_TYPE_FN_PTR_PART:
+    case AST_TYPE_STRUCT_AT:
     case AST_TYPE_INVALID:
         break;
     }
@@ -5620,6 +5630,7 @@ Context::recursive_deduction_step_helper_for_stmts(DeductionStep step, ast_slice
     case AST_TYPE_TYPEOF:
     case AST_TYPE_DECAY:
     case AST_TYPE_FN_PTR_PART:
+    case AST_TYPE_STRUCT_AT:
     case AST_TYPE_INVALID:
         break;
     }

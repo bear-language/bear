@@ -29,6 +29,7 @@
     - | Decay: `decay` Type
     - | ParamsTypeOf: `params_type_of` Type, parentheses may be elided
     - | ReturnTypeOf: `return_type_of` Type, parentheses may be elided
+    - | StructAt: `struct_at` `(` Type `,` CompileTimeExpression `)`
     - | Anonymous Struct (aka Tuple): `struct` `(` Type(s) `)` 
     - | StructApplyGeneric: `struct_apply_generic` `(` ScopableIdentier `,` Type `)`
 
@@ -99,18 +100,19 @@
     - | *ModuleDeclaration*: Visibility `mod` Identifier `;` | `{` TopLevelStatement(s) `}` 
     - | ImportStatement: `import` Expression `;` 
     - | *UseStatement*: `use` `mod`? Identifier \[`..` `*`]? `;`
-    - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
+    - | *FunctionDeclaration*: Visibility `fn` Identifier GenericParams? `(` Parameters `)` \[`->` Type]? RequiresClause? `;` | `{` BodyStatement(s) `}` | `=>` Expression | `=>` `{` Expression `}`
         - PackParameter: Type `...` Identifier
             - not allowed in prototypes except a contract's, where Type (a tuple) matches an implementor's expanded params
     - | GenericParams: `<` \[Identifier HasClause? \[`=` Type\]? | Type Identifier \[`=` Expression\]?\] `,` ... `>` (defaulted params come last)
         - *HasClause*: `has` `(` Contract `+`? Contract(s) `)`
         - *StructHasClause*: `has` `(` \[`!`? Contract\] `+`? \[`!`? Contract\](s) `)`
-    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? \[`requires` Expression]? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
+        - *RequiresClause*: `requires` `(` Expression \[`,` Expression]? `)`, parentheses may be elided
+    - | *StructDeclaration*: Visibility `struct` Identifier GenericParams? StructHasClause? RequiresClause? `;` | \[`{` TopLevelStatement(s) | MethodDeclaration(s) `}`] 
         - a non-static member variable may be prefixed by `maybe_zero_sized`: Visibility `maybe_zero_sized`? VariableDeclaration
-    - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` \[`->` Type]? \[`requires` Expression]? `;` | `{` BodyStatement(s) `}`
-    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? \[`requires` Expression]? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
+    - | *MethodDeclaration*: Visibility `mt` `mut`? Identifier GenericParams? `(` Parameter(s) `)` \[`->` Type]? RequiresClause? `;` | `{` BodyStatement(s) `}`
+    - | *VariantDeclaration*: Visibility `variant` Identifier GenericParams? RequiresClause? `{` VariantFieldDeclaration(s) \[FunctionDeclaration(s) | MethodDeclaration(s)]? `}`
     - | *VariantFieldDeclaration*: `implicit`? Identifier \[`(` \[Type Identifier?\](s) `)`\]?, `implicit` requires exactly one member; unnamed members are named by their index
-    - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? \[`requires` Expression\]? `;` | `{` \[MethodPrototype | AssociatedType\](s) `}`
+    - | *ContractDeclaration*: Visibility `contract` Identifier GenericParams? RequiresClause? `;` | `{` \[MethodPrototype | AssociatedType\](s) `}`
         - *AssociatedType*: `deftype` Identifier `;`
     - | *ContractImplementation*: `contract` `!`? \[ScopableIdentier | Generic\] `for` Type `;` | `{` FunctionDeclaration(s) | MethodDeclaration(s) `}`
     - | *UnionDeclaration*: Visibility `union` Identifier `{` MemberVariableDeclaration(s) `}`

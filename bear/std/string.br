@@ -240,7 +240,8 @@ struct String has Default + Destruct + Clone + Equal
     }
 
     /// formats `args` per `FMT` into a new `String`; see `std..fmt..format_into` for the syntax
-    fn from_fmt::<str FMT, T>(str FMT, T ... args) -> Self {
+    fn from_fmt::<str FMT, T>(str FMT, T ... args) -> Self
+            requires (fmt..fmt_fits::<Self, T>(FMT), fmt..fmt_problem::<Self, T>(FMT)) {
         mut String s = new();
         fmt..format_into(&mut s, FMT, args...);
         return s;

@@ -246,12 +246,16 @@ solve_expr_literal(Context& ctx, FileId fid, const ast_expr_t* expr) {
 [[nodiscard]] inline ExecId emplace_fn_ptr_exec(Context& context, DefId func_did, Span span) {
     if (context.def(func_did).as<DefFunction>().requires_unmet) {
         const Def& func = context.def(func_did);
-        const auto d0 = context.emplace_diagnostic_with_message_value(
-            span, diag_code::is_unavailable_since_its_requires_clause_is_false, diag_type::error,
-            DiagnosticSymbolBeforeMessage{.sid = func.name});
+        const auto maybe_msg = func.as<DefFunction>().requires_msg;
+        const auto d0
+            = maybe_msg.has_value()
+                  ? context.emplace_custom_error(span, maybe_msg.as_id())
+                  : context.emplace_diagnostic_with_message_value(
+                        span, diag_code::is_unavailable_since_its_requires_clause_is_false,
+                        diag_type::error, DiagnosticSymbolBeforeMessage{.sid = func.name});
         const auto d1 = context.emplace_diagnostic(
             Span{context, func.span.file_id,
-                 context.def_ast_node(func_did)->stmt.fn_decl->requires_expr},
+                 context.def_ast_node(func_did)->stmt.fn_decl->requires_clause.cond},
             diag_code::requires_clause_is_false, diag_type::note);
         context.link_diagnostic(d0, d1);
     }

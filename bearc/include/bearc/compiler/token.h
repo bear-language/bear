@@ -118,6 +118,7 @@ typedef enum token_type {
     TOK_DECAY,                // decay
     TOK_PARAMS_TYPE_OF,       // params_type_of
     TOK_RETURN_TYPE_OF,       // return_type_of
+    TOK_STRUCT_AT,            // struct_at
     TOK_STRUCT_APPLY_GENERIC, // struct_apply_generic
     TOK_AS,
     TOK_IS, // for variant decomp

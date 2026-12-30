@@ -260,6 +260,10 @@ static ast_type_t* parse_type_impl(parser_t* p, token_ptr_slice_t leading_id, bo
         inner = parse_type_fn_ptr_part(p);
     }
 
+    else if (parser_peek_match(p, TOK_STRUCT_AT)) {
+        inner = parse_type_struct_at(p);
+    }
+
     else if (parser_peek_match(p, TOK_STRUCT)) {
         inner = parse_type_anon_struct(p);
     }
@@ -404,6 +408,29 @@ ast_type_t* parse_type_fn_ptr_part(parser_t* p) {
     outer->first = kw_tok;
     outer->last = parser_prev(p);
     if (outer->type.fn_ptr_part.fn_ptr->tag == AST_TYPE_INVALID) {
+        outer->tag = AST_TYPE_INVALID;
+    }
+    return outer;
+}
+
+ast_type_t* parse_type_struct_at(parser_t* p) {
+    ast_type_t* outer = parser_alloc_type(p);
+    outer->tag = AST_TYPE_STRUCT_AT;
+    outer->canonical_base = outer; // not deducible through
+    token_t* kw_tok = parser_eat(p);
+    if (!parser_expect_token(p, TOK_LPAREN)) {
+        return parser_sync_type(p);
+    }
+    outer->type.struct_at.struct_type = parse_type(p);
+    if (!parser_expect_token(p, TOK_COMMA)) {
+        return parser_sync_type(p);
+    }
+    outer->type.struct_at.index = parse_expr(p);
+    parser_expect_token(p, TOK_RPAREN);
+    outer->first = kw_tok;
+    outer->last = parser_prev(p);
+    if (outer->type.struct_at.struct_type->tag == AST_TYPE_INVALID
+        || outer->type.struct_at.index->type == AST_EXPR_INVALID) {
         outer->tag = AST_TYPE_INVALID;
     }
     return outer;

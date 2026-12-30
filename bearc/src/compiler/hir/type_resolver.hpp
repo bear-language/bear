@@ -439,6 +439,45 @@ class TypeResolver {
         return make_anon_struct_type(param_tids, false, span);
     }
 
+    OptId<TypeId> type_struct_at(FileId fid, ScopeId scope, const ast_type_t* type_node) {
+        assert(type_node->tag == AST_TYPE_STRUCT_AT);
+        const ast_type_struct_at_t& struct_at = type_node->type.struct_at;
+        const auto maybe_tid = resolve_type(fid, scope, struct_at.struct_type);
+        if (maybe_tid.empty()) {
+            return {};
+        }
+        const Type& ty = context.type(maybe_tid.as_id());
+        if (!ty.holds<TypeStruct>()) {
+            context.emplace_diagnostic_with_message_value(
+                Span{context, fid, struct_at.struct_type->first, struct_at.struct_type->last},
+                diag_code::not_a_struct, diag_type::error,
+                DiagnosticTypeBeforeMessage{.tid = maybe_tid.as_id()});
+            return {};
+        }
+        const DefId struct_did = def_visitor.visit_as_dependent(ty.as<TypeStruct>().def_id);
+        if (!context.def(struct_did).holds<DefStruct>()) {
+            return {}; // poisoned
+        }
+        const auto maybe_raw_idx
+            = ComptExprSolver{context, def_visitor}.solve_usize(fid, scope, struct_at.index);
+        if (!maybe_raw_idx.has_value()) {
+            return {};
+        }
+        const auto maybe_idx = context.guard_member_index(struct_did, maybe_raw_idx.value(),
+                                                          Span{context, fid, struct_at.index});
+        if (!maybe_idx.has_value()) {
+            return {};
+        }
+        const Def& member = context.def(context.def_id(
+            context.def(struct_did).as<DefStruct>().ordered_members.get(maybe_idx.value())));
+        if (!member.holds<DefVariable>()) {
+            return {}; // poisoned
+        }
+        // make new type as to update span; `mut` on a member has no effect
+        return context.emplace_type(context.type(member.as<DefVariable>().type_id).value,
+                                    Span{context, fid, type_node->first, type_node->last}, false);
+    }
+
     // aka tuple
     [[nodiscard]] OptId<TypeId> type_anon_struct(FileId fid, ScopeId scope, const ast_type_t* type,
                                                  bool need_layout_info) {
@@ -682,6 +721,8 @@ class TypeResolver {
             return type_decay(fid, scope, type);
         case AST_TYPE_FN_PTR_PART:
             return type_fn_ptr_part(fid, scope, type);
+        case AST_TYPE_STRUCT_AT:
+            return type_struct_at(fid, scope, type);
         case AST_TYPE_ANON_STRUCT:
             return type_anon_struct(fid, scope, type, need_layout_info);
         case AST_TYPE_STRUCT_APPLY_GENERIC:

@@ -1,0 +1,38 @@
+// tests/hir/c64.br
+
+// a `requires` w/ explanations
+
+fn bare<T>(T _) -> i32 requires @sizeof(T) <= 4, "`T` aka `" + @type_to_str(decay T) + "` is too big" => 1
+fn parens<T>(T _) -> i32 requires (@sizeof(T) <= 4, "too big") => 2
+fn block<T>(T _) -> i32 requires @sizeof(T) <= 4, "too big" { return 3; }
+fn no_msg<T>(T _) -> i32 requires (@sizeof(T) <= 4) => 4
+// these parens only group
+fn grouped<T>(T _) -> i32 requires (@sizeof(T) <= 4) && (@sizeof(T) > 1), "wrong size" => 5
+
+struct Small<T> requires @sizeof(T) <= 4, "`Small` is only for small types" { T v; }
+struct SmallParens<T> requires (@sizeof(T) <= 4, "too big") { T v; }
+variant Few<T> requires @sizeof(T) <= 4, "too big" { One(T t), Zero }
+
+contract Tiny requires @sizeof(Self) <= 4, "it's not tiny";
+struct IsTiny has Tiny { i32 x; }
+struct NotTiny has Tiny { i64 x; } // oops
+
+struct Holder<T> {
+    T v;
+    mt get() -> i32 requires @same_type(T, i32), "only an `i32` can be gotten" => self.v
+}
+
+fn bad_msg<T>(T _) -> i32 requires @sizeof(T) <= 4, 12 => 6
+
+fn fine(Small<i32> s, SmallParens<i32> p, Few<i32> _f, Holder<i32> h) -> i32
+    => bare(1) + parens(1) + block(1) + no_msg(1) + grouped(1) + s.v + p.v + h.get() + bad_msg(1)
+
+fn uses(Holder<i64> h, Small<str> _s, SmallParens<str> _p, Few<str> _f) { // oops, last three are too big
+    var _ = bare("a");      // oops
+    var _ = parens("a");    // oops
+    var _ = block("a");     // oops
+    var _ = no_msg("a");    // oops
+    var _ = grouped(true);  // oops
+    var _ = h.get();        // oops
+    var _ = bad_msg("a");   // oops, and its message isn't a `str`
+}

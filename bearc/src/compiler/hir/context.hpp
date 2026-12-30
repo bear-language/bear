@@ -464,6 +464,9 @@ class Context {
 
     /// tries to get a valid struct member index given a compt exec; emits diagnostics on failure
     [[nodiscard]] std::optional<HirSize> try_member_index(DefId struct_did, ExecId ord_eid);
+    /// diagnoses an index past the struct's members
+    [[nodiscard]] std::optional<HirSize> guard_member_index(DefId struct_did, uint64_t idx,
+                                                            Span span);
 
     /// returns some only when a DefFunction or DefGenericFunction is found
     [[nodiscard]] OptId<DefId>
@@ -544,6 +547,9 @@ class Context {
                                                        DiagnosticMessageValue message_value,
                                                        OptId<DiagnosticId> next
                                                        = OptId<DiagnosticId>{});
+    /// an error whose text is all from the user's source, e.g. a `requires` clause's message
+    DiagnosticId emplace_custom_error(Span span, SymbolId msg,
+                                      DiagnosticInfoValue info = DiagnosticNoOtherInfo{});
     void link_diagnostic(DiagnosticId diag, DiagnosticId next);
 
     // only use when this diagnostic is known to follow another diagnostic but the previous
