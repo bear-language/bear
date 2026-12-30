@@ -69,6 +69,8 @@ RUN_TESTS = [
     (["std/io_cg.br"], 42),
     (["std/io_cg.br", "-g"], 42),
     (["std/target_cg.br"], 42),
+    (["std/time_cg.br"], 42),
+    (["std/time_cg.br", "-g"], 42),
     (["std/hashmap_cg.br"], 42),
     (["std/hashmap_cg.br", "-g"], 42),
 ]

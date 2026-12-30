@@ -1,0 +1,62 @@
+//     /                              /
+//    /                              /
+//   /_____  _____  _____  _____    /  _____   _  _  _____
+//  /     / /____  /____/ /____/   /  /____/  /\  / /  __
+// /_____/ /____  /    / /   \    /  /    /  /  \/ /____/
+// Copyright (C) 2025-2026 Zachary Mahan
+// Licensed under the Apache License 2.0. See LICENSE for details.
+
+// std/time.br
+
+import "std/ctypes.br";
+import "std/c/errno.br";
+import "std/c/time.br";
+
+mod std {
+mod time {
+
+hid compt u64 NS_PER_SEC = 1000000000;
+hid compt u64 NS_PER_MS = 1000000;
+
+hid fn read_clock(i32 clock) -> u64 {
+    mut CTimespec ts = CTimespec..default();
+    if clock_gettime(clock, ^mut ts) != 0 {
+        @panic("std..time..read_clock: cannot read the clock");
+    }
+    return ts.tv_sec as u64 * NS_PER_SEC + ts.tv_nsec as u64;
+}
+
+/// a point in time, from `std..time..now()`
+struct Instant {
+    hid u64 ns;
+
+    fn now() -> Self => Self{.ns = read_clock(CLOCK_MONOTONIC)}
+
+    /// 0 if `earlier` is later
+    mt ns_since(Instant earlier) -> u64 => self.ns - earlier.ns if self.ns > earlier.ns else 0
+    mt ms_since(Instant earlier) -> u64 => self.ns_since(earlier) / NS_PER_MS
+    mt elapsed_ns() -> u64 => now().ns_since(self)
+    mt elapsed_ms() -> u64 => now().ms_since(self)
+}
+
+/// monotonic, so only good for measuring elapsed time
+fn now() -> Instant => Instant..now()
+
+/// wall clock time since the unix epoch
+fn unix_ms() -> u64 => read_clock(CLOCK_REALTIME) / NS_PER_MS
+
+/// sleeps for at least `ms`
+fn sleep_ms(u64 ms) {
+    mut CTimespec left = CTimespec{
+        .tv_sec = (ms / 1000) as CTime,
+        .tv_nsec = (ms % 1000 * NS_PER_MS) as CLong,
+    };
+    while nanosleep(^left, ^mut left) != 0 {
+        if errno() != EINTR {
+            @panic("std..time..sleep_ms: cannot sleep");
+        }
+    }
+}
+
+} // mod time
+} // mod std

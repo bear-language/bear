@@ -10,8 +10,15 @@
 
 import "std/ctypes.br";
 
+compt i32 CLOCK_REALTIME = 0;
+compt i32 CLOCK_MONOTONIC = 6 if std..target..OS is MacOS
+                            else 4 if std..target..OS is FreeBSD
+                            else 1;
+
 extern C {
     fn clock() -> CClock;
     fn difftime(CTime end, CTime start) -> f64;
     fn time(*mut CTime t) -> CTime;
+    fn clock_gettime(i32 clock, *mut CTimespec ts) ~> i32;
+    fn nanosleep(*CTimespec duration, *mut CTimespec remaining) ~> i32;
 }

@@ -1,0 +1,28 @@
+// tests/std/time_cg.br
+
+import "std/time.br";
+
+fn main() -> i32 {
+    var start = std..time..now();
+    u64 wall = std..time..unix_ms();
+    if wall < 1700000000000 {
+        return 1; // before 2023
+    }
+    std..time..sleep_ms(20);
+    var end = std..time..now();
+    u64 ms = end.ms_since(start);
+    if ms < 20 || ms > 5000 {
+        return 2;
+    }
+    if start.elapsed_ms() < ms || start.elapsed_ns() < 20000000 {
+        return 3;
+    }
+    if start.ns_since(end) != 0 {
+        return 4;
+    }
+    std..time..sleep_ms(0);
+    if std..time..unix_ms() < wall {
+        return 5;
+    }
+    return 42;
+}
