@@ -139,7 +139,7 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
 
     /// null if there's no such key
     /// - `Q` is `K`, or `str` when `K` is `String`
-    hid mt find<Q>(&Q key) -> *mut Node {
+    hid mt find<Q>(&Q key) -> *mut Node requires @same_type(Q, K) || (@same_type(K, String) && @same_type(Q, str)) {
         if self.buckets == null {
             return null;
         }
