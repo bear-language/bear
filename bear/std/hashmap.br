@@ -138,19 +138,28 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     } 
 
     /// null if there's no such key
-    hid mt find(K key) -> *mut Node {
+    /// - `Q` is `K`, or `str` when `K` is `String`
+    hid mt find<Q>(&Q key) -> *mut Node {
         if self.buckets == null {
             return null;
         }
 
-        var hash = self.hasher.hash(0, key);
+        var hash = self.hasher.hash(0, &key);
         var buck = hash % self.bucket_count;
 
         mut *mut Node curr_node = self.buckets[buck];
 
         while (curr_node != null) {
-            if (curr_node->hash == hash && curr_node->key.equals(&key)) {
-                return curr_node;
+            if (curr_node->hash == hash) {
+                if compt @same_type(Q, K) {
+                    if curr_node->key.equals(&key) {
+                        return curr_node;
+                    }
+                } else {
+                    if curr_node->key.equals_str(key) {
+                        return curr_node;
+                    }
+                }
             }
             curr_node = curr_node->next;
         }
@@ -158,23 +167,53 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         return null;
     }
 
-    mt mut at_mut(K key) -> Opt<&mut V> {
-        var node = self.find(key);
-        if node == null {
-            return None;
-        }
-        return Some(&mut node->val);
-    }
+    mt mut at_mut(K key) -> Opt<&mut V> => self.at_mut_ref(&key)
 
-    mt at(K key) -> Opt<&V> {
-        var node = self.find(key);
+    mt at(K key) -> Opt<&V> => self.at_ref(&key)
+
+
+    /// access a `String` key using a `str`
+    /// - the Hasher must `String` and `str` the same 
+    mt at_str(str key) -> Opt<&V> requires @same_type(K, String) && @has_contract(H, Hasher<str>) {
+        var node = self.find(&key);
         if node == null {
             return None;
         }
         return Some(&node->val);
     }
 
-    mt contains(K key) -> bool => self.at(key) is Some
+    /// access a `String` key using a `str`
+    /// - the Hasher must `String` and `str` the same 
+    mt mut at_str_mut(str key) -> Opt<&mut V> requires @same_type(K, String) && @has_contract(H, Hasher<str>) {
+        var node = self.find(&key);
+        if node == null {
+            return None;
+        }
+        return Some(&mut node->val);
+    }
+
+    /// `at_mut`, without taking the key
+    mt mut at_mut_ref(&K key) -> Opt<&mut V> {
+        var node = self.find(&key);
+        if node == null {
+            return None;
+        }
+        return Some(&mut node->val);
+    }
+
+    /// `at`, without taking the key
+    mt at_ref(&K key) -> Opt<&V> {
+        var node = self.find(&key);
+        if node == null {
+            return None;
+        }
+        return Some(&node->val);
+    }
+
+    mt contains(K key) -> bool => self.contains_ref(&key)
+
+    /// `contains`, without taking the key
+    mt contains_ref(&K key) -> bool => self.at_ref(&key) is Some
 
     hid fn put_new_head_on_chain(*mut*mut Node chain, *mut Node new_entry) {
         @assert(chain != null);
@@ -202,7 +241,7 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
             while (curr != null) {
                 *mut Node next = curr->next;
                 // just move curr into the new chain
-                put_new_head_on_chain(new_buckets + self.hasher.hash(0, curr->key) % new_capacity, curr);
+                put_new_head_on_chain(new_buckets + self.hasher.hash(0, &curr->key) % new_capacity, curr);
                 curr = next;
             }
         }
@@ -218,7 +257,7 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     mt mut insert(K key, V val) {
         self.try_init();
 
-        Opt<&mut V> maybe = self.at_mut(key);
+        Opt<&mut V> maybe = self.at_mut_ref(&key);
         if maybe is Some(&mut V held) {
             held = val;
             return;
@@ -226,7 +265,7 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         if (self.elem_count >= max_load(self.bucket_count)) {
             self.rehash(self.bucket_count * GROWTH_FACTOR);
         }
-        var hash = self.hasher.hash(0, key);
+        var hash = self.hasher.hash(0, &key);
         var buck = hash % self.bucket_count;
         var node = self.allocator.alloc_bytes(@sizeof(Node)) as *mut Node;
         // not `node.* =`, which would destruct the uninitialized node
@@ -272,10 +311,13 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         @forget(pairs); // its members were moved into the map
     }
 
-    mt mut remove(K key) ~> Opt<V> {
+    mt mut remove(K key) ~> Opt<V> => self.remove_ref(&key)
+
+    /// `remove`, without taking the key
+    mt mut remove_ref(&K key) ~> Opt<V> {
         self.try_init();
 
-        var hash = self.hasher.hash(0, key);
+        var hash = self.hasher.hash(0, &key);
         var buck = hash % self.bucket_count;
 
         mut *mut Node curr_node = self.buckets[buck];
@@ -433,6 +475,24 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         }
     }
 
+    /// unlinks a node, looking from `bucket` onwards and leaving it at where to look next
+    /// - null once there are none left, otherwise the caller must free it
+    hid mt mut unlink_next(&mut usize bucket) -> *mut Node {
+        if self.buckets == null {
+            return null;
+        }
+        while (bucket < self.bucket_count) {
+            *mut Node node = self.buckets[bucket];
+            if node != null {
+                self.buckets[bucket] = node->next;
+                --self.elem_count;
+                return node;
+            }
+            ++bucket;
+        }
+        return null;
+    }
+
     /// owns the map, which drops leftover pairs
     struct OwnedPairIter has std..Iterator<OwnedPair> {
         hid MapTy map;
@@ -444,23 +504,35 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
         }
 
         mt mut next() -> Opt<OwnedPair> {
-            if self.map.buckets == null {
+            *mut Node node = self.map.unlink_next(&mut self.curr_bucket);
+            if node == null {
                 return None;
             }
-            while (self.curr_bucket < self.map.bucket_count) {
-                *mut Node node = self.map.buckets[self.curr_bucket];
-                if node == null {
-                    ++self.curr_bucket;
-                    continue;
-                }
-                // unlink the node, then move its pair out
-                self.map.buckets[self.curr_bucket] = node->next;
-                --self.map.elem_count;
-                OwnedPair pair = (@ptr_read(^node->key), @ptr_read(^node->val));
-                self.map.allocator.dealloc_bytes(node as *mut u8);
-                return Some(pair);
+            OwnedPair pair = (@ptr_read(^node->key), @ptr_read(^node->val));
+            self.map.allocator.dealloc_bytes(node as *mut u8);
+            return Some(pair);
+        }
+    }
+
+    /// owns the map, which drops leftover pairs
+    struct IntoKeyIter has std..Iterator<K> {
+        hid MapTy map;
+        hid usize curr_bucket;
+        
+        fn new(MapTy m) -> Self => {
+            .map = m,
+            .curr_bucket = 0,
+        }
+
+        mt mut next() -> Opt<K> {
+            *mut Node node = self.map.unlink_next(&mut self.curr_bucket);
+            if node == null {
+                return None;
             }
-            return None;
+            K key = @ptr_read(^node->key);
+            drop(@ptr_read(^node->val));
+            self.map.allocator.dealloc_bytes(node as *mut u8);
+            return Some(key);
         }
     }
 
@@ -475,6 +547,8 @@ struct HashMap<K has Equal, V, H has Hasher = DefaultHasher, A has Allocator = G
     mt mut values_mut() -> Self..ValueIterMut => ValueIterMut..new(&self)
 
     fn into_owned_pairs(Self self) -> Self..OwnedPairIter => OwnedPairIter..new(self)
+
+    fn into_keys(Self self) -> Self..IntoKeyIter => IntoKeyIter..new(self)
 }
 
-deftype _TODO = HashMap<i32, String>; // TODO: remove
+deftype _TODO = HashMap<String, String>;

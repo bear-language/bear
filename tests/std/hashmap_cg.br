@@ -193,6 +193,63 @@ fn check_owned_pairs() {
     }
 }
 
+// keys needn't be copyable, and looking one up doesn't consume it
+fn check_string_keys() {
+    use std..String;
+    mut std..HashMap<String, String, std..DefaultHasher, std..CheckedHeapAllocator> m;
+    for var i in 0...50 {
+        m.insert(String..from(i), String..from(i * 2));
+    }
+    @assert(m.size() == 50);
+    String key = String..from(7);
+    @assert(m.contains_ref(&key));
+    if m.at_ref(&key) is Some(&String v) { @assert(v.as_str() == "14"); } else { @panic; }
+
+    m.insert(String..from(7), String..from("z"));
+    @assert(m.size() == 50);
+    if m.remove_ref(&key) is Some(String v) { @assert(v.as_str() == "z"); } else { @panic; }
+    @assert(!m.contains_ref(&key));
+    @assert(m.size() == 49);
+    @assert(key.as_str() == "7");
+
+    if m.at_str_mut("9") is Some(&mut String v) { v = String..from("x"); } else { @panic; }
+    if m.at_str("9") is Some(&String v) { @assert(v.as_str() == "x"); } else { @panic; }
+    @assert(m.at_str("7") is None);
+    @assert(m.at_str("") is None);
+
+    @assert(m.contains(String..from(8)));
+    if m.at_mut(String..from(8)) is Some(&mut String v) { v = String..from("y"); }
+    if m.at(String..from(8)) is Some(&String v) { @assert(v.as_str() == "y"); } else { @panic; }
+    @assert(m.remove(String..from(8)) is Some);
+    @assert(m.size() == 48);
+}
+
+fn check_into_keys() {
+    mut i32 drops = 0;
+    {
+        mut std..HashMap<i32, Des, std..DefaultHasher, std..CheckedHeapAllocator> m;
+        for var i in 0...20 {
+            m.insert(i, Des{.drops = ^mut drops});
+        }
+        mut var it = m.into_keys();
+        mut i32 sum = 0;
+        for var i in 0...20 {
+            sum += it.next().force();
+            @assert(drops == i + 1);
+        }
+        @assert(sum == 190);
+        @assert(it.next() is None);
+    }
+    @assert(drops == 20);
+
+    use std..String;
+    mut std..HashMap<String, i32> m;
+    m.insert(String..from("a"), 1);
+    m.insert(String..from("b"), 2);
+    mut var it = m.into_keys();
+    @assert(it.next() is Some); // the other key is dropped with `it`
+}
+
 fn main() -> i32 {
     check_basic();    
     check_move_only();
@@ -203,6 +260,8 @@ fn main() -> i32 {
     check_iter_stays_done();
     check_iter_kv();
     check_owned_pairs();
+    check_string_keys();
+    check_into_keys();
 
     return 42;
 }
