@@ -40,6 +40,7 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Type.h"
+#include "llvm/Support/Program.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
 #include <array>
@@ -86,6 +87,16 @@ static std::filesystem::path find_bear_dir(const std::filesystem::path& root_fil
         const std::filesystem::path exe = std::filesystem::weakly_canonical(executable_path(), err);
         if (!err && !exe.empty()) {
             found = find_bear_dir_from(exe.parent_path());
+        }
+    }
+    // tools linking libbearc (like bearls) may be installed away from std, so try the user's bearc
+    if (found.empty()) {
+        if (const auto bearc = llvm::sys::findProgramByName("bearc")) {
+            std::error_code err;
+            const std::filesystem::path exe = std::filesystem::canonical(*bearc, err);
+            if (!err) {
+                found = find_bear_dir_from(exe.parent_path());
+            }
         }
     }
     return found;
