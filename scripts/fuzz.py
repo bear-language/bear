@@ -54,19 +54,25 @@ def cases(data):
         yield f"del_{i}", data[:i] + data[i + 1 :]
 
 
+def compile_file(path, timeout=TIMEOUT_S):
+    try:
+        return subprocess.run(
+            [BEARC, "--silent", path, "--emit-obj", "-o", os.devnull],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        ).returncode
+    except subprocess.TimeoutExpired:
+        return "timeout"
+
+
 def run(src, label, data):
     with tempfile.NamedTemporaryFile(suffix=".br") as f:
         f.write(data)
         f.flush()
-        try:
-            rc = subprocess.run(
-                [BEARC, "--silent", f.name, "--emit-obj", "-o", os.devnull],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=TIMEOUT_S,
-            ).returncode
-        except subprocess.TimeoutExpired:
-            rc = "timeout"
+        rc = compile_file(f.name)
+        if rc == "timeout":  # real hang will timeout again
+            rc = compile_file(f.name)
     if rc == "timeout" or rc < 0:
         name = f"{src.parent.name}_{src.stem}__{label}.br"
         (OUT_DIR / name).write_bytes(data)
@@ -109,6 +115,9 @@ def main():
     )
 
     build()
+    compile_file(
+        os.devnull, timeout=None
+    )  # macOS is slow to first launch a fresh binary
     OUT_DIR.mkdir(exist_ok=True)
     for old in OUT_DIR.glob("*.br"):
         old.unlink()
@@ -124,7 +133,9 @@ def main():
     with ThreadPoolExecutor(WORKERS) as pool:
         for idx, src in enumerate(files, 1):
             rel = src.relative_to(ROOT)
-            status(f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}")
+            status(
+                f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}"
+            )
             jobs = [
                 pool.submit(run, src, label, data)
                 for label, data in cases(src.read_bytes())
@@ -136,7 +147,9 @@ def main():
                     failures += 1
                     clear_status()
                     print(f"{rel}: {msg}", flush=True)
-                    status(f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}")
+                    status(
+                        f"[{idx}/{len(files)}] {total} cases, {failures} failure(s) | fuzzing {rel}"
+                    )
     clear_status()
 
     print(

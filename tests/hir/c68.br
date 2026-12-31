@@ -1,0 +1,25 @@
+// tests/hir/c68.br
+
+// testing that circular types that need dropping, and contracts w/ empty generic params, only report
+
+struct Des has Destruct {
+    i32 v;
+    mt mut destruct() { self.v = 0; }
+}
+
+struct Direct { Des d; Direct next; } // oops
+struct ThruA { Des d; ThruB b; }
+struct ThruB { ThruA a; } // oops
+struct ThruArr { Des d; [2]ThruArr arr; } // oops
+variant ThruField { A(Des, ThruField), B } // oops
+
+fn direct(Direct _x) {}
+fn thru_struct(ThruA _x) {}
+fn thru_arr(ThruArr _x) {}
+fn thru_field(ThruField _x) {}
+
+contract Tag<> { mt tag() -> i32; } // oops
+struct Tagged { mt tag() -> i32 => 1 }
+compt bool TAGGED = @has_contract(Tagged, Tag);
+
+fn main() {}

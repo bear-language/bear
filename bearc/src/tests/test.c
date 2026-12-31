@@ -554,6 +554,7 @@ br_test_result_t test_hir(void) {
     ASSERT_EQ_ERR("hir/c65", 9);
     ASSERT_EQ_ERR("hir/c66", 7);
     ASSERT_EQ_ERR("hir/c67", 23);
+    ASSERT_EQ_ERR("hir/c68", 15);
 
     return TEST_RESULT;
 }

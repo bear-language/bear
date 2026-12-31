@@ -5437,6 +5437,9 @@ Context::try_infer_contract_gen_args(DefVisitor& def_visitor, TypeId tid,
     const ScopeId method_scope
         = contract_set_and_method_scope_for_type(self_tid, type(self_tid).span).second;
     const auto gen_params = def(generic_contract_did).as<DefGenericContract>().generic_params;
+    if (gen_params.is_empty()) {
+        return {}; // already reported
+    }
     const auto protos = def_ast_node(generic_contract_did)->stmt.contract_decl.fields;
     for (const ast_stmt_t* stmt : llvm::ArrayRef(protos.start, protos.len)) {
         if (stmt->type == AST_STMT_VISIBILITY_MODIFIER) {
@@ -6878,6 +6881,10 @@ TypeId Context::drop_normal_type(TypeId tid) {
 
 OptId<DefId> Context::drop_glue_for(TypeId tid) {
     if (type_is_copyable(tid)) {
+        return {};
+    }
+    // may hold itself by value, already reported
+    if (type_is_poisoned_aggregate(tid)) {
         return {};
     }
     const CanonicalTypeId canon = type(tid).canonical;
